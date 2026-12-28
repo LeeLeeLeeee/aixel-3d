@@ -18,6 +18,18 @@ export function firstWalk(w: Walk, check: (candidate: Walk, first: boolean) => I
   return w
 }
 
+// A single unnamed torso can be a closed raincoat. Look for a broad rim near
+// the knees enclosing both hips, not a round belly or an open cape.
+function wrapsLegs(w: Walk, shell: ReturnType<typeof surface>) {
+  const { box, vertices } = shell
+  const size = box.getSize(new Vector3())
+  const bottom = box.min.y
+  if (w.quadruped || w.hop || bottom > Math.min(w.rest.KneeL[1], w.rest.KneeR[1]) + size.y * 0.1) return false
+  const rim = new Box3().setFromPoints(vertices.filter(p => p.y <= bottom + size.y * 0.05)).getSize(new Vector3())
+  return rim.x >= size.x * 0.85 && rim.z >= size.z * 0.85 &&
+    inside(new Vector3(...w.rest.HipL), shell) && inside(new Vector3(...w.rest.HipR), shell)
+}
+
 // Generated parts have no child meshes. Bake the rest transform once as on export.
 export function rig(meshes: Mesh[]) {
   const parts = meshes.map((mesh) => {
@@ -30,6 +42,8 @@ export function rig(meshes: Mesh[]) {
     const normal = mesh.geometry.getAttribute('normal')
     return { mesh, rest, position, normal, original: normal.clone() }
   })
+  const height = new Box3().setFromPoints(parts.flatMap(p => p.rest)).getSize(new Vector3()).y
+  const pixel = height / 72
   const point = new Vector3(),
     body = new Vector3()
   const identity = new Matrix4()
@@ -63,14 +77,17 @@ export function rig(meshes: Mesh[]) {
   // What the coat covers at rest depends only on the links, so every stride and flare shares it.
   let known: { links: string; coat?: ReturnType<typeof surface>; probes: Probe[] } | undefined
   function probing(w: Walk) {
-    const links = JSON.stringify(w.links)
+    const links = JSON.stringify([w.links,w.rest])
     if (known?.links === links) return known
     pose(w)
     for (const { mesh } of parts) mesh.updateMatrixWorld(true)
     const cloth = parts.filter((p) => w.links[p.mesh.name] === 'Hem')
+    if (!cloth.length) cloth.push(...parts.filter((p) => w.links[p.mesh.name] === 'Body'))
     const shells = cloth.map((p) => surface(p.mesh))
-    const coat = shells.sort((a, b) => b.box.getSize(body).length() - a.box.getSize(point).length())[0]
-    const limbs = parts.filter((p) => /^(Hip|Knee|Arm|Elbow)/.test(w.links[p.mesh.name]))
+    const outer = shells.sort((a, b) => b.box.getSize(body).length() - a.box.getSize(point).length())[0]
+    const coat = outer && (w.links[outer.key] === 'Hem' || wrapsLegs(w,outer)) ? outer : undefined
+    const limb = coat && w.links[coat.key] === 'Body' ? /^(Hip|Knee)/ : /^(Hip|Knee|Arm|Elbow)/
+    const limbs = parts.filter((p) => limb.test(w.links[p.mesh.name]))
     const probes = coat
       ? limbs.map(({ mesh, rest }) => {
           // Flat faces repeat every corner. Test each place once.
@@ -100,7 +117,12 @@ export function rig(meshes: Mesh[]) {
           .filter((m) => w.links[m.name] === joint)
           .map(surface)
           .sort((a, b) => b.box.getSize(body).length() - a.box.getSize(point).length())[0]
-        if (shell) collisions.push({ shell, joint, centres: centres.filter((p) => !inside(p.at, shell)) })
+        if (!shell) continue
+        const exposed = centres.filter(({ key, at }) => {
+          if (shell.key === coat?.key && /^(Hip|Knee)/.test(w.links[key])) return false
+          return !inside(at, shell)
+        })
+        collisions.push({ shell, joint, centres: exposed })
       }
     }
     const margin = Math.abs(w.rest.Body[1]) * 0.005
@@ -172,23 +194,37 @@ export function rig(meshes: Mesh[]) {
           issues.push({ frame, at, text: label + ' 떨어짐' })
       }
       if (!coat || (first && issues.length)) continue
-      const shell = custom ? coat : surface(meshes.find((m) => m.name === coat.key)!)
+      const shell = custom || w.links[coat.key] !== 'Hem' ? coat : surface(meshes.find((m) => m.name === coat.key)!)
       const inv = matrix('Body').clone().invert()
+      const warned = new Set<string>()
       for (const { mesh, rest, covered, attached } of probes) {
         if (first && issues.length) break
         const joint = w.links[mesh.name]
-        // Exclude the open bottom and the seams already present in the rest pose.
+        const leg = /^(Hip|Knee)/.test(joint)
+        if (leg && warned.has(joint.slice(-1))) continue
+        const outside = new Box3()
+        let tip: Vector3 | undefined
         for (const [i, p] of rest.entries()) {
           const below = p.y < coat.box.min.y
-          const rising = custom && below && /^(Hip|Knee)/.test(joint)
-          if (!rising && attached && !covered[i]) continue
-          if (!rising && !attached && below) continue
+          if (leg ? !below && !covered[i] : attached ? !covered[i] : below) continue
           point.copy(p).applyMatrix4(matrix(joint))
-          if (body.copy(point).applyMatrix4(inv).y < coat.box.min.y + margin) continue
-          if (inside(custom ? body : point, shell) === (rising || attached)) continue
-          issues.push({ frame, at: point.clone(), text: '옷 뚫림', key: mesh.name })
-          break
+          body.copy(point).applyMatrix4(inv)
+          if (body.y < coat.box.min.y + margin || (leg && body.y > coat.box.max.y)) continue
+          if (inside(shell === coat ? body : point, shell) === (leg || attached)) continue
+          if (!leg) {
+            issues.push({ frame, at: point.clone(), text: '옷 뚫림', key: mesh.name })
+            break
+          }
+          if (body.y > outside.max.y) tip = point.clone()
+          outside.expandByPoint(body)
         }
+        if (!tip) continue
+        // Estimate the exposed side silhouette, including a cuff with only one ring of vertices.
+        const size = outside.getSize(body)
+        const area = Math.max(size.x, size.z) * (outside.max.y - coat.box.min.y)
+        if (area < 3 * pixel * pixel) continue
+        warned.add(joint.slice(-1))
+        issues.push({ frame, at: tip, text: '옷 뚫림', key: mesh.name })
       }
     }
     return issues

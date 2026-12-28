@@ -158,3 +158,28 @@ test('이름을 거듭 고쳐도 처음 이름으로 보내고, 이전 이름을
   expect(clips.safeParse([a, newClip('jump')]).success).toBe(false)
   expect(newClip('jump', [b]).origin).toBeDefined()
 })
+
+test('이름 없는 긴 옷은 다리를 감춰도 괜찮고 밑단 위에 크게 드러날 때만 경고한다', () => {
+  const w = proposal()
+  w.links = { shell: 'Body', left: 'KneeL', right: 'KneeR' }
+  w.rest.HipL = [-0.2, 0.75, 0]
+  w.rest.HipR = [0.2, 0.75, 0]
+  w.rest.KneeL = [-0.2, 0.5, 0]
+  w.rest.KneeR = [0.2, 0.5, 0]
+  function box(name: string, x: number, y: number, width: number, height: number) {
+    const mesh = new Mesh(new BoxGeometry(width, height, width))
+    mesh.name = name
+    mesh.position.set(x, y, 0)
+    mesh.updateMatrixWorld()
+    return mesh
+  }
+  const ready = rig([box('shell', 0, 1, 1, 1), box('left', -0.2, 0.2, 0.2, 0.4), box('right', 0.2, 0.2, 0.2, 0.4)])
+  const result = ready.check(w, false, (frame) => {
+    const m = solve(w, [], standingKey(0)).matrices
+    if (frame === 2) m.KneeL.makeTranslation(0, 0.4, 0)
+    if (frame === 3) m.KneeL.makeTranslation(0, 0.2, 0.6)
+    if (frame === 4) m.KneeL.makeTranslation(0, 0.002, 0.6)
+    return m
+  })
+  expect(result.filter(i => i.key)).toMatchObject([{ frame: 3, key: 'left', text: '옷 뚫림' }])
+})
