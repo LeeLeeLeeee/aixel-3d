@@ -1167,8 +1167,8 @@ function Editor({
                 <b>Shift + 클릭</b> 여러 부위 선택
               </>
             )}
-            {group && '묶음 안에서 한 번 더 눌러 부위 고르기'}
-            {!group && blocked && (flags[key].hidden ? '숨긴 부위' : '잠긴 부위')}
+            {group && <span>묶음 안에서 한 번 더 눌러 부위 고르기</span>}
+            {!group && blocked && <span>{flags[key].hidden ? '숨긴 부위' : '잠긴 부위'}</span>}
           </Status>
         </main>
       )}
