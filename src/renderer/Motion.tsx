@@ -318,6 +318,17 @@ function Gallery({
   )
 }
 
+function DeleteClip({ remove }: { remove: () => void }) {
+  const [confirm, ask] = useState(false)
+  if (!confirm) return <button onClick={() => ask(true)}>동작 삭제…</button>
+  return (
+    <>
+      <button onClick={remove}>이 동작 삭제</button>
+      <button onClick={() => ask(false)}>취소</button>
+    </>
+  )
+}
+
 export function Motion({
   target,
   sideGame,
@@ -379,6 +390,11 @@ export function Motion({
   const w = preview ?? initial
   const hop = w.hop
   const title = w.quadruped ? '반기기' : '건네기'
+  const activeMotion = clip?.name ?? (g ? title : '걷기')
+  const activeButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    activeButton.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [activeMotion, creating, setup, hop])
   const [panel, setPanel] = useState<'pose' | 'item' | 'face'>(
     focusFace ? 'face' : focusItem ? 'item' : 'pose'
   )
@@ -895,15 +911,19 @@ export function Motion({
           !setup &&
           !creating &&
           (clips.length ? (
-            <select
-              aria-label="동작 고르기"
-              value={clip?.name ?? (g ? title : '걷기')}
-              onChange={(e) => switchMotion(e.target.value)}
-            >
+            <div role="group" className="modes clipModes" aria-label="동작 고르기">
               {['걷기', title, ...clips.map((c) => c.name)].map((n) => (
-                <option key={n}>{n}</option>
+                <button
+                  key={n}
+                  title={n}
+                  ref={n === activeMotion ? activeButton : undefined}
+                  aria-pressed={n === activeMotion}
+                  onClick={() => switchMotion(n)}
+                >
+                  {n}
+                </button>
               ))}
-            </select>
+            </div>
           ) : (
             <div className="modes">
               <button
@@ -946,6 +966,14 @@ export function Motion({
                 >
                   이름 바꾸기
                 </button>
+              )}
+              {clip && panel === 'pose' && !creating && (
+                <DeleteClip
+                  key={clip.name}
+                  remove={async () => {
+                    if (await saveClips(clips.filter((c) => c.name !== clipName))) switchMotion('걷기')
+                  }}
+                />
               )}
               <button
                 className="newClip"
@@ -1086,9 +1114,6 @@ export function Motion({
                 {...poseProps}
                 {...selection}
                 preview={(clip, frame) => sampleAt(clip && frame !== undefined ? { clip, frame } : undefined)}
-                remove={async () => {
-                  if (await saveClips(clips.filter((c) => c.name !== clipName))) switchMotion('걷기')
-                }}
               />
             ) : (
               <>

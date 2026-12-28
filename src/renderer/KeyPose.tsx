@@ -204,12 +204,10 @@ export function PosePanel({
   update,
   change,
   preview,
-  ends,
-  remove
-}: PoseProps & Select & { ends?: ReturnType<typeof endpoints>; preview: (c?: Clip, frame?: number) => void; remove: () => void }) {
+  ends
+}: PoseProps & Select & { ends?: ReturnType<typeof endpoints>; preview: (c?: Clip, frame?: number) => void }) {
   const part = row ?? controls.id
   const [copy, save] = useState<{ key: Keyframe; row?: Track }>()
-  const [confirm, ask] = useState(false)
   const key = editable(w, c, frame, undefined, ends)
   const keys = rowKeys(c, row)
   const times = gestureTimes(c)
@@ -239,7 +237,7 @@ export function PosePanel({
   }
   return (
     <>
-      <div className="head">
+      <div className="head poseGroup">
         <h2>{label(w, row ?? controls.id)}</h2>
         <button onClick={() => change(putPose(c, row, { ...standingKey(frame), ease: key.ease }), true)}>
           처음 자세로
@@ -266,6 +264,8 @@ export function PosePanel({
           </small>
         </>
       )}
+      {ends && !w.quadruped && (part === 'ElbowL' || part === 'ElbowR') &&
+        <HandPanel hand={part} c={c} w={w} ends={ends} frame={frame} change={change} />}
       {(row === 'Tail' || (row ?? controls.id) === 'Body') &&
         (['quarterTurn', 'tailTurn', 'tailLift'] as const).map((field) => {
           if (row === 'Tail' && field === 'quarterTurn') return null
@@ -306,6 +306,22 @@ export function PosePanel({
           꼬리를 몸 뒤에 두기
         </label>
       )}
+      {!w.quadruped && (!row || row === 'Body' || row === 'Head') && (
+        <label className="follow">
+          <span>몸도 함께</span>
+          <input
+            type="range"
+            aria-label="몸도 함께"
+            min={0}
+            max={100}
+            value={c.follow}
+            onChange={(e) => change({ ...c, follow: e.target.valueAsNumber }, false)}
+            onPointerUp={(e) => change({ ...c, follow: e.currentTarget.valueAsNumber }, true)}
+            onKeyUp={(e) => change({ ...c, follow: e.currentTarget.valueAsNumber }, true)}
+          />
+          <span>{c.follow ? c.follow + '%' : '끔'}</span>
+        </label>
+      )}
       {(!row || row === 'Body') && (
         <label className="jump">
           <input
@@ -316,7 +332,7 @@ export function PosePanel({
           몸통을 옮길 때 발도 함께
         </label>
       )}
-      <div className="head">
+      <div className="head poseGroup">
         <h2>다음 자세까지</h2>
         <b>{next ? elapsed.toFixed(2) + '초' : '마지막 컷'}</b>
       </div>
@@ -395,34 +411,6 @@ export function PosePanel({
         >
           {repeat ? keys[i - 1].frame + 1 + '·' + (frame + 1) + '컷 한 번 더' : '두 자세 되풀이'} ↻
         </button>
-      </div>
-      {!w.quadruped && (!row || row === 'Body' || row === 'Head') && (
-        <label className="follow">
-          <span>몸도 함께</span>
-          <input
-            type="range"
-            aria-label="몸도 함께"
-            min={0}
-            max={100}
-            value={c.follow}
-            onChange={(e) => change({ ...c, follow: e.target.valueAsNumber }, false)}
-            onPointerUp={(e) => change({ ...c, follow: e.currentTarget.valueAsNumber }, true)}
-            onKeyUp={(e) => change({ ...c, follow: e.currentTarget.valueAsNumber }, true)}
-          />
-          <span>{c.follow ? c.follow + '%' : '끔'}</span>
-        </label>
-      )}
-      {ends && !w.quadruped && (part === 'ElbowL' || part === 'ElbowR') &&
-        <HandPanel hand={part} c={c} w={w} ends={ends} frame={frame} change={change} />}
-      <div className="head">
-        {confirm ? (
-          <>
-            <button onClick={remove}>이 동작 삭제</button>
-            <button onClick={() => ask(false)}>취소</button>
-          </>
-        ) : (
-          <button onClick={() => ask(true)}>동작 삭제…</button>
-        )}
       </div>
     </>
   )

@@ -256,6 +256,32 @@ div[role='alert'] {
 .job button {
   height: 28px;
 }
+header .job {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 12px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+header .job::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+header .job b {
+  max-width: none;
+  margin-right: auto;
+}
+header .job span {
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+}
+header .job + .end {
+  flex: none;
+}
 .job + .app {
   --job: 36px;
 }
@@ -300,6 +326,11 @@ small[role='alert'] {
   display: block;
   max-width: 100%;
   margin-top: 4px;
+}
+.intro button {
+  width: 150px;
+  height: 42px;
+  font-size: 14px;
 }
 .intro {
   display: grid;

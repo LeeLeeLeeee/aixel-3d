@@ -2,16 +2,15 @@ import { bodyInstruction, bodyKind, type BodyKind } from '../shared/modelRequest
 import type { Progress } from '../shared/studio'
 import { useEffect, useState } from 'react'
 
-export function Elapsed() {
+export function Elapsed({ started }: { started: number }) {
   const [progress, setProgress] = useState<Progress>()
   const [elapsed, setElapsed] = useState(0)
   useEffect(() => {
-    const start = Date.now()
     let closed = false
     async function update() {
       const reply = await window.studio({ op: 'progress' })
       if (closed) return
-      setElapsed(Math.floor((Date.now() - start) / 1000))
+      setElapsed(Math.floor((Date.now() - started) / 1000))
       setProgress(reply.progress)
     }
     void update()
@@ -20,7 +19,7 @@ export function Elapsed() {
       closed = true
       clearInterval(tick)
     }
-  }, [])
+  }, [started])
   const last = progress?.lastResponse
   return <span>{progress?.stage ?? 'AI에 요청 중'} · {elapsed}초 · {last ? `마지막 응답 ${new Date(last).toTimeString().slice(0, 8)}` : '첫 응답 대기 중'}</span>
 }

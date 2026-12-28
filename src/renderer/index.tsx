@@ -51,7 +51,7 @@ function App() {
   const [saved, setSaved] = useState('')
   const [fresh, setFresh] = useState(false)
   const [retry, setRetry] = useState(false)
-  const [job, setJob] = useState<{ id?: number; label: string }>()
+  const [job, setJob] = useState<{ id?: number; label: string; started: number }>()
   const [notice, setNotice] = useState<{ id?: number; label: string }>()
   const waiting = !!model && job?.id === model.id
 
@@ -62,7 +62,7 @@ function App() {
       cmd.op === 'make'
         ? '모델 만드는 중'
         : model?.name + (cmd.op === 'direct' ? ' 동작 고치는 중' : ' 부위 고치는 중')
-    setJob({ id, label: what + ' · ' + cmd.request })
+    setJob({ id, started: Date.now(), label: what + ' · ' + cmd.request })
     setNotice(undefined)
     setError('')
     try {
@@ -158,27 +158,28 @@ function App() {
       </button>
     </div>
   )
+  const status = (job || notice) && (
+    <div className="job row" role="status">
+      <b title={job?.label ?? notice?.label}>{job?.label ?? notice?.label}</b>
+      {job ? (
+        <>
+          <Elapsed started={job.started} />
+          {waiting && <button onClick={() => run({ op: 'list' })}>다른 모델 열기</button>}
+          <button onClick={() => void window.studio({ op: 'stop' })}>멈추기</button>
+        </>
+      ) : (
+        <>
+          {!floor && !model && notice?.id && (
+            <button onClick={() => run({ op: 'load', id: notice.id! })}>결과 열기</button>
+          )}
+          <button onClick={() => setNotice(undefined)}>닫기</button>
+        </>
+      )}
+    </div>
+  )
   return (
     <>
-      {(job || notice) && (
-        <div className="job row" role="status">
-          <b title={job?.label}>{job?.label ?? notice?.label}</b>
-          {job ? (
-            <>
-              <Elapsed />
-              {waiting && <button onClick={() => run({ op: 'list' })}>다른 모델 열기</button>}
-              <button onClick={() => void window.studio({ op: 'stop' })}>멈추기</button>
-            </>
-          ) : (
-            <>
-              {!floor && !model && notice?.id && (
-                <button onClick={() => run({ op: 'load', id: notice.id! })}>결과 열기</button>
-              )}
-              <button onClick={() => setNotice(undefined)}>닫기</button>
-            </>
-          )}
-        </div>
-      )}
+      {(floor || model) && status}
       <div className="app" inert={blocking || waiting}>
         {floor ? (
           <FloorEditor
@@ -227,8 +228,9 @@ function App() {
           />
         ) : (
           <>
-            <header inert={!!pending || !!job}>
+            <header>
               <Brand />
+              {status}
               {library && <div className="end">{libraryActions}</div>}
             </header>
             <main className="home">
