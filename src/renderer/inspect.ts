@@ -34,10 +34,14 @@ export function inside(point: Vector3, s: Surface) {
   ray.origin.copy(point)
   ray.direction.set(1, 0.387, 0.647).normalize()
   let hits = 0
-  for (const { tri: t } of s.faces) if (ray.intersectTriangle(t.a, t.b, t.c, false, hit)) hits++
+  // The ray only travels towards larger coordinates. Skip faces entirely behind it.
+  for (const { tri: t, box } of s.faces) {
+    if (box.max.x < point.x || box.max.y < point.y || box.max.z < point.z) continue
+    if (ray.intersectTriangle(t.a, t.b, t.c, false, hit)) hits++
+  }
   return hits % 2 === 1
 }
-function touches(a: Surface, b: Surface) {
+export function touches(a: Surface, b: Surface) {
   if (!a.box.intersectsBox(b.box)) return false
   for (const f of a.faces) {
     if (!f.box.intersectsBox(b.box)) continue

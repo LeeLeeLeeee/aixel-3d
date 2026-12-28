@@ -2,14 +2,14 @@ import { dragging, Tool, Status, ViewTools } from './Desk'
 import { ToolIcon as Icon } from './common/ToolIcon'
 import { GamePreview } from './GamePreview'
 import type { Game } from '../shared/pictures'
-import { preset, templates } from '../shared/presets'
+import { templates } from '../shared/presets'
 import { editable, solve, poseAt } from '../shared/solve'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box3, Mesh, GridHelper, OrthographicCamera, WebGLRenderer, Vector3, MathUtils } from 'three'
 import { createView, dispose } from './view'
 import { itemModel, type Grips } from './heldModel'
 import { Grip, ItemPanel, RangeBar, useChangedSource } from './Item'
-import { firstWalk, rig, type Issue } from './pose'
+import { firstWalk, fitPreset, rig, type Issue } from './pose'
 import { frames, handOptions, joints, jointTip, linkParts, paws, parent, stepSize, type Joint, type Walk } from '../shared/walk'
 import type { Model } from '../shared/studio'
 import { FacePanel, description } from './Face'
@@ -39,6 +39,7 @@ import { performancePose } from './gesture'
 import { rowKeys, putPose } from '../shared/tracks'
 import { HoldTracks } from './HandHold'
 import { label, PosePins, PosePanel, KeyTrack, type Controls } from './KeyPose'
+import { arms, type Request, type Result } from './shoulder'
 import './motion.css'
 
 const humanNames: Record<Joint, string> = {
@@ -205,37 +206,7 @@ function Gallery({
           if (sideView && kind === '폴짝') basis = '옆뷰 점프'
           if (sideView && !w.quadruped && kind === '쓰러지기') basis = '옆뷰 쓰러지기'
           const base = newClip(kind === '휘두르기' ? '공격' : basis === '옆뷰 점프' ? '점프' : kind)
-          let best = base,
-            fewest = Infinity,
-            amount = 1
-          for (const power of [1, 0.75, 0.5, 0.25, 0]) {
-            const c = preset(basis, base, w, ready.stage.ends, item, power)
-            if (basis === '옆뷰 쓰러지기') {
-              // The side camera shows the floor line. Support the whole model, including a pack or tail.
-              for (const key of c.keys) {
-                if (!key.move.Body) continue
-                const low = ready.lowest(w, solve(w, ready.stage.ends, key).matrices)
-                for (const id of ['Body', 'KneeL', 'KneeR'] as const) {
-                  const move = key.move[id]
-                  if (move) move[1] -= low
-                }
-              }
-            }
-            const count = ready
-              .check(
-                w,
-                false,
-                (n) => solve(w, ready.stage.ends, poseAt(w, c, n)).matrices,
-                basis === '옆뷰 점프'
-              )
-              .filter((i) => !i.jump).length
-            if (count < fewest) {
-              fewest = count
-              best = c
-              amount = power
-            }
-            if (!count) break
-          }
+          const { best, amount, issues } = fitPreset(w, ready.stage.ends, ready, basis, base, item)
           const reduction = {
             휘두르기: '내딛는 폭과 몸 기울기',
             맞기: '몸 젖히기',
@@ -247,7 +218,7 @@ function Gallery({
             (amount < 1
               ? (basis === '옆뷰 점프' && !w.quadruped ? '다리 당김과 몸 기울기' : reduction[kind]) +
                 ' 줄임 · '
-              : '') + (fewest ? '표시한 컷을 확인하세요' : amount < 1 ? '몸과 옷에 맞췄어요' : '')
+              : '') + (issues.length ? '표시한 컷을 확인하세요' : amount < 1 ? '몸과 옷에 맞췄어요' : '')
           return { kind, clip: best, note, times: gestureTimes(best) }
         }),
     [ready, w, item, sideView]
@@ -682,6 +653,50 @@ export function Motion({
     update()
     return () => cancelAnimationFrame(timer)
   }, [ready, setup, w, issue])
+  const [checking, setChecking] = useState(false)
+  const [adjustment, remember] = useState<Result & { original: Walk }>()
+  const savedMotion = !!(model.draft.gesture || clips.length)
+  const showAdjustment =
+    adjustment &&
+    model.draft.walk &&
+    !savedMotion &&
+    adjustment.affected.every((arm) => w.rest[arm].every((v, i) => v === adjustment.walk.rest[arm][i]))
+  const side = adjustment?.affected.length === 2 ? '양쪽' : adjustment?.affected[0] === 'ArmR' ? '오른쪽' : '왼쪽'
+  function restoreShoulders() {
+    if (!adjustment) return
+    const rest = { ...w.rest }
+    for (const arm of adjustment.affected) rest[arm] = adjustment.original.rest[arm]
+    // The notice hides while the shoulders differ, and returns if this is undone.
+    void save({ ...w, rest })
+  }
+  useEffect(() => {
+    if (!checking || !ready) return
+    if (model.draft.walk) return setChecking(false)
+    async function finish(result?: Result) {
+      if (!ready) return
+      setChecking(false)
+      if (!(await save(result?.walk ?? firstWalk(w, ready.check)))) return
+      remember(result?.affected.length ? { ...result, original: w } : undefined)
+      setSetup(false)
+      play(true)
+      ready.view.rotate(-Math.PI / 2)
+    }
+    if (w.quadruped || w.hop || savedMotion) {
+      void finish()
+      return
+    }
+    const worker = new Worker(new URL('./shoulder.worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }: MessageEvent<Result | null>) => void finish(data ?? undefined)
+    worker.onerror = () => void finish()
+    worker.postMessage({
+      bytes: model.bytes,
+      parts: model.parts,
+      edits: model.draft.edits,
+      walk: w,
+      placed: arms.filter((arm) => w.rest[arm].some((v, i) => v !== initial.rest[arm][i]))
+    } satisfies Request)
+    return () => worker.terminate()
+  }, [checking, ready, w, model.draft, savedMotion])
   function commit(value: Walk) {
     if (!model.draft.walk) {
       change(value)
@@ -794,7 +809,7 @@ export function Motion({
   }
   const warnings = g && !clip ? [] : [...new Set(issues.map((i) => i.frame))]
   return (
-    <main className="editor motion">
+    <main className="editor motion" inert={checking}>
       <nav className="rail" aria-label="동작 도구">
         {hop ? (
           <Tool icon="runs" label="통째로 뛰기" active onClick={() => stopAt(0)} title="처음 컷으로" />
@@ -1213,15 +1228,9 @@ export function Motion({
                   <button
                     className="primary"
                     disabled={!ready}
-                    onClick={async () => {
-                      if (ready && (await save(firstWalk(w, ready.check)))) {
-                        setSetup(false)
-                        play(true)
-                        ready?.view.rotate(-Math.PI / 2)
-                      }
-                    }}
+                    onClick={() => setChecking(true)}
                   >
-                    걷기 만들기
+                    {checking ? '관절 확인 중…' : '걷기 만들기'}
                   </button>
                 )}
               </>
@@ -1326,6 +1335,18 @@ export function Motion({
       </aside>
       <section>
         <canvas ref={canvas} aria-label="걷기 무대" />
+        {showAdjustment && !g && !creating && (
+          <div role="status" className="shoulderNotice">
+            {adjustment.reason ? (
+              <>팔을 들 때 {side} 어깨가 벌어져요. {adjustment.reason}. 어깨 점을 끌어 맞춰 보세요.</>
+            ) : (
+              <>
+                팔을 들 때 벌어져 {side} 어깨를 몸 쪽으로 옮겼어요
+                <button className="soft" onClick={restoreShoulders}>원래 자리로</button>
+              </>
+            )}
+          </div>
+        )}
         {!setup && (
           <div className="crumb">
             {hop ? '통째로 뛰기' : (clip?.name ?? (g ? title : '걷기'))}

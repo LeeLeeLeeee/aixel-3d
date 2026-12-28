@@ -1,3 +1,6 @@
+import { preset } from '../shared/presets'
+import { solve, poseAt, type endpoints } from '../shared/solve'
+import type { Clip, Item } from '../shared/gesture'
 import { Box3, Mesh, Vector3, Matrix3, Matrix4 } from 'three'
 import { frames, hemWeight, sample, paws, stance, type Walk, type Joint } from '../shared/walk'
 import { inside, surface } from './inspect'
@@ -218,3 +221,46 @@ export function rig(meshes: Mesh[]) {
 }
 export type Issue = { frame: number; at: Vector3; text: string; key?: string; jump?: boolean }
 type Probe = { mesh: Mesh; rest: Vector3[]; covered: boolean[]; attached: boolean }
+
+// Use the same strength and warnings for the template picker and the first walk.
+export function fitPreset(
+  w: Walk,
+  ends: ReturnType<typeof endpoints>,
+  ready: Pick<ReturnType<typeof rig>, 'check' | 'lowest'>,
+  basis: NonNullable<Clip['basis']>,
+  base: Clip,
+  item?: Item
+) {
+  let best = base,
+    issues: Issue[] = [],
+    amount = 1
+  for (const power of [1, 0.75, 0.5, 0.25, 0]) {
+    const c = preset(basis, base, w, ends, item, power)
+    if (basis === '옆뷰 쓰러지기') {
+      // The side camera shows the floor line. Support the whole model, including a pack or tail.
+      for (const key of c.keys) {
+        if (!key.move.Body) continue
+        const low = ready.lowest(w, solve(w, ends, key).matrices)
+        for (const id of ['Body', 'KneeL', 'KneeR'] as const) {
+          const move = key.move[id]
+          if (move) move[1] -= low
+        }
+      }
+    }
+    const alarms = ready
+      .check(
+        w,
+        false,
+        (n) => solve(w, ends, poseAt(w, c, n)).matrices,
+        basis === '옆뷰 점프'
+      )
+      .filter((i) => !i.jump)
+    if (power === 1 || alarms.length < issues.length) {
+      issues = alarms
+      best = c
+      amount = power
+    }
+    if (!alarms.length) break
+  }
+  return { best, amount, issues }
+}
