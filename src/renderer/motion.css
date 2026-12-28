@@ -670,3 +670,21 @@ nav.tab [aria-pressed='true'],
 .motion aside:not(:has(.setting)) .knob {
   min-height: 25px;
 }
+.pins .stretch {
+  position: absolute;
+  pointer-events: auto;
+  display: grid;
+  transform: translate(calc(-100% - 18px), -50%);
+  gap: 3px;
+}
+.stretch button:first-child {
+  cursor: ns-resize;
+  touch-action: none;
+  color: white;
+  background: var(--green);
+  padding: 9px;
+}
+.stretch button:last-child {
+  font-size: 12px;
+  padding: 4px;
+}

@@ -116,7 +116,13 @@ export const handles = ['Body', 'Head', 'ElbowL', 'ElbowR', 'KneeL', 'KneeR'] as
 export type Handle = (typeof handles)[number]
 const offsets = z.partialRecord(z.enum(handles), vector)
 export const eases = { smooth: '부드럽게', quick: '빠르게 시작', even: '일정하게', slow: '천천히 시작' }
-const keyframe = z.object({ frame, move: offsets, turn: offsets, ease: z.enum(['smooth', 'quick', 'even', 'slow']) })
+const keyframe = z.object({
+  frame,
+  stretch: z.number().min(0.75).max(1.25).optional(),
+  move: offsets,
+  turn: offsets,
+  ease: z.enum(['smooth', 'quick', 'even', 'slow'])
+})
 export type Keyframe = z.infer<typeof keyframe>
 export const extraName = actionName.refine(
   (n) =>
@@ -202,6 +208,8 @@ export function between(keys: Keyframe[], frame: number): Keyframe {
   if (a === b) return b
   const result = standingKey(frame)
   result.ease = a.ease
+  if (a.stretch !== undefined || b.stretch !== undefined)
+    result.stretch = (a.stretch ?? 1) * (1 - f) + (b.stretch ?? 1) * f
   for (const field of ['move', 'turn'] as const)
     for (const id of handles) {
       const from = a[field][id],

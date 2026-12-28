@@ -25,6 +25,10 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
     )
   }
   const parts: { name: string; box: Box3 }[] = []
+  // Only a clip with actual squash needs a separate, scaled child of the rigid torso.
+  const stretch = clips.some((c) => c.keys.some((k) => (k.stretch ?? 1) !== 1))
+  const bones = stretch ? [...joints, 'Body' as const] : joints
+  const shape = stretch ? joints.length : 0
   const nodes = json.nodes as object[]
   for (const [n, node] of doc.nodes.entries()) {
     const index = joints.indexOf(w.links[node.name])
@@ -55,9 +59,10 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
         if (key === 'POSITION') {
           p.applyMatrix4(world)
           const weight = w.links[name] === 'Hem' ? hemWeight(w, p.y) : 1
-          ids[v * 4] = weight ? index : 0
+          ids[v * 4] = weight && index ? index : shape
+          if (weight !== 1) ids[v * 4 + 1] = shape
           weights[v * 4] = weight
-          weights[v * 4 + 1] = 1 - weight // joint 0 is Body
+          weights[v * 4 + 1] = 1 - weight
         } else p.applyNormalMatrix(normal)
         p.toArray().forEach((x, i) => bin.writeFloatLE(x, at + i * 4))
         bounds.expandByPoint(p)
@@ -78,6 +83,7 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
     channels: object[] = []
   for (const [i, j] of joints.entries()) {
     const children = joints.filter((k) => parent[k] === j).map((k) => start + joints.indexOf(k))
+    if (stretch && j === 'Body') children.push(start + shape)
     nodes.push({ name: j, translation: offset(w, j).toArray(), children: children.length ? children : undefined })
     for (const path of ['translation', 'rotation', 'scale'] as const) {
       if (path === 'scale' && j !== 'Hem') continue
@@ -87,14 +93,26 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
       channels.push({ sampler, target: { node: start + i, path } })
     }
   }
+  if (stretch) {
+    nodes.push({ name: 'BodyShape' })
+    for (const path of ['translation', 'scale']) {
+      const output = add(
+        'VEC3',
+        3,
+        times.flatMap(() => (path === 'scale' ? [1, 1, 1] : [0, 0, 0]))
+      )
+      const sampler = samplers.push({ input, output, interpolation: 'LINEAR' }) - 1
+      channels.push({ sampler, target: { node: start + shape, path } })
+    }
+  }
   const inverseBindMatrices = add(
     'MAT4',
     16,
-    joints.flatMap((j) => new Matrix4().makeTranslation(...w.rest[j]).invert().elements)
+    bones.flatMap((j) => new Matrix4().makeTranslation(...w.rest[j]).invert().elements)
   )
   const scene = (json.scenes as { nodes: number[] }[])[0]
   scene.nodes.push(start)
-  json.skins = [{ joints: joints.map((_, i) => start + i), inverseBindMatrices, skeleton: start }]
+  json.skins = [{ joints: bones.map((_, i) => start + i), inverseBindMatrices, skeleton: start }]
   const animations = [{ name: 'Walk-loop', samplers, channels }]
   const ends = endpoints(parts)
   // Godot drops '-loop' on import, so a clip called Walk would take the walk's name.
@@ -109,16 +127,24 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
     const times = [0]
     const tracks = gestureTimes(clip).map((ms, i) => {
       times.push(times[i] + ms / 1000)
-      const { matrices } = solve(w, ends, poseAt(w, clip, i))
+      const { matrices, body, scale } = solve(w, ends, poseAt(w, clip, i))
       // Undo inverse bind, then express each joint relative to its animated parent.
       const world = (j: (typeof joints)[number]) =>
-        matrices[j].clone().multiply(new Matrix4().makeTranslation(...w.rest[j]))
-      return joints.map((j) => {
+        (j === 'Body' ? body : matrices[j]).clone().multiply(new Matrix4().makeTranslation(...w.rest[j]))
+      return bones.map((j, i) => {
+        if (stretch && i === shape) {
+          const origin = new Vector3(...w.rest.Body)
+          const translation = origin.clone().applyMatrix4(matrices.Body).applyMatrix4(body.clone().invert()).sub(origin)
+          return { translation, rotation: new Quaternion(), scale }
+        }
         const p = parent[j]
         const local = p ? world(p).invert().multiply(world(j)) : world(j)
         return {
           translation: new Vector3().setFromMatrixPosition(local),
-          rotation: new Quaternion().setFromRotationMatrix(local).normalize()
+          rotation: new Quaternion()
+            .setFromRotationMatrix(j === 'Hem' && scale.y !== 1 ? new Matrix4().extractRotation(local) : local)
+            .normalize(),
+          scale
         }
       })
     })
@@ -126,8 +152,9 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
     const input = add('SCALAR', 1, times, { min: [0], max: times.slice(-1) })
     const samplers: object[] = [],
       channels: object[] = []
-    for (const i of joints.keys()) {
+    for (const i of bones.keys()) {
       for (const path of ['translation', 'rotation'] as const) {
+        if (stretch && i === shape && path === 'rotation') continue
         const data = tracks.flatMap((t) => t[i][path].toArray())
         const output = path === 'rotation' ? add('VEC4', 4, data) : add('VEC3', 3, data)
         const sampler = samplers.push({ input, output, interpolation: 'STEP' }) - 1
@@ -135,11 +162,14 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
       }
     }
     // The walk widens the hem. Players that keep the last value of a missing track need it reset.
-    const scale = add('VEC3', 3, times.flatMap(() => [1, 1, 1]))
-    channels.push({
-      sampler: samplers.push({ input, output: scale, interpolation: 'STEP' }) - 1,
-      target: { node: start + joints.indexOf('Hem'), path: 'scale' }
-    })
+    const scale = add(
+      'VEC3',
+      3,
+      tracks.flatMap((t) => t[0].scale.toArray())
+    )
+    const sampler = samplers.push({ input, output: scale, interpolation: 'STEP' }) - 1
+    channels.push({ sampler, target: { node: start + joints.indexOf('Hem'), path: 'scale' } })
+    if (stretch) channels.push({ sampler, target: { node: start + shape, path: 'scale' } })
     animations.push({ name: title(clip.name), samplers, channels })
   }
   json.animations = animations

@@ -113,9 +113,12 @@ test('고친 부위의 새 자식은 부모를 따르고 판별 관절과 동작
     const jump = setKey(newClip('폴짝'), { ...standingKey(12), move: { Body: [0, 0.5, 0] } })
     lib.change({ op: 'clips', id, clips: [newClip('손 흔들기'), jump] })
     lib.save(id, out)
-    const { json: animated, bin } = readGlb(readFileSync(out))
+    const unscaled = readFileSync(out)
+    const { json: animated, bin } = readGlb(unscaled)
     expect(animated.animations).toMatchObject([{ name: 'Walk-loop' }, { name: '손 흔들기' }, { name: '폴짝' }])
-    const [, , action] = animated.animations as { samplers: { input: number; output: number; interpolation: string }[] }[]
+    const [, , action] = animated.animations as {
+      samplers: { input: number; output: number; interpolation: string }[]
+    }[]
     const accessors = animated.accessors as { count: number; bufferView: number }[]
     const views = animated.bufferViews as { byteOffset: number }[]
     const { input, output, interpolation } = action.samplers[0]
@@ -133,6 +136,29 @@ test('고친 부위의 새 자식은 부모를 따르고 판별 관절과 동작
     lib.change({ op: 'undo', id })
     lib.save(id, out)
     expect(readFileSync(out).equals(original)).toBe(true)
+    const saveJump = (stretch: number) => {
+      const scaled = setKey(jump, { ...jump.keys[1], stretch })
+      lib.change({ op: 'clips', id, clips: [newClip('손 흔들기'), scaled] })
+      lib.save(id, out)
+      return readFileSync(out)
+    }
+    expect(saveJump(1).equals(unscaled)).toBe(true)
+    const compressed = readGlb(saveJump(0.8))
+    const shape = (compressed.json.nodes as { name: string }[]).findIndex((n) => n.name === 'BodyShape')
+    expect(shape).toBeGreaterThan(0)
+    const actions = compressed.json.animations as {
+      channels: { sampler: number; target: { node: number; path: string } }[]
+      samplers: { output: number }[]
+    }[]
+    for (const [i, a] of actions.entries()) {
+      const channel = a.channels.find(({ target }) => target.node === shape && target.path === 'scale')!
+      const output = a.samplers[channel.sampler].output
+      const { bufferView, count } = (compressed.json.accessors as typeof accessors)[output]
+      const offset = (compressed.json.bufferViews as typeof views)[bufferView].byteOffset
+      const value = (frame: number) => compressed.bin.readFloatLE(offset + frame * 12 + 4)
+      if (i === 2) expect(value(12)).toBeCloseTo(0.8)
+      else for (let frame = 0; frame < count; frame++) expect(value(frame)).toBe(1)
+    }
     expect(lib.change({ op: 'restore', id, version: 0 }).walk).toBeUndefined()
   } finally {
     lib.close()
@@ -140,42 +166,45 @@ test('고친 부위의 새 자식은 부모를 따르고 판별 관절과 동작
   }
 })
 
-test.each([2, 3, 4, 5, 6, 7])('형식 %i 보관함은 읽을 때 그대로 두고 첫 수정 때 8로 올려 관절과 걷기를 따로 저장한다', (version) => {
-  const dir = mkdtempSync(join(tmpdir(), 'upgrade-'))
-  const file = join(dir, 'aixel-3d.sqlite')
-  try {
-    const first = new Library(dir, true)
-    const { id } = first.create(created().first)
-    first.change({ op: 'version', id })
-    first.close()
-    const old = new DatabaseSync(file)
-    old.exec('PRAGMA user_version=' + version)
-    old.close()
-    const bytes = readFileSync(file)
-    const browse = new Library(dir, false)
-    browse.load(id)
-    browse.games(id)
-    browse.games(0)
-    browse.close()
-    expect(readFileSync(file).equals(bytes)).toBe(true)
-    const next = new Library(dir, false)
-    expect(next.load(id).draft.versions).toBe(1)
-    next.change({ op: 'walk', id, walk: proposal() })
-    next.change({ op: 'version', id })
-    next.close()
-    const db = new DatabaseSync(file)
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(8)
-    const h = JSON.parse(String(db.prepare('SELECT history FROM models').get()?.history))
-    const step = h.versions[1]
-    expect(step.rig).toMatchObject({ rest: proposal().rest, links: { Part_1: 'Head' } })
-    expect(step.motions.walk.stride).toBe(proposal().stride)
-    expect(step.motions.walk.rest).toBeUndefined()
-    expect(step.walk).toBeUndefined()
-    db.close()
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
+test.each([2, 3, 4, 5, 6, 7, 8])(
+  '형식 %i 보관함은 읽을 때 그대로 두고 첫 수정 때 9로 올려 관절과 걷기를 따로 저장한다',
+  (version) => {
+    const dir = mkdtempSync(join(tmpdir(), 'upgrade-'))
+    const file = join(dir, 'aixel-3d.sqlite')
+    try {
+      const first = new Library(dir, true)
+      const { id } = first.create(created().first)
+      first.change({ op: 'version', id })
+      first.close()
+      const old = new DatabaseSync(file)
+      old.exec('PRAGMA user_version=' + version)
+      old.close()
+      const bytes = readFileSync(file)
+      const browse = new Library(dir, false)
+      browse.load(id)
+      browse.games(id)
+      browse.games(0)
+      browse.close()
+      expect(readFileSync(file).equals(bytes)).toBe(true)
+      const next = new Library(dir, false)
+      expect(next.load(id).draft.versions).toBe(1)
+      next.change({ op: 'walk', id, walk: proposal() })
+      next.change({ op: 'version', id })
+      next.close()
+      const db = new DatabaseSync(file)
+      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(9)
+      const h = JSON.parse(String(db.prepare('SELECT history FROM models').get()?.history))
+      const step = h.versions[1]
+      expect(step.rig).toMatchObject({ rest: proposal().rest, links: { Part_1: 'Head' } })
+      expect(step.motions.walk.stride).toBe(proposal().stride)
+      expect(step.motions.walk.rest).toBeUndefined()
+      expect(step.walk).toBeUndefined()
+      db.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   }
-})
+)
 
 test('한쪽 발에 연결한 부위가 없으면 검사를 통과하지 않는다', () => {
   const w = proposal()

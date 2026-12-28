@@ -47,6 +47,21 @@ test('머리와 몸이 늦게 기울며 직접 정한 값이 우선이고, 몸�
     expect(after.points[foot]!.distanceTo(before.points[foot]!)).toBeLessThan(0.00001)
 })
 
+test('몸통 높이는 자세 사이를 잇고 부피와 머리 크기, 두 발 자리를 지킨다', () => {
+  const w = proposal()
+  w.rest.Head = [0, 2, 0]
+  w.rest.HipL[1] = w.rest.HipR[1] = 0.7
+  const start = standingKey(0)
+  const low = { ...standingKey(4), stretch: 0.8 }
+  expect(between([start, low], 2).stretch).toBeCloseTo(0.9)
+  const before = solve(w, [], start)
+  const after = solve(w, [], low)
+  expect(after.matrices.Body.determinant()).toBeCloseTo(1)
+  expect(after.matrices.Head.determinant()).toBeCloseTo(1)
+  expect(after.points.Head!.y).toBeLessThan(before.points.Head!.y)
+  for (const foot of ['KneeL', 'KneeR'] as const) expect(after.points[foot]).toEqual(before.points[foot])
+})
+
 test('5컷에 옷자락 아래서 올라온 앞코를 짚고, 양발이 뜨면 한발 경고와 구별한다', () => {
   const w = proposal()
   w.links = { coat: 'Hem', left: 'KneeL', right: 'KneeR' }

@@ -65,7 +65,17 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
   const move = (id: Handle) => new Vector3(...(key.move[id] ?? [0, 0, 0]))
   const turn = (id: Handle) => new Quaternion().setFromEuler(new Euler(...(key.turn[id] ?? [0, 0, 0])))
   const body = transform(rest('Body'), rest('Body').add(move('Body')), turn('Body'))
-  const head = body.clone().multiply(transform(rest('Head'), rest('Head').add(move('Head')), turn('Head')))
+  // Compress around the hips so the wider torso clears the boots. Neck and shoulders move with the surface,
+  // but the head, hands and feet keep their size.
+  const height = key.stretch ?? 1
+  const width = 1 / Math.sqrt(height)
+  const scale = new Vector3(width, height, width)
+  const pivot = rest('Body').setY((w.rest.HipL[1] + w.rest.HipR[1]) / 2)
+  const shift = pivot.clone().sub(pivot.multiply(scale))
+  const deform = new Matrix4().makeScale(width, height, width).setPosition(shift)
+  const shape = height === 1 ? body : body.clone().multiply(deform)
+  const neck = rest('Head').applyMatrix4(deform).add(move('Head'))
+  const head = body.clone().multiply(transform(rest('Head'), neck, turn('Head')))
   const matrices: Record<Joint, Matrix4> = {
     ...Object.fromEntries(
       limbs.flatMap(([a, b]) => [
@@ -73,21 +83,21 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
         [b, body]
       ])
     ),
-    Body: body,
+    Body: shape,
     Tail: body,
-    Hem: body,
+    Hem: shape,
     Head: head
   } as Record<Joint, Matrix4>
   const crown = Math.max(rest('Head').y, ...ends.filter((o) => w.links[o.key] === 'Head').map((o) => o.top))
   const points: Partial<Record<Joint, Vector3>> = {
-    Body: rest('Body').applyMatrix4(body),
+    Body: rest('Body').applyMatrix4(shape),
     Head: rest('Head').setY(crown).applyMatrix4(head)
   }
   for (const [upper, id] of limbs) {
     const leg = foot(w, id)
     const root = rest(upper),
       elbow = rest(id),
-      base = root.clone().applyMatrix4(body)
+      base = root.clone().applyMatrix4(leg ? body : shape)
     const tip = ends.find((o) => w.links[o.key] === id)?.point.clone() ?? elbow.clone().lerp(root, -0.6)
     if (leg) tip.setY(Math.max(0.01, tip.y * 0.5))
     const target = leg ? tip.clone() : tip.clone().applyMatrix4(body)
@@ -106,7 +116,7 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
     const middle = base.clone().addScaledVector(line, along).addScaledVector(pole, bend)
     const end = leg ? target : base.clone().addScaledVector(line, d)
     const align = (a: Vector3, b: Vector3) => new Quaternion().setFromUnitVectors(a.normalize(), b.normalize())
-    const unchanged = tip.clone().applyMatrix4(body).distanceToSquared(target) < 1e-12
+    const unchanged = (leg || height === 1) && tip.clone().applyMatrix4(body).distanceToSquared(target) < 1e-12
     const rotation = unchanged ? turn('Body') : align(elbow.clone().sub(root), middle.clone().sub(base))
     matrices[upper] = transform(root, base, rotation)
     const lower = leg
@@ -118,5 +128,5 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
     points[upper] = base
     points[id] = end
   }
-  return { matrices, points }
+  return { matrices, points, body, scale }
 }

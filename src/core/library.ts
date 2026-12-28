@@ -125,10 +125,10 @@ export class Library {
       this.db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')
       if (create)
         this.db.exec(
-          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=8; COMMIT'
+          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=9; COMMIT'
         )
       const format = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (format !== 2 && format !== 3 && format !== 4 && format !== 5 && format !== 6 && format !== 7 && format !== 8)
+      if (typeof format !== 'number' || format < 2 || format > 9)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
@@ -156,7 +156,7 @@ export class Library {
   // Older apps discard item and expression settings. Keep browsing existing libraries read-only.
   private prepareWrite() {
     this.checkFile()
-    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 8) this.db.exec('PRAGMA user_version=8')
+    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 9) this.db.exec('PRAGMA user_version=9')
   }
 
   list(): LibraryView {

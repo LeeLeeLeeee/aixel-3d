@@ -44,6 +44,8 @@ export function PosePins({
   const layer = useRef<HTMLDivElement>(null)
   const actual = poseAt(w, c, frame)
   const { points } = solve(w, ends, actual)
+  const percent = Math.round(100 * (actual.stretch ?? 1))
+  const resized = (n: number) => setKey(c, { ...editable(w, c, frame), stretch: n === 100 ? undefined : n / 100 })
   useEffect(() => {
     const el = layer.current!
     let raf = 0
@@ -52,10 +54,15 @@ export function PosePins({
         height = el.clientHeight
       handles.forEach((id, i) => {
         const p = points[id]!.clone().project(camera)
-        Object.assign((el.children[i] as HTMLElement).style, {
+        const position = {
           left: ((p.x + 1) * width) / 2 + 'px',
           top: ((1 - p.y) * height) / 2 + 'px'
-        })
+        }
+        Object.assign((el.children[i] as HTMLElement).style, position)
+        if (id === 'Body') {
+          const handle = el.querySelector<HTMLElement>('.stretch')
+          if (handle) Object.assign(handle.style, position)
+        }
       })
       raf = requestAnimationFrame(sync)
     }
@@ -121,6 +128,22 @@ export function PosePins({
           )}
         </button>
       ))}
+      {controls.id === 'Body' && (
+        <div className="stretch">
+          <button
+            aria-label="몸통 높이"
+            title="아래로 끌어 누르고 위로 끌어 늘려요"
+            onPointerDown={(e) =>
+              dragValue(e, (_x, y) => resized(MathUtils.clamp(Math.round(percent - y / 2), 75, 125)), change, c)
+            }
+          >
+            ↕ {percent}%
+          </button>
+          <button disabled={percent === 100} onClick={() => change(resized(100), true)}>
+            100%로
+          </button>
+        </div>
+      )}
     </div>
   )
 }

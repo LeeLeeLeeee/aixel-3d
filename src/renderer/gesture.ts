@@ -89,6 +89,11 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
         // Grip is measured in the moving joint's local frame, including the release frame.
         const origin = (anchor === 'Head' && mouth) || new T.Vector3(...w.rest.Head)
         const follow = (at: typeof pose, stance: typeof release) => {
+          if (at && anchor === 'Body' && at.scale.y !== 1) {
+            const position = origin.clone().applyMatrix4(at.matrices.Body)
+            const rotation = new T.Matrix4().extractRotation(at.body)
+            return rotation.setPosition(position.sub(origin.clone().applyMatrix4(rotation)))
+          }
           if (at) return at.matrices[anchor]
           if (!g) return anchor === 'Body' ? lean : (meshes.find((m) => w.links[m.name] === 'Head')?.matrix ?? lean)
           return anchor === 'Body' ? stance.lean : stance.lean.clone().multiply(stance.head)
