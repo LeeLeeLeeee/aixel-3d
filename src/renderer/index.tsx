@@ -403,7 +403,12 @@ function Editor({
         </div>
       </header>
       {motion && walking ? (
-        <Motion model={model} initial={walking} save={(walk) => run({ op: 'walk', id, walk })} />
+        <Motion
+          key={JSON.stringify(draft.edits)}
+          model={model}
+          initial={walking}
+          save={(walk) => run({ op: 'walk', id, walk })}
+        />
       ) : (
         <main className="editor">
           <aside>

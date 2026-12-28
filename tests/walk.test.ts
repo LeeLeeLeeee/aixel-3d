@@ -144,3 +144,25 @@ test('2단계 보관함을 열면 형식 3으로 올리고, 관절과 걷기는 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('한쪽 발에 연결한 부위가 없으면 검사를 통과하지 않는다', () => {
+  const w = proposal()
+  const boot = new Mesh(new BoxGeometry(0.1, 0.1, 0.1))
+  boot.name = 'Part_5'
+  boot.position.y = 0.05
+  boot.updateMatrixWorld()
+  const missing = rig([boot]).check(w).filter((i) => i.text.includes('연결한 부위 없음'))
+  expect(missing.map((i) => i.text)).toEqual(['오른발에 연결한 부위 없음'])
+})
+
+test('앞발 묶음이 장화보다 먼저 나와도 앞발은 팔꿈치에, 장화는 무릎에 연결한다', () => {
+  const parts = mannequin()
+  const paws = ['왼쪽 앞발', '오른쪽 앞발'].map((name, i) => ({
+    ...parts[0],
+    key: 'Part_' + (8 + i),
+    name,
+    shape: { ...parts[0].shape, id: 8 + i, name, group: name }
+  }))
+  const links = suggest([...paws, ...parts], {})!.links
+  expect(links).toMatchObject({ Part_8: 'ElbowL', Part_9: 'ElbowR', Part_5: 'KneeL', Part_6: 'KneeR' })
+})

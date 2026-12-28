@@ -330,7 +330,13 @@ export function Motion({ model, initial, save }: Props) {
                 {issue ? issue.frame + 1 + '컷 · ' + issue.text + ' ›' : '확인할 컷 ' + warnings.length + '개 ›'}
               </button>
             ) : (
-              <b>24컷 검사 · 걸린 곳 없음</b>
+              <b>
+                {!ready
+                  ? '검사하는 중…'
+                  : links.includes('Hem')
+                    ? '24컷 검사 · 걸린 곳 없음'
+                    : '24컷 발 닿음 검사 · 걸린 곳 없음'}
+              </b>
             )}
             <button className="remove" onClick={() => save(null)}>
               걷기 빼기

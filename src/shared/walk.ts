@@ -81,7 +81,7 @@ export function suggest(parts: Part[], edits: Edits): Walk | undefined {
   }
   for (const side of sides) {
     const which = roots.filter((p) => (side === 'L' ? /왼/ : /오른/).test(label(p)))
-    const foot = which.find((p) => /장화|신발|구두|발$|부츠/.test(label(p))) ?? which.find((p) => /다리/.test(label(p)))
+    const foot = which.find((p) => /장화|신발|구두|(?<!앞)발$|부츠/.test(label(p))) ?? which.find((p) => /다리/.test(label(p)))
     const arm = which.find((p) => /팔|소매/.test(label(p)))
     if (!foot || !arm) return
     const a = pose(arm),
@@ -94,9 +94,9 @@ export function suggest(parts: Part[], edits: Edits): Walk | undefined {
     for (const p of which) {
       const n = label(p)
       if (/팔|소매/.test(n)) links[p.key] = `Arm${side}`
-      if (/손|장갑/.test(n)) links[p.key] = `Elbow${side}`
+      if (/손|장갑|앞발/.test(n)) links[p.key] = `Elbow${side}`
       if (/다리|바지/.test(n)) links[p.key] = `Hip${side}`
-      if (p === foot || /장화|신발|구두|발$|부츠/.test(n)) links[p.key] = `Knee${side}`
+      if (p === foot || /장화|신발|구두|(?<!앞)발$|부츠/.test(n)) links[p.key] = `Knee${side}`
     }
   }
   return bind(

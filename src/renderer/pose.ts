@@ -55,12 +55,22 @@ export function rig(meshes: Mesh[]) {
     const margin = Math.abs(w.rest.Body[1]) * 0.005
     const probes = coat
       ? limbs.map(({ mesh, rest }) => {
+          // Flat faces repeat every corner. Test each place once.
           if (/^(Arm|Elbow)/.test(w.links[mesh.name])) rest = [surface(mesh).box.getCenter(new Vector3())]
+          else rest = [...new Map(rest.map((p) => [p.toArray().join(), p])).values()]
           const covered = rest.map((p) => inside(p, coat))
           return { mesh, rest, covered, attached: covered.some(Boolean) }
         })
       : []
     const issues: Issue[] = []
+    // Without a foot there is nothing to measure. Do not let that pass.
+    for (const side of sides)
+      if (!legs.some((p) => w.links[p.mesh.name].endsWith(side)))
+        issues.push({
+          frame: 0,
+          at: new Vector3(...w.rest[`Knee${side}`]),
+          text: (side === 'L' ? '왼발' : '오른발') + '에 연결한 부위 없음'
+        })
     for (let frame = 0; frame < frames; frame++) {
       const tracks = pose(w, frame / frames)!
       for (const side of sides) {

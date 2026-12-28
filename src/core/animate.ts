@@ -51,8 +51,8 @@ export function animate(bytes: Buffer, w: Walk) {
         const p = new Vector3(bin.readFloatLE(at), bin.readFloatLE(at + 4), bin.readFloatLE(at + 8))
         if (key === 'POSITION') {
           p.applyMatrix4(world)
-          ids[v * 4] = index
           const weight = w.links[name] === 'Hem' ? hemWeight(w, p.y) : 1
+          ids[v * 4] = weight ? index : 0
           weights[v * 4] = weight
           weights[v * 4 + 1] = 1 - weight // joint 0 is Body
         } else p.applyNormalMatrix(normal)
