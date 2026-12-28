@@ -199,7 +199,8 @@ function Gallery({
             '손 흔들기': '몸 기울기'
           }
           const note =
-            amount < 1 ? reduction[kind] + ' 줄임 · ' + (fewest ? '표시한 컷을 확인하세요' : '몸과 옷에 맞췄어요') : ''
+            (amount < 1 ? reduction[kind] + ' 줄임 · ' : '') +
+            (fewest ? '표시한 컷을 확인하세요' : amount < 1 ? '몸과 옷에 맞췄어요' : '')
           return { kind, clip: best, note, times: gestureTimes(best) }
         }),
     [ready, w, item]
@@ -248,6 +249,8 @@ function Gallery({
     return () => {
       clearInterval(tick)
       renderer.dispose()
+      // The browser drops the oldest context once 16 are open, and that is the stage.
+      renderer.forceContextLoss()
     }
   }, [w, ready, choices, face, loaded])
   return (
