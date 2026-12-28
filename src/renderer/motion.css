@@ -338,6 +338,11 @@
   color: var(--muted);
   padding: 3px;
 }
+.head .newClip {
+  height: 34px;
+  padding: 0 10px;
+  color: var(--text);
+}
 .head h2 {
   font-size: 12px;
 }
@@ -638,9 +643,6 @@
 .motion:has(.timeline) aside:has(.selectThing) {
   gap: 2px;
   padding-block: 6px;
-}
-.motion:has(.spot) .pins .joint span {
-  display: none;
 }
 .ticks button.air:not([aria-pressed='true']) {
   color: var(--subtle);

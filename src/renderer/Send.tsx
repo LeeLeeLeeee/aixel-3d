@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { attached, pairGesture } from '../shared/gesture'
 import type { Model } from '../shared/studio'
 import {
@@ -33,6 +34,7 @@ function Frame({ sheet, index, width }: { sheet: HTMLCanvasElement; index: numbe
 
 const cutName = (n: number) => n + 1 + '컷'
 type SendProps = {
+  slot: HTMLSpanElement | null
   hidden: number
   onSideGame: (side: boolean) => void
   chooseKind: boolean
@@ -199,7 +201,7 @@ function edited(area?: Area) {
   return start?.some(Boolean) || cells?.join() !== measured?.join() ? area : undefined
 }
 type Panel = SendProps & { game: Game; picker: React.ReactNode }
-function Prop({ hidden, game, model, picker, send, saved }: Panel) {
+function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
   const [scale, rebase] = useState(game.scale ?? 64)
   const [manual, adjustCells] = useState(edited(game.area))
   const [sentArea, placed] = useState(game.area)
@@ -364,21 +366,24 @@ function Prop({ hidden, game, model, picker, send, saved }: Panel) {
             )}
             <ImportHint resend={game.percent !== undefined && !done} />
           </small>
-          <button
-            className="primary"
-            disabled={!p}
-            onClick={async () => {
-              if (!p || !result || !area) return
-              const picture = manual ? blockCells(result, area) : p
-              if (picture.height > 2048 || picture.width > 2048)
-                return fail('그림이 2048px을 넘어요. 막는 영역을 줄여 주세요.')
-              const ok = await send(picture)
-              finish(ok)
-              if (ok) placed(area)
-            }}
-          >
-            게임에 보내기
-          </button>
+          {slot && createPortal(
+            <button
+              className="primary"
+              disabled={!p}
+              onClick={async () => {
+                if (!p || !result || !area) return
+                const picture = manual ? blockCells(result, area) : p
+                if (picture.height > 2048 || picture.width > 2048)
+                  return fail('그림이 2048px을 넘어요. 막는 영역을 줄여 주세요.')
+                const ok = await send(picture)
+                finish(ok)
+                if (ok) placed(area)
+              }}
+            >
+              게임에 보내기
+            </button>,
+            slot
+          )}
         </div>
       </aside>
       <div className="proof">
@@ -423,6 +428,7 @@ function Prop({ hidden, game, model, picker, send, saved }: Panel) {
 }
 
 function Character({
+  slot,
   hidden,
   onFront,
   onSideGame,
@@ -449,6 +455,7 @@ function Character({
   const [preview, show] = useState<Preview>()
   const [error, fail] = useState('')
   const [playing, play] = useState(true)
+  const [zoom, magnify] = useState(1)
   const [cut, select] = useState(0)
   const [done, finish] = useState(false)
   const { view, pixels, count, idle } = settings
@@ -663,15 +670,25 @@ function Character({
             ) : null}
             <ImportHint resend={game.percent !== undefined && !done} />
           </small>
-          <button className="primary" disabled={!row} onClick={async () => row && finish(await send(row))}>
-            게임에 보내기
-          </button>
+          {slot && createPortal(
+            <button className="primary" disabled={!row} onClick={async () => row && finish(await send(row))}>
+              게임에 보내기
+            </button>,
+            slot
+          )}
         </div>
       </aside>
       <div className="proof">
         <div className="row">
-          <h2>{views[view].name} · 게임 크기 1배</h2>
+          <h2>{views[view].name}</h2>
           <small>투명 배경　·　바닥 그림자는 게임에서</small>
+          <div className="row push" role="group" aria-label="미리 보기 배율">
+            {[1, 2, 3].map((n) => (
+              <button key={n} aria-pressed={zoom === n} onClick={() => magnify(n)}>
+                {n === 1 ? '게임 크기 1배' : n + '배'}
+              </button>
+            ))}
+          </div>
         </div>
         {!row || !preview ? (
           <p>{error || '방향마다 걷는 모습을 찍고 있어요…'}</p>
@@ -680,7 +697,9 @@ function Character({
             <div className={'sheets ' + view}>
               {selected?.map(({ dir, sheet, blocked }) => (
                 <div key={dir}>
-                  <Frame sheet={sheet} index={cut} width={row.width} />
+                  <div style={{ zoom }}>
+                    <Frame sheet={sheet} index={cut} width={row.width} />
+                  </div>
                   <b className={blocked.includes(cut) ? 'occluded' : ''}>
                     {labels[dir]}
                     {blocked.includes(cut) && ' · 눈 가림'}

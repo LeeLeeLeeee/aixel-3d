@@ -95,7 +95,8 @@ type Props = {
     status: string,
     undo: (() => void) | undefined,
     redo: (() => void) | undefined,
-    locked: boolean
+    locked: boolean,
+    publish?: () => void
   ) => React.ReactNode
 }
 function Yard({
@@ -165,7 +166,8 @@ function Yard({
         status,
         cursor ? () => move(cursor - 1) : undefined,
         cursor + 1 < steps.length ? () => move(cursor + 1) : undefined,
-        locked
+        locked,
+        async () => mark(await send(p))
       )}
       <main className="sending yard">
         <aside>
@@ -236,14 +238,6 @@ function Yard({
             <br />
             방에서 흙길을 칠하면 가장자리가 이어져요.
           </small>
-          <button
-            disabled={locked}
-            className="primary"
-            style={{ marginTop: 'auto' }}
-            onClick={async () => mark(await send(p))}
-          >
-            게임에 보내기
-          </button>
           {sent && <small>게임 앱의 「aixel에서 가져오기」에서 이 보관함을 고르세요.</small>}
         </aside>
         <section style={{ position: 'relative', overflow: 'hidden' }}>

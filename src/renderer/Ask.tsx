@@ -28,15 +28,20 @@ export function Ask({
   busy,
   submit,
   part,
-  initial = ''
+  draftKey
 }: {
   busy: boolean
   submit: (request: string, smooth: boolean) => void
   part?: string
-  initial?: string
+  draftKey?: string
 }) {
-  const [smooth, setSmooth] = useState(true)
-  const [request, setRequest] = useState(initial)
+  const [smooth, setSmooth] = useState(() => !draftKey || sessionStorage.getItem(draftKey + ':flat') !== '1')
+  const [request, setRequest] = useState(() => (draftKey && sessionStorage.getItem(draftKey)) || '')
+  useEffect(() => {
+    if (!draftKey) return
+    sessionStorage.setItem(draftKey, request)
+    sessionStorage.setItem(draftKey + ':flat', smooth ? '0' : '1')
+  }, [draftKey, request, smooth])
   return (
     <form
       className="ask"
