@@ -121,6 +121,7 @@ const cells = z.int().min(1).max(32)
 export const propPicture = z
   .object({
     ...target,
+    view: z.enum(['quarter', 'top-down', 'side']).optional(),
     percent: z.int().min(5).max(500),
     width: span,
     height: span,

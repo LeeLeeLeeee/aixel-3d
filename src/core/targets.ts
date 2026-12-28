@@ -61,7 +61,7 @@ export function games(root: string, db: DatabaseSync, id: number) {
     if (!saved) continue
     game.percent = Number(saved.percent)
     const area = areas?.get(id, game.gameId)?.area ?? saved.footprint
-    if (typeof area === 'string') game.area = JSON.parse(area)
+    if (typeof area === 'string' && (!game.gameId || saved.view === game.view)) game.area = JSON.parse(area)
     if (!game.gameId && saved.tile) game.tileSize = Number(saved.tile)
     if (!game.gameId && (saved.view === 'quarter' || saved.view === 'top-down' || saved.view === 'side'))
       game.view = saved.view
@@ -119,7 +119,7 @@ export function remember(
       p.scale,
       name,
       p.ground,
-      p.view === 'quarter' ? base.directions[0].png : null
+      base.directions[0].png
     )
   } else {
     db.prepare(
@@ -131,7 +131,7 @@ export function remember(
   db.prepare('INSERT OR REPLACE INTO send_settings VALUES(?,?,?,?,?,?,?)').run(
     id,
     p.gameId,
-    'view' in p ? p.view : 'quarter',
+    p.view ?? 'quarter',
     walk ?? null,
     idle ?? null,
     p.percent ?? 100,
