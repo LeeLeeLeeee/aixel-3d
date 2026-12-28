@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
-import { bind, linkParts, jointTip, frames, handOptions, paws, sample, suggest, suggestHop, reposition, stepSize } from '../src/shared/walk'
+import { bind, linkParts, jointTip, renewTips, frames, handOptions, paws, sample, suggest, suggestHop, reposition, stepSize } from '../src/shared/walk'
 import { firstWalk, rig } from '../src/renderer/pose'
 import { standing, idleTimes } from '../src/renderer/idle'
 import { newClip, setKey, standingKey } from '../src/shared/gesture'
@@ -88,6 +88,17 @@ test('한 손에만 닿은 편지는 처음에만 그 손에 붙이고, 우비�
   expect(jointTip(manual, ends, 'ElbowL')).toEqual(jointTip(saved, ends, 'ElbowL'))
   expect(jointTip({ ...saved, links: manual.links }, ends, 'ElbowL')).toEqual(ends[0].point)
   expect(linkParts(manual, ['Part_10', 'Part_11'], 'Body', ends)).toEqual(saved)
+  // Linking the hand elsewhere and back, or moving the prop over from the other hand, keeps the hand as the tip.
+  const away = linkParts(manual, ['Part_8'], 'Body', ends)
+  expect(linkParts(away, ['Part_8'], 'ElbowL', ends)).toEqual(manual)
+  const other = linkParts(saved, ['Part_10', 'Part_11'], 'ElbowR', ends)
+  expect(linkParts(other, ['Part_10', 'Part_11'], 'ElbowL', ends)).toEqual(manual)
+  // A remade hand has a new key. The prop must not take over as the tip.
+  const remade = parts.map((p) => (p.key === 'Part_8' ? { ...p, key: 'Part_90' } : p))
+  const links = { ...manual.links, Part_90: 'ElbowL' as const }
+  expect(renewTips({ ...manual, links }, remade, {}).handTips).toEqual({ ElbowL: 'Part_90' })
+  expect(renewTips(manual, parts, {})).toEqual(manual)
+  expect(renewTips(saved, parts, {})).toEqual(saved)
   expect(handOptions(saved, parts, {}, contacts)).toMatchObject([
     { keys: ['Part_10', 'Part_11'], hand: 'ElbowL', isolated: true },
     { keys: ['Part_12', 'Part_13'], hand: 'ElbowR', isolated: false }

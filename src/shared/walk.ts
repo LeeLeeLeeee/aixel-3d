@@ -100,14 +100,36 @@ export function linkParts(w: Walk, keys: string[], joint: Joint, ends: Ends): Wa
   for (const key of keys) links[key] = joint
   const tips: Walk['handTips'] = {}
   for (const hand of ['ElbowL', 'ElbowR'] as const) {
-    const before = tipPart(w, ends, hand)
+    // Keep a pinned hand while it is linked elsewhere, so linking it back restores the tip.
+    const pinned = handTips?.[hand]
+    if (pinned && links[pinned] !== hand) tips[hand] = pinned
+    const before = tipPart(pinned && links[pinned] === hand ? { ...w, links } : w, ends, hand)
     if (!before || links[before.key] !== hand) continue
-    const attaching = joint === hand && !w.quadruped && keys.every(key => w.links[key] === 'Body')
-    if (!attaching && !handTips?.[hand]) continue
+    // A piece coming from the same arm is a misplaced hand, not a prop.
+    const arm = hand === 'ElbowL' ? 'ArmL' : 'ArmR'
+    const attaching = joint === hand && !w.quadruped && keys.every(key => w.links[key] !== arm)
+    if (!attaching && !pinned) continue
     const after = ends.find(p => links[p.key] === hand)
     if (after && !after.point.equals(before.point)) tips[hand] = before.key
   }
   return { ...base, links, ...(Object.keys(tips).length && { handTips: tips }) }
+}
+
+// A revision can renumber the hand, and a later one can give its old number to another part.
+export function renewTips({ handTips, ...w }: Walk, parts: Part[], edits: Edits): Walk {
+  const tips: Walk['handTips'] = {}
+  const height = (p: Part) => (edits[p.key]?.pose ?? p.shape!).at[1]
+  for (const hand of ['ElbowL', 'ElbowR'] as const) {
+    const pinned = handTips?.[hand]
+    if (!pinned) continue
+    const key = parts.some(p => p.key === pinned)
+      ? pinned
+      : parts
+          .filter(p => w.links[p.key] === hand && /손(?!잡이)|장갑|앞발|엄지/.test(p.shape?.group || p.name))
+          .sort((a, b) => height(a) - height(b))[0]?.key
+    if (key) tips[hand] = key
+  }
+  return { ...w, ...(Object.keys(tips).length && { handTips: tips }) }
 }
 
 export function suggest(

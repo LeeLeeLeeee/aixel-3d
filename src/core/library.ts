@@ -5,7 +5,7 @@ import type { Pictures, PropPicture } from '../shared/pictures'
 import { animate } from './animate'
 import { keepAtMouth } from './mouth'
 import { clips, type Clip, face, gesture, type Gesture, type Source } from '../shared/gesture'
-import { allowsProp, bind, reposition, walk, type Walk } from '../shared/walk'
+import { allowsProp, bind, renewTips, reposition, walk, type Walk } from '../shared/walk'
 import { shade } from './shading'
 import { DatabaseSync } from 'node:sqlite'
 import { closeSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -358,7 +358,7 @@ export class Library {
         if (Object.keys(copy).length) next.draft.edits[p.key] = copy
       }
       if (model.draft.walk) {
-        const w = bind(model.draft.walk, next.parts)
+        const w = renewTips(bind(model.draft.walk, next.parts), next.parts, next.draft.edits)
         next.draft.walk = { ...w, rest: reposition(w, model, next.parts, next.draft.edits) }
       }
       const face = model.draft.face

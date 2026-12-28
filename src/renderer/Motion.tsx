@@ -10,7 +10,7 @@ import { createView, dispose } from './view'
 import { itemModel, type Grips } from './heldModel'
 import { Grip, ItemPanel, RangeBar, useChangedSource } from './Item'
 import { firstWalk, rig, type Issue } from './pose'
-import { frames, handOptions, joints, linkParts, paws, parent, stepSize, type Joint, type Walk } from '../shared/walk'
+import { frames, handOptions, joints, jointTip, linkParts, paws, parent, stepSize, type Joint, type Walk } from '../shared/walk'
 import type { Model } from '../shared/studio'
 import { FacePanel, description } from './Face'
 import {
@@ -386,6 +386,7 @@ export function Motion({
   const [clipName, choose] = useState(focusItem && custom(paired) ? paired.name : '')
   const [creating, start] = useState<'new' | 'rename'>()
   const [note, notify] = useState('')
+  const [shifted, markShifted] = useState('')
   const [nameInput, typeName] = useState('')
   // Text pasted from a file name can hold decomposed Hangul.
   const typed = nameInput.trim().normalize('NFC')
@@ -686,6 +687,16 @@ export function Motion({
       return
     }
     void save(value).finally(() => change(undefined))
+  }
+  function link(keys: string[], to: Joint) {
+    if (!ready) return
+    const { ends } = ready.stage
+    const next = linkParts(w, keys, to, ends)
+    const moved = (['ElbowL', 'ElbowR'] as const).some(
+      (j) => JSON.stringify(jointTip(w, ends, j)) !== JSON.stringify(jointTip(next, ends, j))
+    )
+    if (moved && (clips.length || model.draft.gesture)) markShifted(JSON.stringify(next.links))
+    commit(next)
   }
   function stopAt(n: number) {
     play(false)
@@ -1167,9 +1178,8 @@ export function Motion({
                     key={root.key + hand}
                     title={keys.map(name).join(', ')}
                     onClick={() => {
-                      if (!ready) return
                       pick(root.key)
-                      commit(linkParts(w, keys, hand, ready.stage.ends))
+                      link(keys, hand)
                     }}
                   >
                     {model.draft.edits[root.key]?.label || root.shape?.group || root.name} · {hand === 'ElbowL' ? '왼손' : '오른손'}에 붙이기
@@ -1186,7 +1196,7 @@ export function Motion({
                 <select
                   aria-label="따라갈 관절"
                   value={w.links[part]}
-                  onChange={(e) => ready && commit(linkParts(w, [part], e.target.value as Joint, ready.stage.ends))}
+                  onChange={(e) => link([part], e.target.value as Joint)}
                 >
                   {joints.map((j) => (
                     <option key={j} value={j}>
@@ -1194,6 +1204,9 @@ export function Motion({
                     </option>
                   ))}
                 </select>
+                {shifted === JSON.stringify(w.links) && (
+                  <small role="status">손끝 위치가 바뀌어 저장한 동작의 팔 자세가 달라졌어요. 되돌리면 원래 자세로 돌아가요.</small>
+                )}
                 {!model.draft.walk && (
                   <button
                     className="primary"
