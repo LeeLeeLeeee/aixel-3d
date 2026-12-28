@@ -120,6 +120,7 @@ export interface Game {
   version?: number
   scale?: number
   guide?: { name: string; ground: number; url: string }
+  floor?: import('./floor').Floor
   percent?: number
   area?: Area
   count?: Count

@@ -27,6 +27,45 @@ export function canvas(width: number, height: number) {
   el.height = height
   return el
 }
+// WebGL → canvas may sample only the centre texel even at high smoothing quality.
+// Average all samples in premultiplied colour so a transparent rim stays clean.
+export function reduceBatch(
+  source: HTMLCanvasElement,
+  scratch: CanvasRenderingContext2D,
+  width: number,
+  factor: number
+) {
+  const height = source.height / factor
+  const sw = width * factor,
+    sh = height * factor
+  scratch.clearRect(0, 0, sw, sh)
+  scratch.drawImage(source, 0, 0, sw, sh, 0, 0, sw, sh)
+  const src = scratch.getImageData(0, 0, sw, sh).data
+  const out = scratch.createImageData(width, height)
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      let red = 0,
+        green = 0,
+        blue = 0,
+        alpha = 0
+      for (let dy = 0; dy < factor; dy++)
+        for (let dx = 0; dx < factor; dx++) {
+          const k = ((y * factor + dy) * sw + x * factor + dx) * 4
+          const a = src[k + 3]
+          red += a * src[k]
+          green += a * src[k + 1]
+          blue += a * src[k + 2]
+          alpha += a
+        }
+      if (!alpha) continue
+      const dst = (y * width + x) * 4
+      out.data[dst] = red / alpha
+      out.data[dst + 1] = green / alpha
+      out.data[dst + 2] = blue / alpha
+      out.data[dst + 3] = alpha / (factor * factor)
+    }
+  return out
+}
 export function png(c: HTMLCanvasElement) {
   // Canvas.toBlob can wait a second per direction for an idle frame in Electron.
   const url = c.toDataURL()
@@ -118,6 +157,7 @@ export async function photograph(
       1,
       Math.min(longest, Math.floor(Math.min(4096, renderer.capabilities.maxTextureSize) / (width * factor)))
     )
+    const scratch = canvas(width * factor * batch, height * factor).getContext('2d', { willReadFrequently: true })!
     renderer.autoClear = false
     renderer.setClearColor(0, 0)
     renderer.setSize(width * factor * batch, height * factor, false)
@@ -141,19 +181,8 @@ export async function photograph(
             if (hits.length) blocked.push(i)
             for (const key of hits) blockers.add(key)
           }
-          const ctx = sheet.getContext('2d')!
-          ctx.imageSmoothingQuality = 'high'
-          ctx.drawImage(
-            renderer.domElement,
-            0,
-            0,
-            len * width * factor,
-            height * factor,
-            first * width,
-            0,
-            len * width,
-            height
-          )
+          const picture = reduceBatch(renderer.domElement, scratch, len * width, factor)
+          sheet.getContext('2d')!.putImageData(picture, first * width, 0)
           first += len
         }
         const strides = motion === walking ? timing(w, { view, count, scale }, dir).strides : undefined

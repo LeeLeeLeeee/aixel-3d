@@ -1,3 +1,4 @@
+import { floor } from './floor'
 import { pictures, propPicture, type Game } from './pictures'
 import { walk, type Walk } from './walk'
 import { pose, type Shape } from './shapes'
@@ -56,7 +57,9 @@ export interface LibraryView {
 }
 
 export const command = z.union([
-  z.object({ op: z.literal('games'), id: z.int().positive() }),
+  z.object({ op: z.literal('games'), id: z.int().nonnegative() }),
+  z.object({ op: z.literal('floor'), floor }),
+  z.object({ op: z.literal('paint'), floor }),
   z.object({ op: z.literal('prop'), id: z.int().positive(), picture: propPicture }),
   z.object({ op: z.literal('send'), id: z.int().positive(), pictures }),
   z.object({ op: z.literal('make'), smooth: z.boolean(), request: z.string().trim().min(1).max(500) }),

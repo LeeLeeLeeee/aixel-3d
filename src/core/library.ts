@@ -1,5 +1,6 @@
 import { games } from './targets'
-import { createManifest, publish, publishProp } from './publish'
+import { floor, type Floor } from '../shared/floor'
+import { createManifest, publish, publishProp, publishFloor } from './publish'
 import type { Pictures, PropPicture } from '../shared/pictures'
 import { animate } from './animate'
 import { bind, reposition, walk, type Walk } from '../shared/walk'
@@ -46,7 +47,7 @@ function initial(build: number): History {
 type History = z.infer<typeof history>
 type Mutation = Exclude<
   Extract<Command, { id: number }>,
-  { op: 'load' | 'games' | 'prop' | 'send' | 'save' | 'revise' | 'apply' | 'discard' }
+  { op: 'load' | 'games' | 'floor' | 'paint' | 'prop' | 'send' | 'save' | 'revise' | 'apply' | 'discard' }
 >
 
 function draft({ steps, cursor, versions }: History): Draft {
@@ -377,7 +378,29 @@ export class Library {
 
   games(id: number) {
     this.checkFile()
-    return games(this.path, this.db, id)
+    const choices = games(this.path, this.db, id)
+    if (id !== 0 || !this.db.prepare("SELECT 1 FROM sqlite_master WHERE name='floors'").get()) return choices
+    const drafts = this.db.prepare('SELECT * FROM floors ORDER BY rowid DESC').all()
+    for (const game of choices) {
+      const row = drafts.find((r) => r.game === game.gameId)
+      if (!row || game.view !== 'quarter' || game.tileSize % 2) continue
+      game.floor = floor.parse({
+        ...JSON.parse(String(row.draft)),
+        tileSize: game.tileSize,
+        version: game.version,
+        gameId: game.gameId
+      })
+    }
+    return choices.sort((a, b) => Number(b.gameId === drafts[0]?.game) - Number(a.gameId === drafts[0]?.game))
+  }
+  paint(p: Floor) {
+    this.checkFile()
+    this.db.exec('CREATE TABLE IF NOT EXISTS floors(game TEXT PRIMARY KEY,draft TEXT)')
+    this.db.prepare('INSERT OR REPLACE INTO floors VALUES(?,?)').run(p.gameId, JSON.stringify(p))
+  }
+  floor(p: Floor) {
+    this.checkFile()
+    return publishFloor(this.path, this.db, p)
   }
   prop(id: number, picture: PropPicture) {
     this.checkFile()

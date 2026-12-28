@@ -248,9 +248,51 @@ test('보내기 · 첫 방향 대기부터 네 방향 모두 배경이 투명하
     expect(files).toHaveLength(12)
     for (const file of files) {
       const { data } = PNG.sync.read(readFileSync(join(dir, file)))
+      // Nearest-neighbour reduction of a multisampled render leaves at most five alpha levels.
+      expect(new Set(data.filter((_, i) => i % 4 === 3)).size, file).toBeGreaterThan(5)
       expect(data[3], file).toBe(0)
       expect(data.some((v, i) => i % 4 === 3 && v === 255), file).toBe(true)
     }
+  } finally {
+    await app.close()
+  }
+})
+
+test('마당 바닥 · 색과 명암을 되돌리고 보관함에서 다시 연다', async ({}, info) => {
+  const root = info.outputPath('yard')
+  mkdirSync(root, { recursive: true })
+  const app = await electron.launch({ args: ['.', '--user-data-dir=' + info.outputPath('profile')] })
+  try {
+    const w = await app.firstWindow()
+    const btn = (name: string) => w.getByRole('button', { name, exact: true })
+    await choose(app, root)
+    await btn('새 보관함 만들기').click()
+    await btn('마당 바닥').click()
+    await btn('잔디 3').click()
+    await btn('흙길 4').click()
+    const slider = w.getByRole('slider')
+    const box = (await slider.boundingBox())!
+    await w.mouse.move(box.x + box.width * 0.73, box.y + box.height / 2)
+    await w.mouse.down()
+    await w.mouse.move(box.x + 1, box.y + box.height / 2, { steps: 6 })
+    await w.mouse.up()
+    await expect(slider).toHaveValue('0')
+    await btn('되돌리기').click()
+    await expect(slider).toHaveValue('12')
+    await btn('되돌리기').click()
+    await expect(btn('흙길 1')).toHaveAttribute('aria-pressed', 'true')
+    await btn('다시 하기').click()
+    await btn('다시 하기').click()
+    await w.getByRole('checkbox').uncheck()
+    await expect(w.getByRole('status')).toHaveText('자동 저장됨')
+    await btn('보관함').click()
+    await btn('마당 바닥').click()
+    await expect(btn('잔디 3')).toHaveAttribute('aria-pressed', 'true')
+    await expect(btn('흙길 4')).toHaveAttribute('aria-pressed', 'true')
+    await expect(slider).toHaveValue('0')
+    await expect(w.getByRole('checkbox')).not.toBeChecked()
+    await btn('게임에 보내기').click()
+    await expect(w.getByRole('status')).toHaveText('1판 보냄')
   } finally {
     await app.close()
   }

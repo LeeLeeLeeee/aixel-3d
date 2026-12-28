@@ -1,3 +1,5 @@
+import type { Floor } from '../shared/floor'
+import { floorFiles } from './floor'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   lstatSync,
@@ -66,8 +68,8 @@ function destination(
   root: string,
   db: DatabaseSync,
   id: number,
-  kind: 'character' | 'prop',
-  p: Pictures | PropPicture
+  kind: 'character' | 'prop' | 'tileset',
+  p: Pictures | PropPicture | Floor
 ) {
   const game = games(root, db, id).find((g) => g.gameId === p.gameId)
   if (
@@ -77,7 +79,7 @@ function destination(
       (game.view !== ('view' in p ? p.view : 'quarter') || ('tileSize' in p && game.tileSize !== p.tileSize)))
   )
     throw new Error('게임 설정이 바뀌었습니다. 보내기를 다시 열어 주세요.')
-  if (game.scale !== undefined && p.scale !== game.scale && p.previousScale !== game.scale)
+  if ('scale' in p && game.scale !== undefined && p.scale !== game.scale && p.previousScale !== game.scale)
     throw new Error('게임의 기준 크기가 바뀌었습니다. 보내기를 다시 열어 주세요.')
   const { libraryId, assetId, edition } = identity(root, db, id)
   let parent = root
@@ -103,6 +105,11 @@ function destination(
   for (const name of readdirSync(parent))
     if (name.startsWith('.tmp-')) rmSync(join(parent, name), { recursive: true, force: true })
   return { libraryId, assetId, exportVersion, parent, dest, backup, previous, old, kind, p }
+}
+
+// Model IDs begin at 1. Each library has one yard with a separate draft per game.
+export function publishFloor(root: string, db: DatabaseSync, p: Floor) {
+  return writeBundle(db, 0, '마당 바닥', destination(root, db, 0, 'tileset', p), floorFiles(p), {})
 }
 
 export function publishProp(root: string, db: DatabaseSync, id: number, name: string, p: PropPicture) {
@@ -191,6 +198,10 @@ function writeBundle(
     profile: null,
     targetProfile: p.gameId ? { gameId: p.gameId, version: p.version } : undefined,
     targetCamera: p.gameId && 'view' in p ? p.view : undefined,
+    materials:
+      kind === 'tileset'
+        ? { upper: { source: 'words', description: '흙길' }, lower: { source: 'words', description: '잔디' } }
+        : undefined,
     motions: refs,
     rig: { body: kind === 'character' ? 'biped' : null, weaponPart: false, hasPartRig: false },
     files: hashes
@@ -205,7 +216,7 @@ function writeBundle(
       if (previous) renameSync(backup, dest)
       throw error
     }
-    remember(db, id, name, p)
+    if ('scale' in p) remember(db, id, name, p)
     db.prepare('UPDATE publications SET edition=? WHERE model=?').run(exportVersion, id)
     if (previous) rmSync(backup, { recursive: true })
     return exportVersion

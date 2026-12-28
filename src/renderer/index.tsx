@@ -8,6 +8,7 @@ import { family } from '../shared/shapes'
 import type { Inspection } from './inspect'
 import { createView, type CameraState, type Mode } from './view'
 import './style.css'
+import { FloorEditor } from './Floor'
 import { Send } from './Send'
 import { Motion } from './Motion'
 import { suggest } from '../shared/walk'
@@ -62,6 +63,7 @@ function Icon({ name }: { name: keyof typeof icons }) {
 
 function App() {
   const [library, setLibrary] = useState<LibraryView>()
+  const [floor, showFloor] = useState(false)
   const [model, setModel] = useState<Model>()
   const [pending, setPending] = useState<Command['op']>()
   const [error, setError] = useState('')
@@ -98,7 +100,38 @@ function App() {
   return (
     <>
       <div className="app" inert={!!pending && pending !== 'make' && pending !== 'revise'}>
-        {model ? (
+        {floor ? (
+          <FloorEditor
+            send={(floor) => run({ op: 'floor', floor })}
+            header={(status, undo, redo, locked) => (
+              <header>
+                <Brand />
+                <button
+                  className="back"
+                  disabled={locked}
+                  onClick={() => {
+                    showFloor(false)
+                    setSaved('')
+                    setError('')
+                  }}
+                >
+                  <Icon name="back" />
+                  보관함
+                </button>
+                <strong>잔디와 흙길</strong>
+                <div className="end">
+                  <small role="status">{status || saved || '자동 저장됨'}</small>
+                  <button aria-label="되돌리기" disabled={!undo} onClick={undo}>
+                    <Icon name="undo" />
+                  </button>
+                  <button aria-label="다시 하기" disabled={!redo} onClick={redo}>
+                    <Icon name="redo" />
+                  </button>
+                </div>
+              </header>
+            )}
+          />
+        ) : model ? (
           <Workspace fresh={fresh} key={model.id} model={model} run={run} pending={pending} saved={saved} />
         ) : (
           <>
@@ -131,6 +164,15 @@ function App() {
                       <h1>내 보관함</h1>
                       <small>{library.path}</small>
                     </div>
+                    <button
+                      style={{ marginLeft: 'auto' }}
+                      onClick={() => {
+                        showFloor(true)
+                        setSaved('')
+                      }}
+                    >
+                      마당 바닥
+                    </button>
                     <button className="primary" onClick={() => run({ op: 'import' })}>
                       <Icon name="plus" />
                       GLB 열기

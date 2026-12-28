@@ -272,7 +272,9 @@ function Prop({ game, model, picker, send, saved }: Panel) {
                 <br />
               </b>
             )}
-            게임 앱의 「aixel에서 가져오기」에서 이 보관함을 고르세요.
+            {game.percent !== undefined && !done
+              ? '이미 보낸 그림도 다시 보내고 게임에서 가져오면 가장자리가 매끈해져요.'
+              : '게임 앱의 「aixel에서 가져오기」에서 이 보관함을 고르세요.'}
           </small>
           <button
             className="primary"
@@ -495,7 +497,9 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
                 <br />
               </b>
             ) : null}
-            게임 앱의 「aixel에서 가져오기」에서 이 보관함을 고르세요.
+            {game.percent !== undefined && !done
+              ? '이미 보낸 그림도 다시 보내고 게임에서 가져오면 가장자리가 매끈해져요.'
+              : '게임 앱의 「aixel에서 가져오기」에서 이 보관함을 고르세요.'}
           </small>
           <button className="primary" disabled={!row} onClick={async () => row && finish(await send(row))}>
             게임에 보내기

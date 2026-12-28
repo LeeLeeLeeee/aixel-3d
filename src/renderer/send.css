@@ -162,3 +162,23 @@
 .sending aside .row {
   gap: 6px;
 }
+.yard select {
+  width: 100%;
+}
+.yard .swatches {
+  display: grid;
+  gap: 12px;
+}
+.yard .swatches button {
+  width: 55px;
+  color: #153c32;
+  font-size: 20px;
+}
+.yard .swatches button[aria-pressed='true'] {
+  opacity: 1;
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.yard canvas {
+  cursor: default;
+}

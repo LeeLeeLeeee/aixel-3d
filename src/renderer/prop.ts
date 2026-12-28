@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { Area, PropPicture, Game } from '../shared/pictures'
 import type { Model } from '../shared/studio'
-import { canvas, png } from './photograph'
+import { canvas, png, reduceBatch } from './photograph'
 import { dispose, modelScene } from './view'
 
 // Each part casts only where it touches the floor. Gaps between separate feet stay clear.
@@ -115,8 +115,10 @@ export async function photographProp(model: Model, game: Game, percent: number, 
     ctx.fill(path)
     ctx.stroke(path)
     ctx.restore()
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(renderer.domElement, 0, 0, width, height)
+    const scratch = canvas(width * factor, height * factor).getContext('2d')!
+    const sprite = canvas(width, height)
+    sprite.getContext('2d')!.putImageData(reduceBatch(renderer.domElement, scratch, width, factor), 0, 0)
+    ctx.drawImage(sprite, 0, 0)
     const left = Math.floor(contact.min.x),
       top = Math.ceil(contact.max.y)
     const collision = {

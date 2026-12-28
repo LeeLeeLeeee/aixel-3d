@@ -57,6 +57,11 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
   }
   if (cmd.op === 'load') return { model: library.load(cmd.id) }
   if (cmd.op === 'games') return { games: library.games(cmd.id) }
+  if (cmd.op === 'paint') {
+    library.paint(cmd.floor)
+    return {}
+  }
+  if (cmd.op === 'floor') return { sent: library.floor(cmd.floor) }
   if (cmd.op === 'prop') return { sent: library.prop(cmd.id, cmd.picture) }
   if (cmd.op === 'send') return { sent: library.send(cmd.id, cmd.pictures) }
   if (cmd.op === 'save') {
