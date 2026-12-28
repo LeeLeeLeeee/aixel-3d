@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import { solve } from '../src/shared/solve'
 import { expect, test } from 'vitest'
-import { between, clip, gestureCuts, gestureTimes, newClip } from '../src/shared/gesture'
+import { between, clip, farthestCut, gestureCuts, gestureTimes, newClip } from '../src/shared/gesture'
 import { proposeFace } from '../src/shared/mouth'
 import { preset, templates } from '../src/shared/presets'
 import type { Part } from '../src/shared/studio'
@@ -122,4 +122,18 @@ test.each([
       expect(gestureTimes(g).slice(0, strike).reduce((a, b) => a + b, 0)).toBe(strike === 11 ? before : after)
   }
   expect(JSON.stringify(c.keys)).toBe(keys)
+})
+
+test('뻗은 컷은 손이 실제로 더 나갈 때만 제안하고, 내려찍는 중이면 제안하지 않는다', () => {
+  const tips = (fronts: number[], lows: number[] = []) => fronts.map((front, i) => ({ front, low: lows[i] ?? 1 }))
+  expect(farthestCut(tips([0, 0.4, 1, 1.3, 0.2]), 2, 1)).toBe(3)
+  expect(farthestCut(tips([0, 0.4, 1, 1.03, 0.2]), 2, 1)).toBeUndefined()
+  // A kick or a bite: the hands stay, or only sway with the body.
+  expect(farthestCut(tips([0, 0, 0, 0]), 2, 1)).toBeUndefined()
+  expect(farthestCut(tips([0, 0.08, 0, 0]), 2, 1)).toBeUndefined()
+  // Overhead: farthest while it is still above the target.
+  expect(farthestCut(tips([0, 1.2, 1, 0.9], [1, 1.4, 0.6, 0.5]), 2, 1)).toBeUndefined()
+  // The item is not in the hand yet at the current strike.
+  expect(farthestCut([undefined, undefined, { front: 0, low: 1 }, { front: 1, low: 1 }], 1, 1)).toBe(3)
+  expect(farthestCut([undefined, undefined], 1, 1)).toBeUndefined()
 })

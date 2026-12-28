@@ -22,6 +22,7 @@ import {
   attached,
   type Item,
   attackPaces,
+  farthestCut,
   gestureTimes,
   phases,
   type Gesture,
@@ -67,6 +68,8 @@ const colors: Record<Joint, string> = {
   HipR: '#539133',
   KneeR: '#a4c447'
 }
+// The automatic hand follows the camera in the game. The stage holds it in the left one.
+const holds = { left: ['ElbowL'], right: ['ElbowR'], auto: ['ElbowL'], mouth: ['Head'], neck: ['Body'] }
 const walkControls = [
   ['stride', '보폭', 0.1, 2],
   ['rate', '빠르기', 1, 4],
@@ -502,31 +505,34 @@ export function Motion({
       return ready.view.fitMotion(bounds)
     }
     if (!clip || setup) return ready.view.fitMotion()
-    const hand = clip.item?.hand === 'left' ? 'ElbowL' : 'ElbowR'
-    let farthest = -Infinity
-    let suggested: number | undefined
     const bounds = new Box3()
     for (let n = 0; n < frames; n++) {
       ready.stage.act(w, clip, n, false, model.draft.face)
       ready.view.scene.updateMatrixWorld()
-      if (clip.strike !== undefined && (!clip.item || (n >= clip.item.start && n <= clip.item.release))) {
-        const tip = new Box3()
-        for (const { mesh } of ready.view.objects.values()) {
-          if (w.links[mesh.name] === hand) tip.expandByObject(mesh, true)
-        }
-        if (clip.item) tip.expandByObject(ready.stage.holder, true)
-        if (tip.max.z > farthest) {
-          farthest = tip.max.z
-          suggested = n
-        }
-      }
       ready.view.scene.traverseVisible((o) => {
         if (o instanceof Mesh && o !== ready.view.floor) bounds.expandByObject(o)
       })
     }
-    setReach(suggested)
     ready.view.fitMotion(bounds)
-  }, [ready, setup, clip?.name, selected, loaded, mapping, w.hop])
+  }, [ready, setup, clip?.name, loaded, mapping, w.hop])
+  // Apart from the framing above, so that an edit keeps the zoom.
+  useEffect(() => {
+    setReach(undefined)
+    if (!ready || setup || mapping || selected?.strike === undefined) return
+    const { item, strike } = selected
+    const from = item ? holds[item.hand] : ['ElbowL', 'ElbowR']
+    const tips = Array.from({ length: frames }, (_, n) => {
+      if (item && (n < item.start || n > item.release)) return
+      ready.stage.act(w, selected, n, false, model.draft.face)
+      ready.view.scene.updateMatrixWorld()
+      const tip = new Box3()
+      for (const { mesh } of ready.view.objects.values())
+        if (from.includes(w.links[mesh.name])) tip.expandByObject(mesh, true)
+      if (item) tip.expandByObject(ready.stage.holder, true)
+      return tip.isEmpty() ? undefined : { front: tip.max.z, low: tip.min.y }
+    })
+    setReach(farthestCut(tips, strike, w.rest.Body[1]))
+  }, [ready, setup, selected, loaded, mapping, w])
   useEffect(() => {
     if (!ready || setup || mapping) return
     const authored = editing && selected
@@ -1473,7 +1479,7 @@ export function Motion({
                     </button>
                   ))}
                 </div>
-                {reach !== undefined && reach !== clip.strike && (
+                {reach !== undefined && (
                   <button
                     className="reachHint"
                     title="손이나 손에 든 물건이 가장 앞으로 나온 컷에 타격을 맞춰요"

@@ -149,6 +149,19 @@ export function gestureCuts(g: Gesture) {
   return gestureTimes(g).flatMap((ms, frame) => ms ? [{ frame, ms }] : [])
 }
 
+// Only a guess to offer: nothing for an attack that leaves the hands still, or for one already past its
+// farthest cut on the way down to the target.
+export function farthestCut(tips: ({ front: number; low: number } | undefined)[], strike: number, height: number) {
+  const reaches = tips.flatMap((tip, frame) => (tip ? [{ ...tip, frame }] : []))
+  if (!reaches.length) return
+  const now = tips[strike]
+  const best = reaches.reduce((a, b) => (b.front > a.front ? b : a))
+  if (best.front - reaches[0].front < height * 0.1) return
+  if (now && best.front - now.front < height * 0.05) return
+  if (now && best.frame < strike && best.low - now.low > height * 0.1) return
+  return best.frame
+}
+
 export const handles = ['Body', 'Head', 'ElbowL', 'ElbowR', 'KneeL', 'KneeR'] as const
 export type Handle = (typeof handles)[number]
 const offsets = z.partialRecord(z.enum(handles), vector)
