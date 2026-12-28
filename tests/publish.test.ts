@@ -105,6 +105,7 @@ test('시점을 바꿨다가 돌아와도 같은 캐릭터와 동작으로 보�
     })
     const { motions } = read('asset.json')
     expect(motions['걷기'].frameIntents).toBeUndefined()
+    expect(motions['걷기'].lifts).toBeUndefined()
     for (const key of ['공격', '공격-sw', '공격-ne', '공격-nw']) {
       expect(motions[key].frameIntents.map((f: { intent: string }) => f.intent)).toEqual([
         '준비',
@@ -533,6 +534,16 @@ test('통째로 뛰기는 선택해야 저장되고 먼저 보낸 소품과 별�
     lib.change({ op: 'redo', id })
     expect(lib.load(id).draft.walk).toEqual(walk)
     expect(lib.send(id, p)).toBe(1)
+    const file = readdirSync(join(dir, 'exports')).map((folder) =>
+      JSON.parse(readFileSync(join(dir, 'exports', folder, 'asset.json'), 'utf8'))
+    ).find((asset) => asset.motions)
+    const { motions } = file
+    expect(motions['대기'].lifts).toBeUndefined()
+    const lifts = motions['걷기'].lifts
+    expect(lifts).toHaveLength(12)
+    expect(lifts[0]).toBe(0)
+    expect(lifts[6]).toBeCloseTo(walk.hop!.height)
+    for (const dir of ['e', 'n', 'w']) expect(motions['걷기-' + dir].lifts).toEqual(lifts)
     expect(lib.prop(id, shot)).toBe(2)
   } finally {
     lib.close()

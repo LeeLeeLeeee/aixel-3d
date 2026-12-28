@@ -1,3 +1,4 @@
+import { sample, type Walk } from '../shared/walk'
 import type { Floor } from '../shared/floor'
 import { floorFiles } from './floor'
 import { createHash, randomUUID } from 'node:crypto'
@@ -130,7 +131,7 @@ export function publishProp(root: string, db: DatabaseSync, id: number, name: st
   )
 }
 
-export function publish(root: string, db: DatabaseSync, id: number, name: string, p: Pictures, quadruped = false) {
+export function publish(root: string, db: DatabaseSync, id: number, name: string, p: Pictures, walk: Walk) {
   const { width: frameWidth, height: frameHeight, ground: directionGroundY, view } = p
   const { directions: drawn } = views[view]
   const target = destination(root, db, id, 'character', p)
@@ -145,6 +146,8 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
   )
   const priorKey = db.prepare('SELECT name FROM publication_motions WHERE model=? AND uuid=?')
   const addMotion = db.prepare('INSERT INTO publication_motions VALUES(?,?,?)')
+  // Match the renderer's phase, independent of projection, squash and direction.
+  const size = walk.hop?.size
   for (const [i, dir] of drawn.entries()) {
     for (const {
       name: ofName,
@@ -177,6 +180,9 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
         }),
         strides,
         grounded,
+        lifts: size && isWalk(cycle ?? ofName)
+          ? Array.from({ length: frameCount }, (_, cut) => sample(walk, cut / frameCount).Body.position.y / size)
+          : undefined,
         loop:
           isWalk(cycle ?? ofName) || isIdle(cycle ?? ofName)
             ? frameCount > 1 || undefined
@@ -207,7 +213,7 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
         }
   const kind = 'character'
   files['asset.json'] = json({ version: 1, kind, display: 'smooth', directions, motions })
-  return writeBundle(db, id, name, target, files, refs, quadruped)
+  return writeBundle(db, id, name, target, files, refs, walk.quadruped)
 }
 function writeBundle(
   db: DatabaseSync,
