@@ -117,10 +117,49 @@ export const phases = [
 ] as const
 export const gestureName = (four?: boolean, legacyLetter?: boolean) =>
   four ? '반기기' : legacyLetter ? '편지 내밀기' : '건네기'
+export const attackPaces = { fast: '빠르게', normal: '보통', heavy: '묵직하게' } as const
+const paceTimes = {
+  fast: [20, 20, 25, 20, 20, 20, 20, 35, 25, 25],
+  normal: [40, 40, 40, 40, 30, 20, 20, 20, 20, 20, 20, 20, 40, 30, 30, 30],
+  heavy: [40, 40, 40, 40, 40, 40, 40, 40, 20, 20, 20, 20, 20, 20, 20, 20, 45, 45, 40, 40, 35, 35, 30, 30]
+}
+
+// Keep all 24 editing positions. Zero means the player skips this pose, never a zero-length exported cut.
 export function gestureTimes(g: Gesture) {
+  if (custom(g) && g.pace && g.strike !== undefined) {
+    const ms = paceTimes[g.pace]
+    const hit = g.strike
+    const keep = new Set([0, 23, Math.max(0, hit - 1), hit, Math.min(23, hit + 1)])
+    if (g.item) keep.add(g.item.start).add(g.item.release).add(g.item.release + g.item.tail)
+    if (g.expression) keep.add(g.expression.start).add(g.expression.last)
+    // Wind-up, swing and follow-through first, then fill in the transitions.
+    for (const n of [7, 9, 11, 13, 19, 15, 16, 4, 2, 6, 8, 10, 14, 17, 12, 18, 21, 1, 3, 5, 20, 22]) {
+      if (keep.size >= ms.length) break
+      keep.add(n)
+    }
+    let cut = 0
+    return Array.from({ length: 24 }, (_, n) => keep.has(n) ? ms[cut++] : 0)
+  }
   return phases.flatMap(([key]) =>
     Array.from({ length: 8 }, (_, i) => Math.round((g[key] * (i + 1)) / 8) - Math.round((g[key] * i) / 8))
   )
+}
+
+export function gestureCuts(g: Gesture) {
+  return gestureTimes(g).flatMap((ms, frame) => ms ? [{ frame, ms }] : [])
+}
+
+// Only a guess to offer: nothing for an attack that leaves the hands still, or for one already past its
+// farthest cut on the way down to the target.
+export function farthestCut(tips: ({ front: number; low: number } | undefined)[], strike: number, height: number) {
+  const reaches = tips.flatMap((tip, frame) => (tip ? [{ ...tip, frame }] : []))
+  if (!reaches.length) return
+  const now = tips[strike]
+  const best = reaches.reduce((a, b) => (b.front > a.front ? b : a))
+  if (best.front - reaches[0].front < height * 0.1) return
+  if (now && best.front - now.front < height * 0.05) return
+  if (now && best.frame < strike && best.low - now.low > height * 0.1) return
+  return best.frame
 }
 
 export const handles = ['Body', 'Head', 'ElbowL', 'ElbowR', 'KneeL', 'KneeR'] as const
@@ -165,6 +204,8 @@ export const clip = gesture.extend({
   basis: z.enum([...templates, '옆뷰 점프', '옆뷰 쓰러지기']).optional(),
   name: extraName,
   strike: frame.optional(),
+  originalTiming: z.literal(true).optional(),
+  pace: z.enum(['fast', 'normal', 'heavy']).optional(),
   origin: extraName.or(z.uuid()).optional(),
   follow: z.int().min(0).max(100).default(0),
   loop: z.literal(true).optional(),

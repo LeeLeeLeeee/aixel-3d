@@ -21,6 +21,8 @@ import {
   pairGesture,
   attached,
   type Item,
+  attackPaces,
+  farthestCut,
   gestureTimes,
   phases,
   type Gesture,
@@ -66,6 +68,8 @@ const colors: Record<Joint, string> = {
   HipR: '#539133',
   KneeR: '#a4c447'
 }
+// The automatic hand follows the camera in the game. The stage holds it in the left one.
+const holds = { left: ['ElbowL'], right: ['ElbowR'], auto: ['ElbowL'], mouth: ['Head'], neck: ['Body'] }
 const walkControls = [
   ['stride', '보폭', 0.1, 2],
   ['rate', '빠르기', 1, 4],
@@ -262,7 +266,7 @@ function Gallery({
       ready.show(w, false)
       ready.view.floor.scale.setScalar(0.55)
       choices.forEach(({ clip, times, kind }, i) => {
-        let t = time % (clip.prepare + clip.peak + clip.recover + 390)
+        let t = time % (times.reduce((a, b) => a + b) + 390)
         const n = times.findIndex((duration) => (t -= duration) < 0)
         if (last[i] === n) return
         last[i] = n
@@ -418,6 +422,7 @@ export function Motion({
   const held = creating === 'new' ? pairedItem : (item ?? attached(carrying, w.quadruped))
   const key = held ? JSON.stringify(held.source ?? null) : ''
   const [grips, setGrips] = useState<Grips>()
+  const [reach, setReach] = useState<number>()
   const [loaded, setLoaded] = useState('')
   useEffect(() => {
     if (!ready || !key) return
@@ -516,6 +521,24 @@ export function Motion({
     }
     ready.view.fitMotion(bounds)
   }, [ready, setup, clip?.name, loaded, mapping, w.hop])
+  // Apart from the framing above, so that an edit keeps the zoom.
+  useEffect(() => {
+    setReach(undefined)
+    if (!ready || setup || mapping || selected?.strike === undefined) return
+    const { item, strike } = selected
+    const from = item ? holds[item.hand] : ['ElbowL', 'ElbowR']
+    const tips = Array.from({ length: frames }, (_, n) => {
+      if (item && (n < item.start || n > item.release)) return
+      ready.stage.act(w, selected, n, false, model.draft.face)
+      ready.view.scene.updateMatrixWorld()
+      const tip = new Box3()
+      for (const { mesh } of ready.view.objects.values())
+        if (from.includes(w.links[mesh.name])) tip.expandByObject(mesh, true)
+      if (item) tip.expandByObject(ready.stage.holder, true)
+      return tip.isEmpty() ? undefined : { front: tip.max.z, low: tip.min.y }
+    })
+    setReach(farthestCut(tips, strike, w.rest.Body[1]))
+  }, [ready, setup, selected, loaded, mapping, w])
   useEffect(() => {
     if (!ready || setup || mapping) return
     const authored = editing && selected
@@ -736,6 +759,18 @@ export function Motion({
     selectRow(id)
     if (id && id !== 'Tail') update({ ...controls, id })
   }
+  const durations = g && gestureTimes(g)
+  const poses = clip ? rowKeys(clip) : []
+  function tickTitle(i: number) {
+    const notes = issues
+      .filter((issue) => issue.frame === i)
+      .map((issue) => (issue.key ? name(issue.key) + ' ' : '') + issue.text)
+    if (durations?.[i] === 0)
+      notes.unshift(poses.some(k => k.frame === i) ? '자세는 남고 재생·보내기에서 빠져요' : '재생·보내기에서 빠져요')
+    return notes.join(' · ')
+  }
+  const original = !clip?.pace || clip.originalTiming
+  const paces = ['fast', 'normal', 'heavy'] as const
   const poseProps = clip && { c: clip, frame, row, seek: stopAt, change: applyGesture }
   const selection = {
     controls,
@@ -1420,9 +1455,10 @@ export function Motion({
               <Icon name="cut_next" />
             </button>
             <b>{frame + 1} / 24컷</b>
-            {g ? (
+            {durations ? (
               <small>
-                {((g.prepare + g.peak + g.recover) / 1000).toFixed(2)}초{!clip && '　·　한 번'}
+                {clip?.strike !== undefined && `재생·보내기 ${durations.filter(Boolean).length}컷 · `}
+                {(durations.reduce((a, b) => a + b) / 1000).toFixed(2)}초{!clip && '　·　한 번'}
               </small>
             ) : (
               <small>
@@ -1443,7 +1479,40 @@ export function Motion({
                 {clip.loop ? '반복 ↻' : '한 번 ↻'}
               </button>
             )}
-            {g && (
+            {clip?.strike !== undefined ? (
+              <>
+                <div className="pace" role="group" aria-label="공격 빠르기">
+                  {(original ? [undefined, ...paces] : paces).map((pace) => (
+                    <button
+                      key={pace ?? 'original'}
+                      aria-pressed={pace === clip.pace}
+                      title="자세는 그대로 두고 재생과 보내기의 박자만 바꿔요"
+                      onClick={() => {
+                        if (pace === clip.pace) return
+                        const { pace: previous, originalTiming, ...base } = clip
+                        stopAt(0)
+                        if (!pace) return applyGesture(base, true)
+                        applyGesture({ ...base, pace, ...((!previous || originalTiming) && { originalTiming: true }) }, true)
+                      }}
+                    >
+                      {pace ? attackPaces[pace] : '원래'}
+                    </button>
+                  ))}
+                </div>
+                {reach !== undefined && (
+                  <button
+                    className="reachHint"
+                    title="손이나 손에 든 물건이 가장 앞으로 나온 컷에 타격을 맞춰요"
+                    onClick={() => {
+                      stopAt(reach)
+                      applyGesture({ ...clip, strike: reach }, true)
+                    }}
+                  >
+                    가장 뻗은 {reach + 1}컷에 맞추기
+                  </button>
+                )}
+              </>
+            ) : g && (
               <small className="dragNote">
                 {clip && expanded ? '◆ 전체 자세　◇ 일부 부위' : '구간 양끝을 끌어 때를 맞춰요'}
               </small>
@@ -1559,10 +1628,8 @@ export function Motion({
             {Array.from({ length: frames }, (_, i) => (
               <button
                 key={i}
-                title={issues
-                  .filter((issue) => issue.frame === i)
-                  .map((issue) => (issue.key ? name(issue.key) + ' ' : '') + issue.text)
-                  .join(' · ')}
+                data-skipped={durations?.[i] === 0 || undefined}
+                title={tickTitle(i)}
                 className={warnings.includes(i) ? 'bad' : jumps.includes(i) ? 'air' : ''}
                 aria-pressed={i === frame}
                 onClick={() => stopAt(i)}

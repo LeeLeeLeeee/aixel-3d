@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import { solve } from '../src/shared/solve'
 import { expect, test } from 'vitest'
-import { between, clip, newClip } from '../src/shared/gesture'
+import { between, clip, farthestCut, gestureCuts, gestureTimes, newClip } from '../src/shared/gesture'
 import { proposeFace } from '../src/shared/mouth'
 import { preset, templates } from '../src/shared/presets'
 import type { Part } from '../src/shared/studio'
@@ -91,4 +91,49 @@ test('옆뷰 쓰러지기만 꼬리가 달린 쪽에 따라 옆으로 뺀다', (
     expect(last('옆뷰 쓰러지기').tailTurn! * side).toBeLessThan(-90)
     expect(last('쓰러지기').tailTurn).toBeUndefined()
   }
+})
+
+test('공격은 보통으로 시작하고, 빠르기가 없던 공격의 길이와 자세는 유지한다', () => {
+  const c = preset('휘두르기', newClip('공격'), proposal(), [])
+  expect(c.pace).toBe('normal')
+  delete c.pace
+  const original = JSON.stringify(c)
+  expect(gestureTimes(c)).toEqual([...Array(8).fill(40), ...Array(8).fill(20), ...Array(8).fill(55)])
+  expect(gestureCuts(c)).toHaveLength(24)
+  expect(JSON.stringify(c)).toBe(original)
+})
+
+test.each([
+  ['fast', 10, 230, 85, 125],
+  ['normal', 16, 460, 250, 330],
+  ['heavy', 24, 780, 380, 480]
+] as const)('%s · 맨손 공격의 타격과 그 양쪽은 남기고 시각을 다시 계산한다', (pace, count, total, before, after) => {
+  const c = preset('휘두르기', newClip('공격'), proposal(), [])
+  const keys = JSON.stringify(c.keys)
+  for (let strike = 0; strike < 24; strike++) {
+    const g = { ...c, strike, pace }
+    const cuts = gestureCuts(g)
+    expect(cuts).toHaveLength(count)
+    expect(cuts.every(({ ms }) => ms >= 20)).toBe(true)
+    expect(cuts.reduce((sum, { ms }) => sum + ms, 0)).toBe(total)
+    for (const frame of [strike - 1, strike, strike + 1].filter(n => n >= 0 && n < 24))
+      expect(cuts.map(cut => cut.frame)).toContain(frame)
+    if (strike === 11 || strike === 16)
+      expect(gestureTimes(g).slice(0, strike).reduce((a, b) => a + b, 0)).toBe(strike === 11 ? before : after)
+  }
+  expect(JSON.stringify(c.keys)).toBe(keys)
+})
+
+test('뻗은 컷은 손이 실제로 더 나갈 때만 제안하고, 내려찍는 중이면 제안하지 않는다', () => {
+  const tips = (fronts: number[], lows: number[] = []) => fronts.map((front, i) => ({ front, low: lows[i] ?? 1 }))
+  expect(farthestCut(tips([0, 0.4, 1, 1.3, 0.2]), 2, 1)).toBe(3)
+  expect(farthestCut(tips([0, 0.4, 1, 1.03, 0.2]), 2, 1)).toBeUndefined()
+  // A kick or a bite: the hands stay, or only sway with the body.
+  expect(farthestCut(tips([0, 0, 0, 0]), 2, 1)).toBeUndefined()
+  expect(farthestCut(tips([0, 0.08, 0, 0]), 2, 1)).toBeUndefined()
+  // Overhead: farthest while it is still above the target.
+  expect(farthestCut(tips([0, 1.2, 1, 0.9], [1, 1.4, 0.6, 0.5]), 2, 1)).toBeUndefined()
+  // The item is not in the hand yet at the current strike.
+  expect(farthestCut([undefined, undefined, { front: 0, low: 1 }, { front: 1, low: 1 }], 1, 1)).toBe(3)
+  expect(farthestCut([undefined, undefined], 1, 1)).toBeUndefined()
 })

@@ -129,7 +129,7 @@ export class Library {
           'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=12; COMMIT'
         )
       const format = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (typeof format !== 'number' || format < 2 || format > 13)
+      if (typeof format !== 'number' || format < 2 || format > 14)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
@@ -160,6 +160,7 @@ export class Library {
   }
 
   needsTrackFormat(actions: Clip[]) {
+    if (actions.some(c => c.pace)) return this.format < 14
     return this.format < 13 && actions.some(c => c.loop || c.delays || c.keys.some(k => k.parts))
   }
 
@@ -223,10 +224,11 @@ export class Library {
 
   private writeHistory(id: number, h: History) {
     this.prepareWrite()
-    const upgrade = this.needsTrackFormat(h.steps[h.cursor].motions?.clips ?? [])
+    const actions = h.steps[h.cursor].motions?.clips ?? []
+    const upgrade = this.needsTrackFormat(actions)
     if (upgrade) this.db.exec('SAVEPOINT tracks')
     try {
-      if (upgrade) this.db.exec('PRAGMA user_version=13')
+      if (upgrade) this.db.exec(actions.some(c => c.pace) ? 'PRAGMA user_version=14' : 'PRAGMA user_version=13')
       this.db.prepare('UPDATE models SET history=? WHERE id=?').run(JSON.stringify(h), id)
       if (upgrade) this.db.exec('RELEASE tracks')
     } catch (error) {

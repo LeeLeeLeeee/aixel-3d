@@ -507,7 +507,8 @@ export function KeyTrack({
               key={i}
               style={{ gridColumn: k.frame + 1 }}
               aria-label={name}
-              title={name + (hollow ? ' · 일부 부위' : dim ? ' · 기본 자세' : '')}
+              data-skipped={!times[k.frame] || undefined}
+              title={name + (!times[k.frame] ? ' · 자세는 남고 재생·보내기에서 빠져요' : hollow ? ' · 일부 부위' : dim ? ' · 기본 자세' : '')}
               aria-pressed={k.frame === frame && (!id || id === row)}
               onPointerDown={(e) => {
                 select(id)

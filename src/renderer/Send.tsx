@@ -477,6 +477,7 @@ function Character({
   const [done, finish] = useState(false)
   const { view, pixels, count, idle } = settings
   useEffect(() => onSideGame(view === 'side'), [onSideGame, view])
+  const [restart, replay] = useState(0)
   const [motion, switchTo] = useState<Pictures['motions'][number]['name']>('걷기')
   const current = preview?.pictures.motions.find((m) => m.name === motion)
   const walk = model.draft.walk!
@@ -512,12 +513,26 @@ function Character({
   }, [model.draft, settings])
   useEffect(() => {
     if (!playing || !current) return
-    const timer = setTimeout(() => {
-      if (cut === current.count - 1 && !current.loop && !current.cycle && !isWalk(motion) && !isIdle(motion)) play(false)
-      else select((cut + 1) % current.count)
-    }, current.durations[cut])
-    return () => clearTimeout(timer)
-  }, [playing, current, cut])
+    const repeat = current.loop || current.cycle || isWalk(motion) || isIdle(motion)
+    const times = current.durations
+    const total = times.reduce((a, b) => a + b, 0)
+    const start = performance.now() - times.slice(0, cut).reduce((a, b) => a + b, 0)
+    let timer = 0
+    function tick(now: number) {
+      let elapsed = Math.max(0, now - start)
+      if (repeat) elapsed %= total
+      const next = times.findIndex(ms => (elapsed -= ms) < 0)
+      if (next < 0) {
+        select(times.length - 1)
+        play(false)
+        return
+      }
+      select(next)
+      timer = requestAnimationFrame(tick)
+    }
+    timer = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(timer)
+  }, [playing, current, restart])
   const row = preview?.pictures
   const bytes = row?.motions.flatMap((m) => m.directions).reduce((sum, s) => sum + s.png.length, 0) ?? 0
   const costs = row
@@ -787,6 +802,7 @@ function Character({
                       key={name}
                       onClick={() => {
                         switchTo(name)
+                        replay(n => n + 1)
                         play(true)
                         select(0)
                       }}
