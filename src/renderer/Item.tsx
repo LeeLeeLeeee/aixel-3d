@@ -175,7 +175,7 @@ export function ItemPanel({
         ))}
       </select>
       {error && <small role="alert">{error}</small>}
-      {weapon && item && (!item.source || (grips && !grips.weapon)) && (
+      {weapon && item && (!item.source || (grips && !grips.weapon && !grips.handle)) && (
         <small>손잡이를 찾지 못해 기본 자리에 뒀어요. 그림에서 잡는 점을 옮겨 보세요.</small>
       )}
       {item && (

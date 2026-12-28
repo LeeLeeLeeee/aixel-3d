@@ -15,6 +15,15 @@ const profile = z.object({
   camera: z.enum(['quarter', 'top-down', 'side']),
   tileSize: z.object({ width: z.int().min(8).max(64) })
 })
+// The picture already in the bundle. A prop has no record of the scale it was sent at.
+function sentSize(root: string, db: DatabaseSync, id: number, gameId: string): [number, number] | undefined {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='publications'").get()) return
+  const row = db.prepare('SELECT asset FROM publications WHERE model=?').get(id)
+  const file = row && join(root, gameId ? join('exports-by-game', gameId) : 'exports', String(row.asset), 'prop.png')
+  if (!file || !lstatSync(file, { throwIfNoEntry: false })?.isFile()) return
+  const head = readFileSync(file)
+  return head.length < 24 ? undefined : [head.readUInt32BE(16), head.readUInt32BE(20)]
+}
 export function games(root: string, db: DatabaseSync, id: number) {
   const result: Game[] = []
   const folder = join(root, 'profiles')
@@ -60,6 +69,7 @@ export function games(root: string, db: DatabaseSync, id: number) {
     const saved = settings.get(id, game.gameId)
     if (!saved) continue
     game.percent = Number(saved.percent)
+    game.sent = sentSize(root, db, id, game.gameId)
     const area = areas?.get(id, game.gameId)?.area ?? saved.footprint
     if (typeof area === 'string' && (!game.gameId || saved.view === game.view)) game.area = JSON.parse(area)
     if (!game.gameId && saved.tile) game.tileSize = Number(saved.tile)

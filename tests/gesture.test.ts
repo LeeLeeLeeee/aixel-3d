@@ -425,4 +425,13 @@ test('머리가 넓은 망치는 손잡이 끝을 쥐고, 양끝이 같은 막�
   hammer.rotation.z = Math.PI / 2
   expect(measureGrips(hammer).weapon?.grip[0]).toBeCloseTo(0.36)
   expect(measureGrips(new T.Mesh(new T.BoxGeometry())).weapon).toBeUndefined()
+  const sword = new T.Group()
+  const blade = new T.Mesh(new T.BoxGeometry(0.1, 0.75, 0.03))
+  const guard = new T.Mesh(new T.BoxGeometry(0.32, 0.05, 0.08))
+  const hilt = new T.Mesh(new T.BoxGeometry(0.08, 0.25, 0.08))
+  blade.position.y = 0.125
+  guard.position.y = -0.24
+  hilt.position.y = -0.375
+  sword.add(blade, guard, hilt)
+  expect(measureGrips(sword).weapon).toBeUndefined()
 })

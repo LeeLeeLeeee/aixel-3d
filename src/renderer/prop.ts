@@ -104,7 +104,8 @@ export async function photographProp(
         '막는 영역이 ' + footprint.join(' × ') + '칸이에요. 게임은 32칸까지 받아요. 크기를 줄여 주세요.'
       )
     const blur = Math.min(7, Math.max(2, Math.round(scale * 0.06)))
-    const pad = side ? Math.ceil(baseSize.z * scale * 0.06) : 3 * blur
+    // Quarter bundles keep their earlier size. Top-down has room for the whole blur.
+    const pad = side ? Math.ceil(baseSize.z * scale * 0.06) : (quarter ? 3 : 5) * blur
     const x = pad - Math.floor(box.min.x),
       y = (side ? 0 : pad) + Math.ceil(box.max.y)
     // roomPropFoot places anchor at the bottom of the diamond, not its centre.
@@ -148,14 +149,9 @@ export async function photographProp(
         contactPath(pts, path)
       }
     ctx.save()
-    if (!quarter) {
+    if (side) {
       ctx.fillStyle = 'rgba(0,0,0,0.4)'
       ctx.fill(path)
-      if (!side) {
-        ctx.strokeStyle = ctx.fillStyle
-        ctx.lineWidth = Math.max(2, scale * 0.09)
-        ctx.stroke(path)
-      }
     } else {
       ctx.translate(0, blur * 0.5)
       ctx.filter = 'blur(' + blur + 'px)'

@@ -40,7 +40,8 @@ function weaponGrip(model: T.Object3D, axis: number, ends: ReturnType<typeof sec
     const width = Math.max(end.width, shaft.width)
     if (!end.width || !shaft.width || width > 0.22 || Math.min(end.width, shaft.width) < width * 0.65)
       continue
-    if (Math.max(ends[1 - i].width, inner[1 - i].width) < width * 1.6) continue
+    // Thin again past the wide part means a sword's guard. The blade would pass for the handle.
+    if (ends[1 - i].width < width * 1.6) continue
     const along = shaft.centre.clone().sub(end.centre).normalize()
     const forward = new T.Vector3(0.22, 0.72, 0.66).normalize()
     const turn = new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(along, forward))

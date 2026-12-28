@@ -167,6 +167,7 @@ export interface Game {
   guide?: { name: string; ground: number; url: string }
   floor?: import('./floor').Floor
   percent?: number
+  sent?: [width: number, height: number]
   area?: Area
   count?: Count
   idle?: Count

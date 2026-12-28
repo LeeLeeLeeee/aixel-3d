@@ -159,6 +159,7 @@ test.each(['side', 'top-down'] as const)('%s 소품은 같은 시점의 캐릭�
     expect(() => lib.prop(prop.id, { ...shot, view: undefined })).toThrow(/게임 설정/)
     lib.prop(prop.id, shot)
     expect(lib.games(prop.id)[0].area?.cells).toEqual([1, 1])
+    expect(lib.games(prop.id)[0].sent).toEqual([8, 8])
     const out = join(dir, 'exports-by-game', 'yard')
     const folder = readdirSync(out).find((d) => existsSync(join(out, d, 'prop.png')))!
     expect(JSON.parse(readFileSync(join(out, folder, 'export.json'), 'utf8'))).not.toHaveProperty('targetCamera')

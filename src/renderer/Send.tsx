@@ -221,6 +221,7 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
   const [basis, editBasis] = useState<string>()
   const [manual, adjustCells] = useState(edited(game.area))
   const [sentArea, placed] = useState(game.area)
+  const [sent, keep] = useState(game.sent)
   function block(cells?: Area) {
     fail('')
     adjustCells(cells)
@@ -372,6 +373,11 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
               숨긴 부위 {hidden}개도 게임에 함께 보내요.
             </small>
           )}
+          {p && sent && sent.join() !== [p.width, p.height].join() && (
+            <small className="occluded">
+              전에 보낸 그림은 {sent.join(' × ')}px, 지금은 {p.width} × {p.height}px
+            </small>
+          )}
           {shifts && (
             <small className="occluded">방에 놓은 그림이 {shifts} 밀려요. 방에서 다시 맞춰 주세요.</small>
           )}
@@ -396,7 +402,9 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
                   return fail('그림이 2048px을 넘어요. 막는 영역을 줄여 주세요.')
                 const ok = await send(picture)
                 finish(ok)
-                if (ok) placed(area)
+                if (!ok) return
+                placed(area)
+                keep([picture.width, picture.height])
               }}
             >
               게임에 보내기
