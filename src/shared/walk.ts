@@ -202,6 +202,9 @@ export function suggest(parts: Part[], edits: Edits, contacts?: ReadonlyMap<stri
 
 // Only a loose group touching one hand alone is safe to infer. A shoulder bag
 // can be closer to a hand than the torso, but its strap also touches clothing.
+// Leave worn items and anything reaching past the middle of the body to the user:
+// a small gap can hide the torso or the other hand from the contacts.
+const worn = /가방|주머니|단추|끈|벨트|허리|목걸이/
 export function handOptions(w: Walk, parts: Part[], edits: Edits, contacts: ReadonlyMap<string, string[]>) {
   if (w.hop || w.quadruped || parts.some((p) => !p.shape)) return []
   const roots = parts.filter((p) => p.shape?.parent === 0)
@@ -217,12 +220,21 @@ export function handOptions(w: Walk, parts: Part[], edits: Edits, contacts: Read
     const touching = new Set(keys.flatMap((key) => contacts.get(key) ?? []))
     const outside = parts.filter((p) => touching.has(p.key) && !ids.has(p.shape!.id))
     const position = new Vector3(...center(root))
+    const middle = center(body)[0]
+    const crosses = parts.some((p) => {
+      if (!ids.has(p.shape!.id)) return false
+      const { at, size, turn = [0, 0, 0] } = edits[p.key]?.pose ?? p.shape!
+      const [x, y, z] = turn.map((a) => (a * Math.PI) / 180)
+      const m = new Matrix4().makeRotationFromEuler(new Euler(x, y, z)).elements
+      const half = (Math.abs(m[0]) * size[0] + Math.abs(m[4]) * size[1] + Math.abs(m[8]) * size[2]) / 2
+      return (at[0] - middle) * (position.x - middle) <= 0 || Math.abs(at[0] - middle) < half
+    })
     const distance = (p: Part) => position.distanceToSquared(new Vector3(...center(p)))
     return sides.flatMap((side) => {
       const hand = `Elbow${side}` as const
       const onHand = (p: Part) => w.links[p.key] === hand && /손|장갑|앞발|엄지/.test(p.shape?.group || p.name)
       if (!outside.some((p) => onHand(p) && distance(p) < distance(body))) return []
-      const isolated = outside.every(onHand)
+      const isolated = !crosses && !worn.test(root.shape!.group || root.name) && outside.every(onHand)
       return [{ root, keys, hand, isolated }]
     })
   })

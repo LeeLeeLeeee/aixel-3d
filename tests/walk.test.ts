@@ -85,6 +85,13 @@ test('한 손에만 닿은 편지는 처음에만 그 손에 붙이고, 우비�
   contacts.set('Part_11', ['Part_9'])
   expect(suggest(parts, {}, contacts)?.links.Part_10).toBe('Body')
   contacts.set('Part_11', [])
+  // Worn items and a box reaching for the other hand are only offered.
+  for (const [name, width] of [['허리 주머니', 0.2], ['상자', 2.4]] as const) {
+    const shape = { ...parts[9].shape, group: name, size: [width, 1, 1] as [number, number, number] }
+    const next = parts.with(9, { ...parts[9], name, shape })
+    expect(suggest(next, {}, contacts)?.links.Part_10).toBe('Body')
+    expect(handOptions(saved, next, {}, contacts)[0]).toMatchObject({ hand: 'ElbowL', isolated: false })
+  }
   parts[9].shape.at = [-0.2, 1, 0]
   expect(suggest(parts, {}, contacts)?.links.Part_10).toBe('Body')
   expect(handOptions({ ...saved, quadruped: true }, parts, {}, contacts)).toEqual([])

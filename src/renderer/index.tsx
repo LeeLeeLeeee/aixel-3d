@@ -64,6 +64,7 @@ function App() {
         : model?.name + (cmd.op === 'direct' ? ' 동작 고치는 중' : ' 부위 고치는 중')
     setJob({ id, label: what + ' · ' + cmd.request })
     setNotice(undefined)
+    setError('')
     try {
       const result = await window.studio(cmd)
       if (result.error) {

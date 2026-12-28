@@ -222,6 +222,7 @@ test('새 모델 부탁 · 접어도 남고 실패하면 남고 만들면 비운
     await expect(w.getByLabel('만들 모습')).toHaveValue('파란 장화를 신은 담비')
     await btn('모델 만들기').click()
     await expect(w.getByText('새 담비 만들었어요')).toBeVisible()
+    await expect(w.getByRole('alert')).toHaveCount(0)
     await btn('새 모델').click()
     await expect(btn('글에 맡기기')).toHaveAttribute('aria-pressed', 'true')
     await expect(btn('매끈하게')).toHaveAttribute('aria-pressed', 'true')
