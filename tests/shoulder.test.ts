@@ -1,10 +1,10 @@
 import { test, expect } from 'vitest'
-import { BoxGeometry, Mesh } from 'three'
+import { BoxGeometry, Mesh, Quaternion } from 'three'
 import { mannequin } from './created'
 import { buildWalk, type Arm } from '../src/renderer/shoulder'
 import { suggest } from '../src/shared/walk'
 import { newClip, standingKey, type Clip } from '../src/shared/gesture'
-import { handOffset, poseAt, setHold, solve } from '../src/shared/solve'
+import { pinHand, poseAt, solve } from '../src/shared/solve'
 
 function actor(offset: number, x = 0.48, head = 1.7, left = -0.48, placed: Arm[] = []) {
   const parts = mannequin('몸통')
@@ -88,11 +88,13 @@ test('자동으로 좁힌 어깨와 직접 정한 어깨에서 손은 몸통을 
     }
     const key = poseAt(walk, c, 11)
     const before = solve(walk, [], key)
-    const offset = handOffset(walk, [], key, 'ElbowR', before.points.ElbowR!)
-    const pinned = setHold(c, 'ElbowR', { start: 11, last: 16, offset })
+    const pinned = pinHand(walk, [], c, 'ElbowR', 11)
+    const direction = new Quaternion().setFromRotationMatrix(before.body.clone().invert().multiply(before.matrices.ElbowR))
     const local = before.points.ElbowR!.clone().applyMatrix4(before.body.clone().invert())
     for (let i = 11; i <= 16; i += 0.25) {
-      const { points, body } = solve(walk, [], poseAt(walk, pinned, i))
+      const { points, body, matrices } = solve(walk, [], poseAt(walk, pinned, i))
+      const facing = new Quaternion().setFromRotationMatrix(body.clone().invert().multiply(matrices.ElbowR))
+      expect(facing.angleTo(direction)).toBeLessThan(1e-6)
       expect(points.ElbowR!.distanceTo(local.clone().applyMatrix4(body))).toBeLessThan(1e-8)
     }
   }

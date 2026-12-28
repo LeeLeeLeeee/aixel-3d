@@ -103,7 +103,7 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
   if ('id' in cmd) {
     if ((cmd.op === 'walk' && library.needsHandFormat(cmd.walk)) ||
         (cmd.op === 'clips' && library.needsTrackFormat(cmd.clips))) {
-      const what = cmd.op === 'walk' ? '손끝 위치를' : cmd.clips.some(c => c.handHolds) ? '손 위치 고정을' : cmd.clips.some(c => c.pace) ? '공격 빠르기를' : '부위별 박자와 반복 설정을'
+      const what = cmd.op === 'walk' ? '손끝 위치를' : cmd.clips.some(c => c.handHolds) ? '손 자세 고정을' : cmd.clips.some(c => c.pace) ? '공격 빠르기를' : '부위별 박자와 반복 설정을'
       const result = dialog.showMessageBoxSync(win, {
         type: 'warning',
         message: '이 보관함을 새 형식으로 저장할까요?',

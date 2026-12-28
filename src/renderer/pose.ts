@@ -251,7 +251,7 @@ export function fitPreset(
       .check(
         w,
         false,
-        (n) => solve(w, ends, poseAt(w, c, n)).matrices,
+        (n) => solve(w, ends, poseAt(w, c, n, ends)).matrices,
         basis === '옆뷰 점프'
       )
       .filter((i) => !i.jump)

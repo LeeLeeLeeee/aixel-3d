@@ -84,7 +84,7 @@ export function buildWalk(
     const gaps = new Set<Arm>()
     skeleton.pose(w)
     for (let n = 0; n < frames; n++) {
-      const matrices = fit && solve(w, ends, poseAt(w, fit.best, n)).matrices
+      const matrices = fit && solve(w, ends, poseAt(w, fit.best, n, ends)).matrices
       if (!fit) skeleton.pose(w, n / frames)
       const cache = new Map<Mesh, Shell>()
       function at(m: Mesh) {

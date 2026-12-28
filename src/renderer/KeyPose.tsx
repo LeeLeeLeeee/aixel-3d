@@ -23,7 +23,7 @@ import {
   hasPart
 } from '../shared/tracks'
 import type { Walk } from '../shared/walk'
-import { editable, foot, handOffset, heldAt, poseAt, setHold, solve, type endpoints } from '../shared/solve'
+import { editable, foot, handOffset, heldAt, poseAt, rotateHold, setHold, solve, type endpoints } from '../shared/solve'
 import { HandPanel } from './HandHold'
 import { dragValue } from './Item'
 
@@ -58,7 +58,7 @@ export function PosePins({
   ends
 }: Select & PoseProps & { view: { camera: OrthographicCamera }; ends: ReturnType<typeof endpoints> }) {
   const layer = useRef<HTMLDivElement>(null)
-  const actual = poseAt(w, c, frame)
+  const actual = poseAt(w, c, frame, ends)
   const { points, matrices } = solve(w, ends, actual)
   const tip = ends.filter((p) => w.links[p.key] === 'Tail').sort((a, b) => a.back - b.back)[0]
   if (tip) points.Tail = tip.point.clone().applyMatrix4(matrices.Tail)
@@ -66,7 +66,7 @@ export function PosePins({
   const percent = Math.round(100 * (actual.stretch ?? 1))
   const resized = (n: number) => {
     // An undefined value would differ from the same pose read back from the library.
-    const { stretch: _, ...key } = editable(w, c, frame)
+    const { stretch: _, ...key } = editable(w, c, frame, undefined, ends)
     return putPose(c, row && 'Body', n === 100 ? key : { ...key, stretch: n / 100 })
   }
   useEffect(() => {
@@ -102,7 +102,7 @@ export function PosePins({
           aria-pressed={(row ?? controls.id) === id}
           onPointerDown={(e) => {
             if (id === 'Tail') {
-              const key = editable(w, c, frame)
+              const key = editable(w, c, frame, undefined, ends)
               dragValue(
                 e,
                 (x, y) =>
@@ -117,7 +117,7 @@ export function PosePins({
               return
             }
             update({ ...controls, id })
-            const key = editable(w, c, frame, id)
+            const key = editable(w, c, frame, id, ends)
             const el = layer.current!,
               p = points[id]!.clone().project(view.camera)
             const width = el.clientWidth,
@@ -129,8 +129,9 @@ export function PosePins({
                 const delta = new Vector3(p.x + (2 * x) / width, p.y - (2 * y) / height, p.z)
                   .unproject(view.camera)
                   .sub(points[id]!)
-                if (!controls.rotate && !w.quadruped && (id === 'ElbowL' || id === 'ElbowR')) {
+                if (!w.quadruped && (id === 'ElbowL' || id === 'ElbowR')) {
                   const hold = heldAt(c, id, frame)
+                  if (hold && controls.rotate) return setHold(c, id, rotateHold(hold, actual, x, y))
                   if (hold) return setHold(c, id, { ...hold, offset: handOffset(w, ends, actual, id, points[id]!.clone().add(delta)) })
                 }
                 const next = { ...key, move: { ...key.move }, turn: { ...key.turn } }
@@ -208,7 +209,7 @@ export function PosePanel({
   const part = row ?? controls.id
   const [copy, save] = useState<{ key: Keyframe; row?: Track }>()
   const [confirm, ask] = useState(false)
-  const key = editable(w, c, frame)
+  const key = editable(w, c, frame, undefined, ends)
   const keys = rowKeys(c, row)
   const times = gestureTimes(c)
   const i = Math.max(
@@ -354,7 +355,7 @@ export function PosePanel({
       </div>
       <div className="poseActions">
         <button className="icon" aria-label="자세 복사" title="자세 복사" onClick={() => {
-          const shown = c.handHolds ? { ...key, move: poseAt(w, c, frame).move } : key
+          const shown = c.handHolds ? poseAt(w, c, frame, ends) : key
           save({ key: shown, row })
         }}>
           <Icon name="dup" />
@@ -522,7 +523,7 @@ export function KeyTrack({
               aria-label={name}
               data-skipped={!times[k.frame] || undefined}
               data-held={!!held || undefined}
-              title={name + (held ? ' · 고정에 가려진 위치. 구간 밖으로 잇는 움직임과 고정을 푼 뒤에 써요' : !times[k.frame] ? ' · 자세는 남고 재생·보내기에서 빠져요' : hollow ? ' · 일부 부위' : dim ? ' · 기본 자세' : '')}
+              title={name + (held ? ' · 고정에 가려진 위치와 방향. 구간 밖으로 잇는 움직임과 고정을 푼 뒤에 써요' : !times[k.frame] ? ' · 자세는 남고 재생·보내기에서 빠져요' : hollow ? ' · 일부 부위' : dim ? ' · 기본 자세' : '')}
               aria-pressed={k.frame === frame && (!id || id === row)}
               onPointerDown={(e) => {
                 select(id)

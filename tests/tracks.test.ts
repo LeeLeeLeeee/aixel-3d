@@ -3,11 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { Library } from '../src/core/library'
-import { between, clip, gestureCuts, letter, newClip, standingKey, type Clip } from '../src/shared/gesture'
+import { between, clip, gestureCuts, letter, newClip, standingKey, type Clip, type HandHold } from '../src/shared/gesture'
 import { delay, delayChanges, deletePose, easePose, putPose, rowKeys, samplePose } from '../src/shared/tracks'
 import { created, proposal } from './created'
 import { editable, poseAt, setHold } from '../src/shared/solve'
 
+const facing: Pick<HandHold, 'direction' | 'gripDirection'> = { direction: [0, 0, 0, 1], gripDirection: [0, 0, 0, 1] }
 function swing(): Clip {
   return {
     ...newClip('공격'),
@@ -114,7 +115,7 @@ test('부위 편집과 형식 변경은 함께 저장하고, 되돌려도 기록
     lib = new Library(root, false)
     lib.load(id)
     expect(lib.change({ op: 'redo', id }).clips).toEqual(paced.clips)
-    const held = { ...paced, clips: [setHold(paced.clips[0], 'ElbowL', { start: 9, last: 16, offset: [0, 0.2, 0] })] }
+    const held = { ...paced, clips: [setHold(paced.clips[0], 'ElbowL', { ...facing, start: 9, last: 16, offset: [0, 0.2, 0] })] }
     expect(lib.needsTrackFormat(held.clips)).toBe(true)
     lib.change(held)
     expect(lib['db'].prepare('PRAGMA user_version').get()?.user_version).toBe(16)
@@ -157,7 +158,7 @@ test('표정, 들고 놓는 때, 늦춘 꼬리는 원본 컷에서 읽는다', (
 test('손 위치 고정은 양옆 자세에 이어지고 풀면 늦춘 원래 자세가 돌아온다', () => {
   const w = proposal()
   const c = delay({ ...swing(), follow: 0 }, 'ElbowR', 1)
-  const hold = { start: 10, last: 17, offset: [0, 0.12, 0.23] as [number, number, number] }
+  const hold = { ...facing, start: 10, last: 17, offset: [0, 0.12, 0.23] as [number, number, number] }
   const pinned = setHold(c, 'ElbowR', hold)
   const point = (f: number) => poseAt(w, pinned, f).move.ElbowR
   for (const f of [0, 8, 20, 23]) expect(point(f)).toEqual(samplePose(c, f).move.ElbowR)
@@ -171,7 +172,7 @@ test('손 위치 고정은 양옆 자세에 이어지고 풀면 늦춘 원래 �
 
 test('고정 구간 앞뒤에서 다른 부위를 고쳐도 손은 보이던 자리에 남는다', () => {
   const w = proposal()
-  const c = setHold({ ...newClip('공격'), follow: 0 }, 'ElbowR', { start: 10, last: 15, offset: [0, 0.1, 0.4] })
+  const c = setHold({ ...newClip('공격'), follow: 0 }, 'ElbowR', { ...facing, start: 10, last: 15, offset: [0, 0.1, 0.4] })
   for (const frame of [9, 16]) {
     const before = poseAt(w, c, frame).move.ElbowR
     const key = editable(w, c, frame)
@@ -183,8 +184,8 @@ test('고정 구간 앞뒤에서 다른 부위를 고쳐도 손은 보이던 자
 
 test('컷은 보이는 위치를 복사하고, 빠르기와 동작 복제는 양손 고정 구간을 유지한다', () => {
   const w = proposal()
-  const one = setHold({ ...swing(), follow: 0 }, 'ElbowR', { start: 9, last: 16, offset: [0, 0.1, 0] })
-  const c = setHold(one, 'ElbowL', { start: 2, last: 12, offset: [0, 0, 0.3] })
+  const one = setHold({ ...swing(), follow: 0 }, 'ElbowR', { ...facing, start: 9, last: 16, offset: [0, 0.1, 0] })
+  const c = setHold(one, 'ElbowL', { ...facing, start: 2, last: 12, offset: [0, 0, 0.3] })
   const copy = poseAt(w, c, 11)
   const pasted = putPose(c, 'ElbowR', { ...copy, frame: 19 })
   expect(pasted.handHolds).toEqual(c.handHolds)

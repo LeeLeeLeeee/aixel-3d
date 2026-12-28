@@ -202,7 +202,10 @@ export const extraName = actionName.refine(
 export const templates = ['휘두르기', '맞기', '쓰러지기', '폴짝', '손 흔들기'] as const
 export const hands = ['ElbowL', 'ElbowR'] as const
 export type Hand = (typeof hands)[number]
-const handHold = z.object({ start: frame, last: frame, offset: vector }).refine(h => h.start <= h.last)
+const rotation = z.tuple([z.number(), z.number(), z.number(), z.number()]).refine(q => Math.abs(Math.hypot(...q) - 1) < 1e-6)
+const handHold = z.object({
+  start: frame, last: frame, offset: vector, direction: rotation, gripDirection: rotation
+}).refine(h => h.start <= h.last)
 export type HandHold = z.infer<typeof handHold>
 export const clip = gesture.extend({
   handHolds: z.partialRecord(z.enum(hands), handHold).refine(h => Object.keys(h).length > 0).optional(),

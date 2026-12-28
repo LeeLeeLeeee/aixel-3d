@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { expressionPose } from './expression'
-import { endpoints, poseAt, solve } from '../shared/solve'
+import { endpoints, gripRotation, poseAt, solve } from '../shared/solve'
 import { custom, attached, expressionOf, type Face, type Gesture } from '../shared/gesture'
 import type { Part } from '../shared/studio'
 import { jointTip, type Walk } from '../shared/walk'
@@ -66,7 +66,7 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
           )
       return { lean, head, tail, arm }
     }
-    const pose = custom(g) ? solve(w, ends, poseAt(w, g, i)) : undefined
+    const pose = custom(g) ? solve(w, ends, poseAt(w, g, i, ends)) : undefined
     const stance = posture(i, action)
     const { lean, head, tail, arm } = stance
     const elbow = right ? 'ElbowR' : 'ElbowL'
@@ -102,7 +102,7 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
         const released =
           !g || i === item.release
             ? current
-            : follow(custom(g) ? solve(w, ends, poseAt(w, g, item.release)) : undefined, release)
+            : follow(custom(g) ? solve(w, ends, poseAt(w, g, item.release, ends)) : undefined, release)
         grip.copy(origin).applyMatrix4(current)
         releasePoint.copy(origin).sub(offset).applyMatrix4(released)
         const rotation = new T.Quaternion().setFromRotationMatrix(i > item.release ? released : current)
@@ -110,11 +110,10 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
         offset.applyQuaternion(rotation)
       } else if (pose && custom(g)) {
         grip.copy(pose.points[elbow]!)
-        releasePoint.copy(solve(w, ends, poseAt(w, g, item.release)).points[elbow]!)
-        if (g.strike !== undefined) {
-          const wrist = (frame: number) =>
-            new T.Quaternion().setFromEuler(new T.Euler(...(poseAt(w, g, frame).turn[elbow] ?? [0, 0, 0])))
-          const rotation = wrist(i)
+        releasePoint.copy(solve(w, ends, poseAt(w, g, item.release, ends)).points[elbow]!)
+        if (g.strike !== undefined || g.handHolds?.[elbow]) {
+          const wrist = (frame: number) => gripRotation(w, g, elbow, frame)
+          const rotation = wrist(g.handHolds?.[elbow] ? Math.min(i, item.release) : i)
           holder.quaternion.premultiply(rotation)
           releasePoint.sub(offset.clone().applyQuaternion(wrist(item.release)))
           offset.applyQuaternion(rotation)

@@ -131,7 +131,7 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
     const times = [0]
     const tracks = gestureCuts(clip).map(({ ms, frame: i }, cut) => {
       times.push(times[cut] + ms / 1000)
-      const { matrices, body, scale } = solve(w, ends, poseAt(w, clip, i))
+      const { matrices, body, scale } = solve(w, ends, poseAt(w, clip, i, ends))
       // Undo inverse bind, then express each joint relative to its animated parent.
       const world = (j: (typeof joints)[number]) =>
         (j === 'Body' ? body : matrices[j]).clone().multiply(new Matrix4().makeTranslation(...w.rest[j]))

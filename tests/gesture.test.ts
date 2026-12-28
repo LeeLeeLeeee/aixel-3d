@@ -1,5 +1,6 @@
 import { measureGrips } from '../src/renderer/grips'
-import { pairGesture, newClip } from '../src/shared/gesture'
+import { pinHand, poseAt, rotateHold, setHold, solve } from '../src/shared/solve'
+import { pairGesture, newClip, standingKey, type Clip } from '../src/shared/gesture'
 import * as T from 'three'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -295,5 +296,58 @@ test('입 부위가 사라지거나 다시 짚어도 입에 단 물건은 보이
   } finally {
     lib.close()
     rmSync(path, { recursive: true })
+  }
+})
+
+test('고정한 손과 물건은 몸통을 따라 돌고 풀면 원래 돌림이 돌아온다', () => {
+  const { stage, walk, pose } = actor()
+  const c: Clip = {
+    ...newClip('막기'), strike: 11, follow: 0,
+    item: { ...letter, hand: 'left', start: 0, release: 16, tail: 4 },
+    keys: [standingKey(0),
+      { ...standingKey(11), move: { ElbowL: [0, 0.1, 0.2] }, turn: { Body: [0.2, 0.1, 0], ElbowL: [0, 0.4, 0] } },
+      { ...standingKey(16), turn: { Body: [0.3, 1.2, -0.3], ElbowL: [0, -0.8, 0.4] } },
+      standingKey(23)]
+  }
+  const read = (clip: Clip, i: number) => {
+    pose(walk)
+    stage.act(walk, clip, i, false)
+    const { body, matrices } = solve(walk, stage.ends, poseAt(walk, clip, i, stage.ends))
+    const local = new T.Quaternion().setFromRotationMatrix(body).invert()
+    return [local.clone().multiply(new T.Quaternion().setFromRotationMatrix(matrices.ElbowL)),
+      local.multiply(stage.holder.quaternion)]
+  }
+  const pinned = pinHand(walk, stage.ends, c, 'ElbowL', 11)
+  const start = read(c, 11)
+  const turned = rotateHold(pinned.handHolds!.ElbowL!, poseAt(walk, pinned, 13, stage.ends), 85, 0)
+  const next = setHold(pinned, 'ElbowL', turned)
+  for (let i = 11; i <= 16; i += 0.25) {
+    read(pinned, i).forEach((q, j) => expect(q.angleTo(start[j])).toBeLessThan(1e-6))
+    read(next, i).forEach((q, j) => expect(q.angleTo(start[j])).toBeCloseTo(1, 6))
+  }
+  const released = stage.holder.quaternion.clone()
+  read(next, 19)
+  expect(stage.holder.quaternion.angleTo(released)).toBeLessThan(1e-6)
+  expect(setHold(next, 'ElbowL')).toEqual(c)
+})
+
+test('고정 구간 양쪽에서 179도와 -179도 사이를 짧게 잇는다', () => {
+  const { stage, walk } = actor()
+  const c: Clip = {
+    ...newClip('막기'), follow: 0, strike: 11,
+    keys: [0, 7, 11, 20, 23].map(frame => ({
+      ...standingKey(frame), turn: { ElbowL: [0, 0, (frame === 11 ? -179 : 179) * Math.PI / 180] }
+    }))
+  }
+  const pinned = pinHand(walk, stage.ends, c, 'ElbowL', 11)
+  for (let i = 7; i <= 20; i += 0.25) {
+    const key = poseAt(walk, pinned, i, stage.ends)
+    const q = new T.Quaternion().setFromRotationMatrix(solve(walk, stage.ends, key).matrices.ElbowL)
+    const from = i <= 11 ? 7 : 20
+    const edge = poseAt(walk, c, from, stage.ends)
+    const a = new T.Quaternion().setFromEuler(new T.Euler(...edge.turn.ElbowL!))
+    const b = new T.Quaternion(...pinned.handHolds!.ElbowL!.direction)
+    expect(a.angleTo(b)).toBeCloseTo(Math.PI / 90, 6)
+    expect(q.angleTo(a) + q.angleTo(b)).toBeCloseTo(a.angleTo(b), 6)
   }
 })

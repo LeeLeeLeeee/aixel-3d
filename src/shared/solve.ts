@@ -36,7 +36,7 @@ function freePose(w: Walk, c: Clip, frame: number) {
     const lift = (h: Hand) => {
       const y = move[h]?.[1] ?? 0
       const hold = c.handHolds?.[h]
-      const actual = hold ? y + (hold.offset[1] - y) * holdWeight(c, h, hold, at) : y
+      const actual = hold ? y + (hold.offset[1] - y) * holdBlend(c, h, hold, at).weight : y
       return Math.min(1, Math.max(0, actual / height))
     }
     return ((lift('ElbowR') - lift('ElbowL')) * c.follow) / 100
@@ -80,24 +80,62 @@ export function handOffset(w: Walk, ends: ReturnType<typeof endpoints>, key: Key
   return point.clone().sub(neutral.points[hand]!).applyQuaternion(rotation.invert()).toArray()
 }
 
-function holdWeight(c: Clip, hand: Hand, hold: HandHold, frame: number) {
+function holdBlend(c: Clip, hand: Hand, hold: HandHold, frame: number) {
   const { start, last } = hold
-  if (frame >= start && frame <= last) return 1
+  if (frame >= start && frame <= last) return { weight: 1, edge: frame }
   // Ease into and out of the hold, reaching the neighbouring authored pose unchanged.
   const keys = rowKeys(c, hand)
   const before = keys.findLast(k => k.frame < start)?.frame ?? 0
   const after = keys.find(k => k.frame > last)?.frame ?? 23
-  let gap = frame < start ? (start - frame) / Math.min(4, start - before) : (frame - last) / Math.min(4, after - last)
-  if (c.loop && start === 0 && last < 23) {
-    const prev = keys.findLast(k => k.frame < 23)?.frame ?? 0
-    gap = Math.min(gap, (24 - frame) / Math.min(4, 24 - prev))
+  const ease = (edge: number, anchor: number) => {
+    const gap = Math.min(1, Math.abs((frame - anchor) / (edge - anchor)))
+    return { weight: 1 - gap * gap * (3 - 2 * gap), edge }
   }
-  if (c.loop && last === 23 && start > 0) {
-    const next = keys.find(k => k.frame > 0)?.frame ?? 23
-    gap = Math.min(gap, (frame + 1) / Math.min(4, next + 1))
+  const near = frame < start ? ease(Math.max(before, start - 4), start) : ease(Math.min(after, last + 4), last)
+  if (!c.loop || (start > 0 && last < 23)) return near
+  const across = start === 0
+    ? ease(Math.max(20, keys.findLast(k => k.frame < 23)?.frame ?? 0), 24)
+    : ease(Math.min(3, keys.find(k => k.frame > 0)?.frame ?? 23), -1)
+  return across.weight > near.weight ? across : near
+}
+
+const rotation = (key: Keyframe, id: Handle) => new Quaternion().setFromEuler(new Euler(...(key.turn[id] ?? [0, 0, 0])))
+const orientation = (matrix: Matrix4) => new Quaternion().setFromRotationMatrix(matrix)
+
+// An attached item follows the authored wrist turn, not the extra forearm rotation from IK.
+// Capture both on the pinning cut so neither jumps when the hold starts.
+export function pinHand(w: Walk, ends: ReturnType<typeof endpoints>, c: Clip, hand: Hand, frame: number) {
+  const key = poseAt(w, c, frame, ends)
+  const { matrices, points } = solve(w, ends, key)
+  const local = rotation(key, 'Body').invert()
+  return setHold(c, hand, {
+    start: frame, last: Math.min(frame + 5, 23),
+    offset: handOffset(w, ends, key, hand, points[hand]!),
+    direction: local.clone().multiply(orientation(matrices[hand])).toArray(),
+    gripDirection: local.multiply(c.strike === undefined ? new Quaternion() : rotation(key, hand)).toArray()
+  })
+}
+
+export function rotateHold(hold: HandHold, key: Keyframe, x: number, y: number): HandHold {
+  const body = rotation(key, 'Body')
+  const delta = body.clone().invert().multiply(new Quaternion().setFromEuler(new Euler(y / 85, 0, -x / 85))).multiply(body)
+  const rotate = (q: HandHold['direction']) => new Quaternion(...q).premultiply(delta).normalize().toArray()
+  return { ...hold, direction: rotate(hold.direction), gripDirection: rotate(hold.gripDirection) }
+}
+
+export function gripRotation(w: Walk, c: Clip, hand: Hand, frame: number) {
+  const key = freePose(w, c, frame)
+  const wrist = (k: Keyframe) => c.strike === undefined ? new Quaternion() : rotation(k, hand)
+  const hold = c.handHolds?.[hand]
+  if (!hold || w.quadruped) return wrist(key)
+  const { weight, edge } = holdBlend(c, hand, hold, frame)
+  if (!weight) return wrist(key)
+  const target = new Quaternion(...hold.gripDirection)
+  if (weight < 1) {
+    const other = freePose(w, c, edge)
+    target.slerp(rotation(other, 'Body').invert().multiply(wrist(other)), 1 - weight)
   }
-  if (gap >= 1) return 0
-  return 1 - gap * gap * (3 - 2 * gap)
+  return rotation(key, 'Body').multiply(target)
 }
 
 // Stretch carries the shoulder with the skin. Counter that shift for a point fixed to the rigid torso.
@@ -107,34 +145,53 @@ function shoulderShift(w: Walk, hand: Hand, height: number) {
   return arm.clone().multiply(stretchScale(height)).sub(arm)
 }
 
-export function poseAt(w: Walk, c: Clip, frame: number) {
+export function poseAt(w: Walk, c: Clip, frame: number, ends: ReturnType<typeof endpoints> = []) {
   const key = freePose(w, c, frame)
   if (!c.handHolds || w.quadruped) return key
   const move = { ...key.move }
+  const turn = { ...key.turn }
   for (const hand of hands) {
     const hold = c.handHolds[hand]
     if (!hold) continue
-    const weight = holdWeight(c, hand, hold, frame)
+    const { weight, edge } = holdBlend(c, hand, hold, frame)
     if (!weight) continue
     const target = new Vector3(...hold.offset)
     if (key.stretch && key.stretch !== 1) target.sub(shoulderShift(w, hand, key.stretch))
     target.applyEuler(new Euler(...(key.turn.Body ?? [0, 0, 0])))
     move[hand] = weight === 1 ? target.toArray() : new Vector3(...(move[hand] ?? [0, 0, 0])).lerp(target, weight).toArray()
+    // Interpolate from a fixed neighbouring pose in torso space. The live IK pole can
+    // flip at rest, so interpolating from each intermediate forearm would still snap.
+    const local = new Quaternion(...hold.direction)
+    if (weight < 1) {
+      const other = freePose(w, c, edge)
+      const from = orientation(solve(w, ends, other).matrices[hand])
+      local.slerp(from.premultiply(rotation(other, 'Body').invert()), 1 - weight)
+    }
+    // solve applies the authored turn before the forearm rotation. Cancel that
+    // rotation only in this sampled pose, leaving the underlying key intact.
+    const bare = solve(w, ends, { ...key, move, turn: { ...key.turn, [hand]: undefined } })
+    const desired = rotation(key, 'Body').multiply(local).multiply(orientation(bare.matrices[hand]).invert())
+    const { x, y, z } = new Euler().setFromQuaternion(desired)
+    turn[hand] = [x, y, z]
   }
-  return { ...key, move }
+  return { ...key, move, turn }
 }
 // The pose to edit at this cut. Between two poses it keeps the lean that is on screen.
-export function editable(w: Walk, c: Clip, frame: number, grabbed?: Handle) {
+export function editable(w: Walk, c: Clip, frame: number, grabbed?: Handle, ends?: ReturnType<typeof endpoints>) {
   const key = samplePose(c, frame)
-  const shown = poseAt(w, c, frame)
+  const shown = poseAt(w, c, frame, ends)
   const turn = { ...key.turn }
   for (const id of ['Body', 'Head'] as const)
     if (shown.turn[id] && (id === grabbed || key.move[id] || key.turn[id])) turn[id] = shown.turn[id]
   if (!c.handHolds || w.quadruped) return { ...key, turn }
   // A new pose here ends the easing around a hold, so it has to keep the hand where it is on screen.
-  // Inside the hold the authored position stays hidden.
+  // Inside the hold the authored position and rotation stay hidden.
   const move = { ...key.move }
-  for (const hand of hands) if (!heldAt(c, hand, frame) && shown.move[hand]) move[hand] = shown.move[hand]
+  for (const hand of hands) {
+    if (heldAt(c, hand, frame)) continue
+    if (shown.move[hand]) move[hand] = shown.move[hand]
+    if (shown.turn[hand]) turn[hand] = shown.turn[hand]
+  }
   return { ...key, move, turn }
 }
 export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe) {

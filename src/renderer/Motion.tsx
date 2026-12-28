@@ -519,7 +519,7 @@ export function Motion({
       ? ready.check(
           initial,
           false,
-          (n) => solve(initial, ready.stage.ends, poseAt(initial, authored, n)).matrices,
+          (n) => solve(initial, ready.stage.ends, poseAt(initial, authored, n, ready.stage.ends)).matrices,
           authored.basis === '옆뷰 점프'
         )
       : editing || initial.hop
@@ -1682,7 +1682,7 @@ export function Motion({
             <div className="insert">
               <button
                 disabled={rowKeys(clip, row).some((k) => k.frame === frame)}
-                onClick={() => applyGesture(putPose(clip, row, editable(w, clip, frame)), true)}
+                onClick={() => applyGesture(putPose(clip, row, editable(w, clip, frame, undefined, ready?.stage.ends)), true)}
               >
                 ＋ {row ? label(w, row) : '이 컷에'} 자세 넣기
               </button>
