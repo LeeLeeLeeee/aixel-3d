@@ -90,8 +90,23 @@ function App() {
     }
   }
 
-  async function run(cmd: Command) {
-    if (pending) return false
+  // Blur starts a field edit between pointerdown and click. Keep the target
+  // interactive, but let the edit finish before running the next command.
+  const writing = useRef<Promise<boolean> | null>(null)
+  const blocking = !!pending && pending !== 'edit' && pending !== 'editMany'
+  function run(cmd: Command): Promise<boolean> {
+    if (blocking) return Promise.resolve(false)
+    const last = writing.current
+    const result = last ? last.then((ok) => ok && execute(cmd)) : execute(cmd)
+    if (cmd.op === 'edit' || cmd.op === 'editMany') {
+      writing.current = result
+      void result.finally(() => {
+        if (writing.current === result) writing.current = null
+      })
+    }
+    return result
+  }
+  async function execute(cmd: Command) {
     if (cmd.op === 'revise' || cmd.op === 'make' || cmd.op === 'direct') return ask(cmd)
     setPending(cmd.op)
     setError('')
@@ -110,7 +125,7 @@ function App() {
         if (result.model.id === notice?.id) setNotice(undefined)
       }
       if (result.model || result.library) setModel(result.model)
-      if (result.draft && model) setModel({ ...model, draft: result.draft })
+      if (result.draft) setModel((current) => current && { ...current, draft: result.draft! })
       if (result.sent) setSaved(result.sent + '판 보냄')
       if (result.sent && model && (cmd.op === 'send' || cmd.op === 'prop'))
         setModel({ ...model, prop: model.prop ?? cmd.op === 'prop' })
@@ -145,7 +160,7 @@ function App() {
           )}
         </div>
       )}
-      <div className="app" inert={!!pending || waiting}>
+      <div className="app" inert={blocking || waiting}>
         {floor ? (
           <FloorEditor
             send={(floor) => run({ op: 'floor', floor })}
@@ -523,10 +538,7 @@ function Editor({
     const cmd: Command = multiple
       ? { op: 'editMany', id, values: together(model, key, others, value) }
       : { op: 'edit', id, key, value }
-    writing.current = run(cmd).finally(() => {
-      writing.current = null
-      setPreview(undefined)
-    })
+    void run(cmd).finally(() => setPreview(undefined))
   }
   useEffect(() => {
     const range = rough.current,
@@ -539,13 +551,6 @@ function Editor({
       picker.onchange = null
     }
   })
-  const writing = useRef<Promise<boolean> | null>(null)
-  async function save() {
-    // Let the click finish before blur makes the editor inert.
-    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
-    if (writing.current && !(await writing.current)) return
-    await run({ op: 'save', id })
-  }
   const editable = !locked && !blocked && !group && !!part?.shape
   const pose = !group && (value?.pose ?? part?.shape)
   const transforms = [
@@ -752,8 +757,7 @@ function Editor({
             aria-label={saving ? '저장 중…' : 'GLB 저장'}
             title={draft.walk ? contents + ' 저장 · 표정과 물건, 건네기와 반기기는 빠져요.' : 'GLB 저장'}
             disabled={(!view && !motion && !sending) || saving || (motion && !draft.walk)}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={save}
+            onClick={() => run({ op: 'save', id })}
           >
             <Icon name="down" />
             GLB
