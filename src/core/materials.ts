@@ -76,7 +76,9 @@ export function exportModel(source: Buffer, edits: Edits) {
     for (const p of mesh.primitives) if (p.material !== undefined) uses[p.material] += Math.max(1, meshUses[i])
   })
   for (const [key, edit] of changes) {
-    const [index, part] = key.split(':').map(Number)
+    const [index, part] = key.startsWith('Part_')
+      ? [doc.nodes.findIndex((n) => n.name === key), 0]
+      : key.split(':').map(Number)
     const node = doc.nodes[index]
     if (node?.mesh === undefined) throw new Error('원본에서 고친 부위를 찾을 수 없습니다.')
     if (edit.pose) Object.assign(node, transform(edit.pose))

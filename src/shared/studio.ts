@@ -10,7 +10,7 @@ export const change = z.object({
     .optional(),
   roughness: z.number().min(0).max(1).optional()
 })
-export const edits = z.record(z.string().regex(/^\d+:\d+$/), change)
+export const edits = z.record(z.string().regex(/^(?:\d+:\d+|Part_\d+)$/), change)
 export type Change = z.infer<typeof change>
 export type Edits = z.infer<typeof edits>
 
@@ -28,6 +28,7 @@ export interface Asset {
   versions: number
 }
 export interface Draft {
+  build: number
   edits: Edits
   undo: boolean
   redo: boolean
@@ -41,7 +42,7 @@ export interface Model {
   parts: Part[]
   triangles: number
   clips: string[]
-  creation?: { request: string; explanation?: string; revision: number }
+  creation?: { request: string; explanation?: string; original: boolean }
   proposal?: { model: Model; target: number; untouched: number }
   draft: Draft
 }
@@ -58,7 +59,8 @@ export const command = z.union([
     key: z.string(),
     request: z.string().trim().min(1).max(500)
   }),
-  z.object({ op: z.enum(['apply', 'discard']), id: z.int().positive() }),
+  z.object({ op: z.literal('apply'), id: z.int().positive() }),
+  z.object({ op: z.literal('discard'), id: z.int().positive() }),
   z.object({ op: z.literal('stop') }),
   z.object({ op: z.enum(['create', 'open', 'import', 'list']) }),
   z.object({ op: z.literal('load'), id: z.int().positive() }),

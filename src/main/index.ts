@@ -59,7 +59,11 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
       return { error: basename(choice.filePath) + ' · ' + message(e) }
     }
   }
-  if ('id' in cmd) return { draft: library.change(cmd) }
+  if ('id' in cmd && cmd.op !== 'revise' && cmd.op !== 'apply' && cmd.op !== 'discard') {
+    const build = library.model?.draft.build
+    const draft = library.change(cmd)
+    return build === draft.build ? { draft } : { model: library.model }
+  }
   return {}
 }
 

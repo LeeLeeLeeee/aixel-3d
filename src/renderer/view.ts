@@ -71,6 +71,7 @@ function dispose(scene: T.Object3D) {
 
 export async function createView(
   bytes: Uint8Array,
+  generated: boolean,
   canvas: HTMLCanvasElement,
   game: HTMLCanvasElement,
   marker: HTMLDivElement,
@@ -85,7 +86,7 @@ export async function createView(
   >()
   gltf.scene.traverse((mesh) => {
     if (!(mesh instanceof T.Mesh)) return
-    const key = partKey(mesh, gltf)
+    const key = generated ? mesh.name : partKey(mesh, gltf)
     if (!key || !(mesh.material instanceof T.MeshStandardMaterial || mesh.material instanceof T.MeshBasicMaterial))
       return
     const material = mesh.material.clone()
@@ -175,7 +176,7 @@ export async function createView(
       free
     )
     const hit = ray.intersectObject(gltf.scene)[0]
-    const key = hit && partKey(hit.object, gltf)
+    const key = hit && (generated ? hit.object.name : partKey(hit.object, gltf))
     if (key && objects.has(key)) pick(key)
   }
   canvas.onwheel = (e) => {

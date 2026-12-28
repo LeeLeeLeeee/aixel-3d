@@ -4,20 +4,29 @@ import { basename, extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import { edits, type Command, type Draft, type Edits, type LibraryView, type Model } from '../shared/studio'
+import { edits, type Command, type Draft, type LibraryView, type Model } from '../shared/studio'
 import { checkEditable, describe, exportModel } from './materials'
 import { design, type Design } from '../shared/shapes'
 import { inspectGlb, MAX_GLB_BYTES } from './glb'
 
-const history = z.object({ steps: z.array(edits).min(1), cursor: z.int().nonnegative(), versions: z.array(edits) })
+const snapshot = z.object({ build: z.int().nonnegative(), edits })
+const history = z.object({
+  original: z.int().nonnegative(),
+  steps: z.array(snapshot).min(1),
+  cursor: z.int().nonnegative(),
+  versions: z.array(snapshot)
+})
+function initial(build: number): History {
+  return { original: build, steps: [{ build, edits: {} }], cursor: 0, versions: [] }
+}
 type History = z.infer<typeof history>
-type Mutation = Exclude<Extract<Command, { id: number }>, { op: 'load' | 'save' }>
+type Mutation = Exclude<Extract<Command, { id: number }>, { op: 'load' | 'save' | 'revise' | 'apply' | 'discard' }>
 
 function draft({ steps, cursor, versions }: History): Draft {
-  const edits = steps[cursor]
-  const current = versions.findLastIndex((v) => isDeepStrictEqual(v, edits))
+  const step = steps[cursor]
+  const current = versions.findLastIndex((v) => isDeepStrictEqual(v, step))
   return {
-    edits,
+    ...step,
     undo: cursor > 0,
     redo: cursor < steps.length - 1,
     versions: versions.length,
@@ -25,7 +34,7 @@ function draft({ steps, cursor, versions }: History): Draft {
   }
 }
 
-function append(h: History, next: Edits) {
+function append(h: History, next: z.infer<typeof snapshot>) {
   if (isDeepStrictEqual(h.steps[h.cursor], next)) return
   h.steps = [...h.steps.slice(0, h.cursor + 1), next].slice(-101)
   h.cursor = h.steps.length - 1
@@ -54,9 +63,9 @@ export class Library {
       this.db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')
       if (create)
         this.db.exec(
-          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=1; COMMIT'
+          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=2; COMMIT'
         )
-      if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 1)
+      if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 2)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
@@ -97,7 +106,7 @@ export class Library {
     checkEditable(source)
     const info = describe(source)
     const name = basename(file, extname(file))
-    const h: History = { steps: [{}], cursor: 0, versions: [] }
+    const h = initial(0)
     const result = this.db
       .prepare('INSERT INTO models(name,source,glb,history) VALUES(?,?,?,?)')
       .run(name, realpathSync(file), source, JSON.stringify(h))
@@ -105,53 +114,73 @@ export class Library {
   }
 
   create({ design, glb, request }: { design: Design; glb: Buffer; request: string }) {
-    const h: History = { steps: [{}], cursor: 0, versions: [] }
+    this.checkFile()
     this.db.exec('BEGIN')
     try {
-      const result = this.db.prepare('INSERT INTO models(name,history) VALUES(?,?)').run(design.name, JSON.stringify(h))
-      const id = Number(result.lastInsertRowid)
-      this.db
+      const id = Number(this.db.prepare('INSERT INTO models(name) VALUES(?)').run(design.name).lastInsertRowid)
+      const build = this.db
         .prepare('INSERT INTO builds(model,request,design,glb) VALUES(?,?,?,?)')
         .run(id, request, JSON.stringify(design), glb)
-      const model = this.load(id)
+      this.writeHistory(id, initial(Number(build.lastInsertRowid)))
       this.db.exec('COMMIT')
-      return model
+      return this.load(id)
     } catch (error) {
-      this.db.exec('ROLLBACK')
+      if (this.db.isTransaction) this.db.exec('ROLLBACK')
       throw error
     }
   }
 
-  load(id: number) {
-    const row = this.db.prepare('SELECT name,glb,history FROM models WHERE id=?').get(id)
-    if (row && row.glb === null) {
-      const build = this.db.prepare('SELECT * FROM builds WHERE model=? ORDER BY id LIMIT 1').get(id)
-      if (!build || !(build.glb instanceof Uint8Array)) throw new Error('만든 모델을 찾을 수 없습니다.')
-      const plan = design.parse(JSON.parse(String(build.design)))
-      const source = Buffer.from(build.glb)
-      const info = describe(source)
-      for (const part of info.parts) {
-        const shape = plan.parts.find((p) => part.name === 'Part_' + p.id)
-        if (!shape) throw new Error('부위 목록이 맞지 않습니다.')
-        part.name = shape.name
-        part.shape = shape
-      }
-      const h = history.parse(JSON.parse(String(row.history)))
-      const model = this.activate(id, String(row.name), source, h, info)
-      model.creation = { request: String(build.request), explanation: plan.explanation, revision: Number(build.id) }
-      return model
+  private writeHistory(id: number, h: History) {
+    this.checkFile()
+    this.db.prepare('UPDATE models SET history=? WHERE id=?').run(JSON.stringify(h), id)
+  }
+
+  private built(id: number, name: string, h: History): Model {
+    const state = draft(h)
+    const build = this.db.prepare('SELECT * FROM builds WHERE model=? AND id=?').get(id, state.build)
+    if (!build || !(build.glb instanceof Uint8Array)) throw new Error('만든 모델을 찾을 수 없습니다.')
+    const plan = design.parse(JSON.parse(String(build.design)))
+    const bytes = Buffer.from(build.glb)
+    const info = describe(bytes)
+    for (const part of info.parts) {
+      const shape = plan.parts.find((p) => part.name === 'Part_' + p.id)
+      if (!shape) throw new Error('부위 목록이 맞지 않습니다.')
+      part.key = part.name
+      part.name = shape.name
+      part.shape = shape
     }
-    if (!row || !(row.glb instanceof Uint8Array)) throw new Error('모델을 찾을 수 없습니다.')
-    const source = Buffer.from(row.glb)
+    return {
+      id,
+      name,
+      bytes,
+      ...info,
+      draft: state,
+      creation: { request: String(build.request), explanation: plan.explanation, original: h.original === state.build }
+    }
+  }
+
+  load(id: number): Model {
+    const row = this.db.prepare('SELECT name,glb,history FROM models WHERE id=?').get(id)
+    if (!row) throw new Error('모델을 찾을 수 없습니다.')
     const h = history.parse(JSON.parse(String(row.history)))
     if (!h.steps[h.cursor]) throw new Error('변경 기록의 순서가 맞지 않습니다.')
-    return this.activate(id, String(row.name), source, h, describe(source))
+    if (row.glb instanceof Uint8Array) {
+      const source = Buffer.from(row.glb)
+      return this.activate(id, String(row.name), source, h, describe(source))
+    }
+    const model = this.built(id, String(row.name), h)
+    this.active = { model, history: h, source: Buffer.from(model.bytes) }
+    return model
   }
 
   private activate(id: number, name: string, source: Buffer, history: History, info: ReturnType<typeof describe>) {
     const model: Model = { id, name, bytes: source, ...info, draft: draft(history) }
     this.active = { model, history, source }
     return model
+  }
+
+  get model() {
+    return this.active?.model
   }
 
   change(cmd: Mutation) {
@@ -161,26 +190,29 @@ export class Library {
     if (cmd.op === 'redo' && h.cursor + 1 < h.steps.length) h.cursor++
     if (cmd.op === 'version') h.versions.push(h.steps[h.cursor])
     if (cmd.op === 'restore') {
-      const next = cmd.version === 0 ? {} : h.versions[cmd.version - 1]
+      const next = cmd.version === 0 ? { build: h.original, edits: {} } : h.versions[cmd.version - 1]
       if (!next) throw new Error('해당 판을 찾을 수 없습니다.')
       append(h, next)
     }
     if (cmd.op === 'edit') {
       const part = this.active.model.parts.find((p) => p.key === cmd.key)
       if (!part) throw new Error('해당 부위를 찾을 수 없습니다.')
-      const next = { ...h.steps[h.cursor] }
+      if (cmd.value.pose && !part.shape) throw new Error('가져온 모델의 모양은 바꿀 수 없습니다.')
+      const step = h.steps[h.cursor]
+      const next = { ...step.edits }
       const value = { ...next[part.key], ...cmd.value }
       if (value.label === part.name) delete value.label
       if (value.color === part.color) delete value.color
       if (part.unlit || value.roughness === part.roughness) delete value.roughness
       if (Object.keys(value).length) next[part.key] = value
       else delete next[part.key]
-      append(h, next)
+      append(h, { build: step.build, edits: next })
     }
-    this.checkFile()
-    this.db.prepare('UPDATE models SET history=? WHERE id=?').run(JSON.stringify(h), cmd.id)
+    this.writeHistory(cmd.id, h)
+    if (h.steps[h.cursor].build !== this.active.model.draft.build) return this.load(cmd.id).draft
     this.active.history = h
-    return draft(h)
+    this.active.model.draft = draft(h)
+    return this.active.model.draft
   }
 
   save(id: number, file: string) {
@@ -188,15 +220,18 @@ export class Library {
     if (extname(file).toLowerCase() !== '.glb') throw new Error('파일 이름 끝에 .glb를 붙여 주세요.')
     const previous = statSync(file, { throwIfNoEntry: false })
     // Compare files, not paths: macOS ignores case and Unicode composition in names.
-    const original = this.db.prepare('SELECT source FROM models').all().some((row) => {
-      const stat = statSync(String(row.source), { throwIfNoEntry: false })
-      return previous && stat?.ino === previous.ino && stat.dev === previous.dev
-    })
+    const original = this.db
+      .prepare('SELECT source FROM models')
+      .all()
+      .some((row) => {
+        const stat = statSync(String(row.source), { throwIfNoEntry: false })
+        return previous && stat?.ino === previous.ino && stat.dev === previous.dev
+      })
     if (original) {
       throw new Error('가져온 원본입니다. 다른 이름으로 저장해 주세요.')
     }
     const { source, history } = this.active
-    const bytes = exportModel(source, history.steps[history.cursor])
+    const bytes = exportModel(source, history.steps[history.cursor].edits)
     const temp = file + '.' + randomUUID() + '.tmp'
     try {
       writeFileSync(temp, bytes, { flag: 'wx', flush: true })

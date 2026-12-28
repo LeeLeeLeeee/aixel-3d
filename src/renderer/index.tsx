@@ -192,7 +192,7 @@ function Editor({ model, run, pending, saved }: EditorProps) {
   const color = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    const creating = createView(bytes, canvas.current!, game.current!, marker.current!, setKey)
+    const creating = createView(bytes, !!model.creation, canvas.current!, game.current!, marker.current!, setKey)
     creating.then(setView).catch((e) => setFailure(String(e)))
     return () => {
       void creating.then(
@@ -318,7 +318,9 @@ function Editor({ model, run, pending, saved }: EditorProps) {
           <select
             aria-label="판 불러오기"
             value=""
-            disabled={!!pending || (!draft.versions && !Object.keys(draft.edits).length)}
+            disabled={
+              !!pending || (!draft.versions && !Object.keys(draft.edits).length && model.creation?.original !== false)
+            }
             onChange={(e) => run({ op: 'restore', id, version: Number(e.target.value) })}
           >
             <option value="" disabled>
@@ -329,7 +331,7 @@ function Editor({ model, run, pending, saved }: EditorProps) {
                 {i + 1}판
               </option>
             ))}
-            <option value="0">가져온 원본</option>
+            <option value="0">{model.creation ? '처음 만든 모습' : '가져온 원본'}</option>
           </select>
           <small className="stats">
             삼각형 {model.triangles.toLocaleString()}개　·　부위 {parts.length}개
