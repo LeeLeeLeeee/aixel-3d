@@ -38,7 +38,7 @@ import {
 import { performancePose } from './gesture'
 import { rowKeys, putPose } from '../shared/tracks'
 import { label, PosePins, PosePanel, KeyTrack, type Controls } from './KeyPose'
-import type { Request, Result } from './shoulder'
+import { arms, type Request, type Result } from './shoulder'
 import './motion.css'
 
 const humanNames: Record<Joint, string> = {
@@ -665,9 +665,8 @@ export function Motion({
     if (!adjustment) return
     const rest = { ...w.rest }
     for (const arm of adjustment.affected) rest[arm] = adjustment.original.rest[arm]
-    void save({ ...w, rest }).then((ok) => {
-      if (ok) remember(undefined)
-    })
+    // The notice hides while the shoulders differ, and returns if this is undone.
+    void save({ ...w, rest })
   }
   useEffect(() => {
     if (!checking || !ready) return
@@ -692,7 +691,8 @@ export function Motion({
       bytes: model.bytes,
       parts: model.parts,
       edits: model.draft.edits,
-      walk: w
+      walk: w,
+      placed: arms.filter((arm) => w.rest[arm].some((v, i) => v !== initial.rest[arm][i]))
     } satisfies Request)
     return () => worker.terminate()
   }, [checking, ready, w, model.draft, savedMotion])

@@ -10,7 +10,9 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       buildWalk(
         Array.from(objects.values(), (o) => o.mesh),
         data.parts,
-        data.walk
+        data.walk,
+        data.edits,
+        data.placed
       )
     )
   } catch (error) {

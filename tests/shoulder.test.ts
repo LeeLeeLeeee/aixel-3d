@@ -1,15 +1,15 @@
 import { test, expect } from 'vitest'
 import { BoxGeometry, Mesh } from 'three'
 import { mannequin } from './created'
-import { buildWalk } from '../src/renderer/shoulder'
+import { buildWalk, type Arm } from '../src/renderer/shoulder'
 import { suggest } from '../src/shared/walk'
 
-function actor(offset: number, x = 0.48, head = 1.7) {
+function actor(offset: number, x = 0.48, head = 1.7, left = -0.48, placed: Arm[] = []) {
   const parts = mannequin('몸통')
   const boxes = [
     [0, head, 0, 1, 0.6, 0.5],
     [0, 1, 0, 0.8, 0.85, 0.5],
-    [-0.48, 1, 0, 0.28, 0.7, 0.4],
+    [left, 1, 0, 0.28, 0.7, 0.4],
     [x, 1, 0, 0.28, 0.7, 0.4],
     [-0.2, 0.2, 0, 0.24, 0.4, 0.4],
     [0.2, 0.2, 0, 0.24, 0.4, 0.4],
@@ -26,7 +26,7 @@ function actor(offset: number, x = 0.48, head = 1.7) {
   const initial = suggest(parts, {})!
   initial.rest.ArmR[0] += offset
   const before = structuredClone(initial.rest)
-  const result = buildWalk(meshes, parts, initial)
+  const result = buildWalk(meshes, parts, initial, { Part_4: { label: '소매' } }, placed)
   expect(initial.rest).toEqual(before)
   return { before, ...result }
 }
@@ -50,7 +50,7 @@ test('the second attempt moves halfway down to the overlap centre', () => {
 test('a new head collision leaves the shoulder in place with an explanation', () => {
   const { before, walk, reason, affected } = actor(0.35, 0.48, 1.5)
   expect(affected).toEqual(['ArmR'])
-  expect(reason).toContain('머리')
+  expect(reason).toBe('옮기면 ‘소매’ 부위가 머리에 닿아 그대로 뒀어요')
   expect(walk.rest).toEqual(before)
 })
 
@@ -61,4 +61,14 @@ test('an intact shoulder and a sleeve already detached at rest are left alone si
     expect(affected).toEqual([])
     expect(reason).toBeUndefined()
   }
+})
+
+test('a shoulder placed by the user stays, and an arm apart at rest does not block the other one', () => {
+  const kept = actor(0.1, 0.48, 1.7, -0.48, ['ArmR'])
+  expect(kept.walk.rest).toEqual(kept.before)
+  expect(kept.affected).toEqual([])
+  const other = actor(0.1, 0.48, 1.7, -0.8)
+  expect(other.affected).toEqual(['ArmR'])
+  expect(other.reason).toBeUndefined()
+  expect({ ...other.walk.rest, ArmR: other.before.ArmR }).toEqual(other.before)
 })

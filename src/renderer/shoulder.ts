@@ -1,24 +1,23 @@
 import { Box3, Mesh, Ray, Vector3 } from 'three'
-import { frames, type Walk } from '../shared/walk'
+import { frames, type Joint, type Walk } from '../shared/walk'
 import { newClip } from '../shared/gesture'
 import { endpoints, poseAt, solve } from '../shared/solve'
 import type { Model } from '../shared/studio'
 import { surface, touches } from './inspect'
 import { firstWalk, fitPreset, rig, type Issue } from './pose'
 
-const arms = ['ArmR', 'ArmL'] as const
-type Arm = (typeof arms)[number]
-export type Request = Pick<Model, 'bytes' | 'parts'> & { edits: Model['draft']['edits']; walk: Walk }
+export const arms = ['ArmR', 'ArmL'] as const satisfies readonly Joint[]
+export type Arm = (typeof arms)[number]
+export type Request = Pick<Model, 'bytes' | 'parts'> & { edits: Model['draft']['edits']; walk: Walk; placed: Arm[] }
 export type Result = { walk: Walk; affected: Arm[]; reason?: string }
 
 type Shell = ReturnType<typeof surface>
 // Integrate shared lengths along X. Only the overlapping YZ rectangle needs sampling.
-function overlapCenter(a: Shell, b: Shell) {
+function overlapCenter(a: Shell, b: Shell, steps = 32): Vector3 | undefined {
   const span = a.box.clone().intersect(b.box)
   if (span.isEmpty()) return
   const size = span.getSize(new Vector3())
   if (!size.x || !size.y || !size.z) return
-  const steps = 32
   const ray = new Ray(new Vector3(), new Vector3(1, 0, 0))
   const point = new Vector3()
   function crossings(faces: Shell['faces'], z: number) {
@@ -54,9 +53,18 @@ function overlapCenter(a: Shell, b: Shell) {
     }
   }
   if (weight) return center.divideScalar(weight)
+  // A sleeve that barely touches can slip between the samples.
+  if (steps === 32 && touches(a, b)) return overlapCenter(a, b, 256)
 }
 
-export function buildWalk(meshes: Mesh[], parts: Model['parts'], initial: Walk): Result {
+// Leave the shoulders the user has already placed.
+export function buildWalk(
+  meshes: Mesh[],
+  parts: Model['parts'],
+  initial: Walk,
+  edits: Model['draft']['edits'] = {},
+  placed: Arm[] = []
+): Result {
   const skeleton = rig(meshes)
   const ends = endpoints(meshes.map((m) => ({ name: m.name, box: new Box3().setFromObject(m, true) })))
   const walk = firstWalk(initial, skeleton.check)
@@ -97,28 +105,34 @@ export function buildWalk(meshes: Mesh[], parts: Model['parts'], initial: Walk):
   }
   const kinds = ['손 흔들기', '휘두르기', '걷기'] as const
   const before = [test(walk, kinds[0]), test(walk, kinds[1])]
-  const affected = arms.filter((arm) => before.some((t) => t.gaps.has(arm)))
-  if (!affected.length) return original
+  const separated = arms.filter((arm) => !placed.includes(arm) && before.some((t) => t.gaps.has(arm)))
+  if (!separated.length) return original
   skeleton.pose(walk)
   for (const m of meshes) m.updateMatrixWorld(true)
   const centers = new Map<Arm, Vector3>()
-  for (const arm of affected) {
+  for (const arm of separated) {
     const root = roots.find((p) => walk.links[p.key] === arm)
     const sleeve = meshes.find((m) => m.name === root?.key)
     const center = sleeve && overlapCenter(surface(sleeve), surface(torso))
-    if (!center) return original
-    centers.set(arm, center)
+    if (center) centers.set(arm, center)
   }
+  // An arm that is already apart at rest has nowhere to move. The other one can still be fixed.
+  const affected = [...centers.keys()]
+  if (!affected.length) return original
   before.push(test(walk, '걷기'))
   const same = (a: Issue, b: Issue) => a.frame === b.frame && a.text === b.text && a.key === b.key
   function rejection(candidate: Walk) {
     for (const [i, kind] of kinds.entries()) {
       const { gaps, issues, power } = test(candidate, kind)
       const alarm = issues.find((a) => !before[i].issues.some((b) => same(a, b)))
-      if (alarm?.text === '머리 뚫림') return '옮기면 머리에 닿아 그대로 뒀어요'
+      const part = parts.find((p) => p.key === alarm?.key)
+      const name = part ? '‘' + (edits[part.key]?.label ?? part.name) + '’ 부위가 ' : ''
+      if (alarm?.text === '머리 뚫림') return '옮기면 ' + name + '머리에 닿아 그대로 뒀어요'
+      if (alarm?.text === '몸 뚫림') return '옮기면 ' + name + '몸에 닿아 그대로 뒀어요'
+      if (alarm?.text === '옷 뚫림') return '옮기면 ' + name + '옷을 뚫어 그대로 뒀어요'
       if (alarm) return '옮기면 ‘' + alarm.text + '’ 경고가 생겨 그대로 뒀어요'
       if (power < before[i].power) return '옮기면 동작이 작아져 그대로 뒀어요'
-      if (gaps.size) return '옮겨도 틈이 남아 그대로 뒀어요'
+      if (affected.some((arm) => gaps.has(arm))) return '옮겨도 틈이 남아 그대로 뒀어요'
     }
     return ''
   }
