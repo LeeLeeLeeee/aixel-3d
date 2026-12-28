@@ -238,7 +238,7 @@ test('만든 모델 · 묶음과 부위 선택, 표면 바꾸기, 다시 연 제
   }
 })
 
-test('부위 숫자 입력과 드래그, 실행 취소와 다시 열기', async ({}, info) => {
+test('부위 숫자 입력과 드래그, 잠금과 숨김, 함께 선택과 되돌리기', async ({}, info) => {
   const root = info.outputPath('parts')
   mkdirSync(root, { recursive: true })
   const lib = new Library(root, true)
@@ -303,6 +303,28 @@ test('부위 숫자 입력과 드래그, 실행 취소와 다시 열기', async 
     await open()
     await expect(btn('눈 잠그기')).toBeVisible()
     await expect(btn('얼굴 숨기기')).toBeVisible()
+    const selected = w.locator('.parts [aria-current=true]')
+    const shift = { modifiers: ['Shift' as const] }
+    await btn('눈').click(shift)
+    await expect(selected).toHaveCount(2)
+    await x.fill('0.2')
+    await x.press('Enter')
+    await btn('얼굴').click()
+    await expect(x).toHaveValue('0.08')
+    await btn('되돌리기').click()
+    await expect(x).toHaveValue('-0.12')
+    await btn('눈').click()
+    await expect(x).toHaveValue('0')
+    await btn('다시 하기').click()
+    await expect(x).toHaveValue('0.2')
+    await btn('얼굴').click(shift)
+    await btn('받침대').click(shift)
+    await expect(selected).toHaveCount(3)
+    await btn('받침대').click(shift)
+    await btn('눈 잠그기').click()
+    await btn('눈').click(shift)
+    await expect(selected).toHaveCount(1)
+    await expect(x).toHaveValue('0.08')
   } finally {
     await app.close()
   }

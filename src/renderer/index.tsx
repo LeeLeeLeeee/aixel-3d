@@ -10,7 +10,8 @@ import { Ask, Elapsed } from './Ask'
 import { PartName } from './PartName'
 import { family, type Pose } from '../shared/shapes'
 import type { Inspection } from './inspect'
-import { createView, type CameraState, type Mode, type PartFlags } from './view'
+import { together } from './selection'
+import { applyPose, createView, type CameraState, type Mode, type PartFlags } from './view'
 import { ToolIcon as Icon } from './common/ToolIcon'
 import { Status, Tool, ViewTools } from './Desk'
 import './common/theme.css'
@@ -275,7 +276,7 @@ type EditorProps = {
   saved: string
 }
 
-type Selection = { key: string; group: boolean }
+type Selection = { key: string; group: boolean; others?: string[] }
 function Workspace(props: EditorProps) {
   const { model } = props
   const proposal = model.proposal
@@ -391,6 +392,10 @@ function Editor({
   const pinned = parts.filter((p) => flags[p.key]?.locked).length
   const protectedPart = (k: string) => !!(flags[k]?.hidden || flags[k]?.locked)
   const blocked = protectedPart(key)
+  const others = parts.some((p) => p.key === key)
+    ? (selection.others?.filter((k) => !protectedPart(k) && parts.some((p) => p.key === k)) ?? [])
+    : []
+  const multiple = others.length > 0
   const root = rootOf(key)
   const choices = groups.find((g) => g.root === root)?.children ?? parts
   const part = parts.find((p) => p.key === key)
@@ -403,18 +408,37 @@ function Editor({
         )
       : null
   const canAsk =
-    !locked && !!part && !blocked && !choices.some((p) => protectedPart(p.key) && subtree?.has(p.shape!.id))
+    !locked &&
+    !!part &&
+    !blocked &&
+    !multiple &&
+    !choices.some((p) => protectedPart(p.key) && subtree?.has(p.shape!.id))
   const groupName = root?.shape?.group || root?.name
-  function choose(key: string, group = false) {
+  function choose(key: string, group = false, others?: string[]) {
     if (locked) return
     collapse(false)
     openReason(false)
     setMode(null)
     setAsking(false)
-    select({ key, group })
+    select({ key, group, others })
   }
-  const pick = useRef<(k: string) => void>(() => {})
-  pick.current = (k) => {
+  function chooseAll(keys: string[]) {
+    choose(keys.at(-1) ?? '', false, keys.slice(0, -1))
+  }
+  function toggle(keys: string[]) {
+    const allowed = keys.filter((k) => !protectedPart(k))
+    if (!allowed.length) return
+    const initial = group
+      ? choices.map((p) => p.key).filter((k) => !protectedPart(k))
+      : part && !blocked
+        ? [...others, key]
+        : []
+    const remaining = initial.filter((k) => !allowed.includes(k))
+    chooseAll(allowed.every((k) => initial.includes(k)) ? remaining : [...remaining, ...allowed])
+  }
+  const pick = useRef<(k: string, more: boolean) => void>(() => {})
+  pick.current = (k, more) => {
+    if (more) return toggle([k])
     const next = rootOf(k)
     if (next?.shape && root !== next) return choose(next.key, true)
     choose(k)
@@ -428,8 +452,14 @@ function Editor({
   useEffect(() => {
     if (motion || sending) return
     let closed = false
-    const creating = createView(bytes, !!model.creation, canvas.current!, game.current!, true, camera, (k) =>
-      pick.current(k)
+    const creating = createView(
+      bytes,
+      !!model.creation,
+      canvas.current!,
+      game.current!,
+      true,
+      camera,
+      (k, more) => pick.current(k, more)
     )
     creating
       .then((v) => {
@@ -446,19 +476,26 @@ function Editor({
     }
   }, [bytes, motion, sending])
   useEffect(() => {
-    const edits = preview ? { ...draft.edits, [key]: { ...draft.edits[key], ...preview } } : draft.edits
+    const edits = { ...draft.edits }
+    if (preview) {
+      for (const [k, patch] of Object.entries(together(model, key, others, preview)))
+        edits[k] = { ...edits[k], ...patch }
+    }
     view?.update(
       edits,
       key,
-      group ? choices.map((p) => p.key) : part ? [key] : [],
+      group ? choices.map((p) => p.key) : part ? [...others, key] : [],
       locked || blocked || group || asking ? null : mode,
       (pose, done) => {
         setDragged(done ? undefined : pose)
-        if (done) edit({ pose })
+        if (done) return edit({ pose })
+        if (!multiple) return
+        const changes = together(model, key, others, { pose })
+        for (const k of others) applyPose(view.objects.get(k)!.mesh, changes[k].pose!)
       },
       flags
     )
-  }, [view, draft, key, group, preview, mode, locked, asking, pending, flags])
+  }, [view, draft, selection, preview, mode, locked, asking, pending, flags])
   useEffect(() => {
     if (view && model.creation) setReport(view.inspect(parts.filter((p) => p.shape?.eye).map((p) => p.key)))
   }, [view, draft])
@@ -478,9 +515,12 @@ function Editor({
   const names = (ids: string[]) =>
     ids.map((k) => draft.edits[k]?.label || parts.find((p) => p.key === k)?.name).join(', ')
   // Dragging back to the starting value fires no change event.
-  useEffect(() => setPreview(undefined), [key])
+  useEffect(() => setPreview(undefined), [selection])
   function edit(value: Change) {
-    writing.current = run({ op: 'edit', id, key, value }).finally(() => {
+    const cmd: Command = multiple
+      ? { op: 'editMany', id, values: together(model, key, others, value) }
+      : { op: 'edit', id, key, value }
+    writing.current = run(cmd).finally(() => {
       writing.current = null
       setPreview(undefined)
     })
@@ -511,7 +551,9 @@ function Editor({
     ['scale', '크기', 'size', 'r']
   ] as const
   useEffect(() => {
-    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+    list.current
+      ?.querySelector('[data-primary=true], [aria-expanded][aria-current=true]')
+      ?.scrollIntoView({ block: 'nearest' })
   }, [key, group, collapsed, motion, sending])
   useEffect(() => {
     if (!editable || motion || sending || pending) return
@@ -530,6 +572,8 @@ function Editor({
   function mark(keys: string[], field: 'hidden' | 'locked', enabled: boolean) {
     const next = { ...flags }
     for (const k of keys) next[k] = { ...next[k], [field]: enabled }
+    if (enabled && multiple && keys.some((k) => k === key || others.includes(k)))
+      chooseAll([...others, key].filter((k) => !keys.includes(k)))
     setFlags(next)
     setMode(null)
     setAsking(false)
@@ -561,7 +605,12 @@ function Editor({
     const change = draft.edits[p.key]
     return (
       <div className="partRow" key={p.key}>
-        <button aria-current={!group && key === p.key} disabled={locked} onClick={() => choose(p.key)}>
+        <button
+          aria-current={!group && (key === p.key || others.includes(p.key))}
+          data-primary={!group && key === p.key}
+          disabled={locked}
+          onClick={(e) => (e.shiftKey || e.ctrlKey || e.metaKey ? toggle([p.key]) : choose(p.key))}
+        >
           <i style={{ background: change?.color ?? p.color }} />
           <span>{change?.label || p.name}</span>
           {detached.includes(p.key) && (
@@ -869,8 +918,8 @@ function Editor({
             </h2>
             <div className="parts" ref={list}>
               {!groups.length && parts.map(row)}
-              {groups.map(({ root: p, keys }) => {
-                const expanded = root === p && !collapsed
+              {groups.map(({ root: p, keys, children }) => {
+                const expanded = (root === p && !collapsed) || others.some((k) => keys.includes(k))
                 const issues = detached.filter((k) => keys.includes(k)).length
                 return (
                   <div key={p.key}>
@@ -879,7 +928,8 @@ function Editor({
                         aria-expanded={expanded}
                         aria-current={root === p && group}
                         disabled={locked}
-                        onClick={() => {
+                        onClick={(e) => {
+                          if (e.shiftKey || e.ctrlKey || e.metaKey) return toggle(keys)
                           choose(p.key, true)
                           collapse(expanded && group)
                         }}
@@ -896,7 +946,7 @@ function Editor({
                       </button>
                       {switches(p.shape?.group || p.name, keys)}
                     </div>
-                    {expanded && <div className="children">{choices.map(row)}</div>}
+                    {expanded && <div className="children">{children.map(row)}</div>}
                   </div>
                 )
               })}
@@ -904,13 +954,13 @@ function Editor({
             {value && (
               <div className="properties">
                 <div className="row">
-                  <b>{group ? '묶음' : '이름'}</b>
+                  <b>{multiple ? others.length + 1 + '개 선택' : group ? '묶음' : '이름'}</b>
                   {value &&
-                    (locked || blocked || group ? (
+                    (locked || blocked || group || multiple ? (
                       <input
                         aria-label="선택"
                         readOnly
-                        value={group ? groupName : value.label || value.name}
+                        value={group ? groupName : (multiple ? '기준 · ' : '') + (value.label || value.name)}
                       />
                     ) : (
                       <PartName
@@ -1104,6 +1154,11 @@ function Editor({
             {editable && (
               <>
                 <b>W E R</b> 이동 · 회전 · 크기
+              </>
+            )}
+            {!locked && (
+              <>
+                <b>Shift + 클릭</b> 여러 부위 선택
               </>
             )}
             {group && '묶음 안에서 한 번 더 눌러 부위 고르기'}

@@ -8,6 +8,34 @@ import { compare, type Generated } from '../src/core/compare'
 import { prompt } from '../src/core/design'
 import { readGlb } from '../src/core/glb'
 import { created } from './created'
+import { together } from '../src/renderer/selection'
+
+test('여러 부위를 마지막 부위 기준으로 돌리고 늘린 뒤 한 번에 되돌린다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'selection-'))
+  const lib = new Library(dir, true)
+  try {
+    const model = lib.create(created().first)
+    const { id } = model
+    const values = together(model, 'Part_1', ['Part_2'], {
+      pose: { at: [1, 1, 0], size: [1, 1, 2], turn: [0, 90, 0] }
+    })
+    const draft = lib.change({ op: 'editMany', id, values })
+    const eye = draft.edits.Part_2.pose!
+    expect(eye.at[0]).toBeCloseTo(2)
+    expect(eye.at[1]).toBeCloseTo(1)
+    expect(eye.at[2]).toBeCloseTo(0)
+    expect(eye.size).toEqual([0.1, 0.1, 0.2])
+    expect(eye.turn[1]).toBeCloseTo(90)
+    expect(lib.change({ op: 'undo', id }).edits).toEqual({})
+    const color = together(model, 'Part_2', ['Part_3'], { color: '#123456' })
+    expect(() => lib.change({ op: 'editMany', id, values: { ...color, Part_999: {} } })).toThrow('부위')
+    expect(lib.load(id).draft.edits).toEqual({})
+    expect(lib.change({ op: 'editMany', id, values: color }).edits).toEqual(color)
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('보관함 그림은 다른 모델을 열거나 제안을 적용하지 않고 현재 작업본을 따라간다', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gallery-'))

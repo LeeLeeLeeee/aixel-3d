@@ -5,7 +5,7 @@ import { walk, type Walk } from './walk'
 import { type Shape } from './shapes'
 import { z } from 'zod'
 
-import { change, type Edits } from './edits'
+import { change, edits, type Edits } from './edits'
 export { change, edits, type Change, type Edits } from './edits'
 
 export interface Part {
@@ -84,6 +84,7 @@ export const command = z.union([
   z.object({ op: z.literal('gesture'), id: z.int().positive(), gesture: gesture.nullable() }),
   z.object({ op: z.literal('walk'), id: z.int().positive(), walk: walk.nullable() }),
   z.object({ op: z.literal('shade'), id: z.int().positive(), smooth: z.boolean() }),
+  z.object({ op: z.literal('editMany'), id: z.int().positive(), values: edits }),
   z.object({ op: z.literal('edit'), id: z.int().positive(), key: z.string(), value: change })
 ])
 

@@ -499,21 +499,24 @@ export class Library {
       })
     }
     if (cmd.op === 'shade' && this.active.model.creation) append(h, { ...h.steps[h.cursor], smooth: cmd.smooth })
-    if (cmd.op === 'edit') {
-      const part = this.active.model.parts.find((p) => p.key === cmd.key)
-      if (!part) throw new Error('해당 부위를 찾을 수 없습니다.')
-      if (cmd.value.pose && !part.shape) throw new Error('가져온 모델의 모양은 바꿀 수 없습니다.')
+    if (cmd.op === 'edit' || cmd.op === 'editMany') {
+      const { model } = this.active
+      const changes = cmd.op === 'edit' ? { [cmd.key]: cmd.value } : cmd.values
       const step = h.steps[h.cursor]
       const next = { ...step.edits }
-      const value = { ...next[part.key], ...cmd.value }
-      if (value.label === part.name) delete value.label
-      if (value.color === part.color) delete value.color
-      if (part.unlit || value.roughness === part.roughness) delete value.roughness
-      if (Object.keys(value).length) next[part.key] = value
-      else delete next[part.key]
+      for (const [key, patch] of Object.entries(changes)) {
+        const part = model.parts.find((p) => p.key === key)
+        if (!part) throw new Error('해당 부위를 찾을 수 없습니다.')
+        if (patch.pose && !part.shape) throw new Error('가져온 모델의 모양은 바꿀 수 없습니다.')
+        const value = { ...next[key], ...patch }
+        if (value.label === part.name) delete value.label
+        if (value.color === part.color) delete value.color
+        if (part.unlit || value.roughness === part.roughness) delete value.roughness
+        if (Object.keys(value).length) next[key] = value
+        else delete next[key]
+      }
       const updated = { ...step, edits: next }
-      const { model } = this.active
-      if (cmd.value.pose && step.rig && model.draft.walk)
+      if (Object.values(changes).some((patch) => patch.pose) && step.rig && model.draft.walk)
         updated.rig = { ...step.rig, rest: reposition(model.draft.walk, model, model.parts, next) }
       append(h, updated)
     }

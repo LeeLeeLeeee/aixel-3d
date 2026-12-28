@@ -7,6 +7,13 @@ import * as T from 'three'
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import type { Edits } from '../shared/studio'
 
+export function applyPose(mesh: T.Object3D, { at, size, turn }: Pose) {
+  mesh.position.fromArray(at)
+  mesh.scale.fromArray(size)
+  const [x, y, z] = turn.map(T.MathUtils.degToRad)
+  mesh.rotation.set(x, y, z)
+}
+
 function partKey(object: T.Object3D, gltf: GLTF) {
   const map = gltf.parser.associations
   const primitive = map.get(object)?.primitives
@@ -95,13 +102,7 @@ export async function modelScene(bytes: Uint8Array, generated: boolean) {
     for (const [key, obj] of objects) {
       const edit = edits[key]
       if (generated) obj.matrix.decompose(obj.mesh.position, obj.mesh.quaternion, obj.mesh.scale)
-      if (edit?.pose) {
-        const { at, size, turn } = edit.pose
-        obj.mesh.position.fromArray(at)
-        obj.mesh.scale.fromArray(size)
-        const [x, y, z] = turn.map(T.MathUtils.degToRad)
-        obj.mesh.rotation.set(x, y, z)
-      }
+      if (edit?.pose) applyPose(obj.mesh, edit.pose)
       obj.material.color.copy(obj.color)
       if (edit?.color) obj.material.color.set(edit.color)
       if ('roughness' in obj.material) obj.material.roughness = edit?.roughness ?? obj.roughness
@@ -126,7 +127,7 @@ export async function createView(
   game: HTMLCanvasElement,
   editing: boolean,
   state: CameraState,
-  pick: (key: string) => void
+  pick: (key: string, more: boolean) => void
 ) {
   const { gltf, scene, objects, apply } = await modelScene(bytes, generated)
   const box = new T.Box3().setFromObject(gltf.scene, true)
@@ -257,7 +258,7 @@ export async function createView(
     )
     const hit = ray.intersectObject(gltf.scene)[0]
     const key = hit && (generated ? hit.object.name : partKey(hit.object, gltf))
-    if (key && objects.has(key)) pick(key)
+    if (key && objects.has(key)) pick(key, e.shiftKey || e.metaKey || e.ctrlKey)
   }
   canvas.onwheel = (e) => {
     e.preventDefault()
