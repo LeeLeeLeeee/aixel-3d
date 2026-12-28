@@ -124,6 +124,12 @@ test('고친 부위의 새 자식은 부모를 따르고 판별 관절과 동작
     expect(bin.readFloatLE(views[accessors[input].bufferView].byteOffset + 24 * 4)).toBeCloseTo(1.28)
     const base = views[accessors[output].bufferView].byteOffset + 4
     expect(bin.readFloatLE(base + 12 * 12) - bin.readFloatLE(base)).toBeCloseTo(0.5)
+    // Godot imports Walk-loop as Walk.
+    lib.change({ op: 'clips', id, clips: [newClip('walk'), newClip('Walk 2')] })
+    lib.save(id, out)
+    const { json: named } = readGlb(readFileSync(out))
+    expect(named.animations).toMatchObject([{ name: 'Walk-loop' }, { name: 'walk 3' }, { name: 'Walk 2' }])
+    lib.change({ op: 'undo', id })
     lib.change({ op: 'undo', id })
     lib.save(id, out)
     expect(readFileSync(out).equals(original)).toBe(true)

@@ -161,7 +161,10 @@ export function ItemPanel({
                 onClick={() => {
                   if (hand === place) return
                   const reset = [hand, place].some((h) => h === 'mouth' || h === 'neck')
-                  change({ ...item, ...(reset ? positioned(place) : { hand: place }) }, true)
+                  const next = { ...item, ...(reset ? positioned(place) : { hand: place }) }
+                  // A suggested name says where the item is. One the user typed stays.
+                  if (item.pair && pairTitle(item) === suggestedPair(item)) toggle(next)
+                  else change(next, true)
                 }}
               >
                 {[four ? '왼발' : '왼손', four ? '오른발' : '오른손', '입', '목'][i]}
@@ -263,7 +266,7 @@ export function ItemPanel({
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
                 }}
                 onBlur={(e) => {
-                  const name = e.target.value.trim()
+                  const name = e.target.value.trim().normalize('NFC')
                   e.target.value = pairTitle(item)
                   if (name === pairTitle(item)) return
                   if (!pairName.safeParse(name).success || names.some((n) => conflictsWithPair(n, name)))

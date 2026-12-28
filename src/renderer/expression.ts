@@ -1,18 +1,15 @@
 import * as T from 'three'
 import type { Face, Expression } from '../shared/gesture'
 import type { Part } from '../shared/studio'
+import { mouthParts } from '../shared/mouth'
 import { eyelids } from './idle'
 import { ancestors } from './inspect'
 
 export function expressionPose(oval: T.Mesh, meshes: T.Mesh[], parts: Part[], four: boolean, face?: Face) {
   const eyes = face ? [face.left, face.right] : []
   const blink = eyelids(meshes, parts, eyes)
-  const lips = meshes.filter((m) => {
-    if (face) return [m.name, ...ancestors(parts, m.name)].some((k) => face.mouth.includes(k))
-    // Only old saved performances have a smile without assigned parts.
-    const name = parts.find((p) => p.key === m.name)?.name ?? ''
-    return four ? /미소|입꼬리/.test(name) : /(웃는 입|혀)$/.test(name)
-  })
+  const mouth = new Set(mouthParts(parts, four, face).map((p) => p.key))
+  const lips = meshes.filter((m) => mouth.has(m.name))
   const split = face ? face.mouth.length > 1 : four
   const bounds = new T.Box3()
   const shapes = lips.map((mesh) => {

@@ -97,6 +97,14 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
   json.skins = [{ joints: joints.map((_, i) => start + i), inverseBindMatrices, skeleton: start }]
   const animations = [{ name: 'Walk-loop', samplers, channels }]
   const ends = endpoints(parts)
+  // Godot drops '-loop' on import, so a clip called Walk would take the walk's name.
+  const taken = new Set(['walk', ...clips.map((c) => c.name.toLowerCase())])
+  function title(name: string) {
+    if (name.toLowerCase() !== 'walk') return name
+    let n = 2
+    while (taken.has(`walk ${n}`)) n++
+    return `${name} ${n}`
+  }
   for (const clip of clips) {
     const times = [0]
     const tracks = gestureTimes(clip).map((ms, i) => {
@@ -126,7 +134,13 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
         channels.push({ sampler, target: { node: start + i, path } })
       }
     }
-    animations.push({ name: clip.name, samplers, channels })
+    // The walk widens the hem. Players that keep the last value of a missing track need it reset.
+    const scale = add('VEC3', 3, times.flatMap(() => [1, 1, 1]))
+    channels.push({
+      sampler: samplers.push({ input, output: scale, interpolation: 'STEP' }) - 1,
+      target: { node: start + joints.indexOf('Hem'), path: 'scale' }
+    })
+    animations.push({ name: title(clip.name), samplers, channels })
   }
   json.animations = animations
   json.buffers = [{ byteLength: length }]

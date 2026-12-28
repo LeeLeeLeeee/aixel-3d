@@ -9,7 +9,7 @@ import { Library } from '../src/core/library'
 import { performancePose } from '../src/renderer/gesture'
 import { rig } from '../src/renderer/pose'
 import { toggle } from '../src/renderer/Face'
-import { expressionOf, firstGesture, gestureTimes, letter, gesture } from '../src/shared/gesture'
+import { expressionOf, firstGesture, gestureTimes, letter, gesture, type Item } from '../src/shared/gesture'
 import { created, mannequin, proposal } from './created'
 
 function actor(four = false) {
@@ -252,4 +252,41 @@ test('긴 도구에서 손잡이 중심과 반대쪽 끝을 찾는다', () => {
   expect(grips.handle?.[1]).toBeCloseTo(0.4)
   expect(grips.ends.map((e) => e.grip)).toEqual([[0, -0.36, 0], grips.handle])
   expect(measureGrips(new T.Mesh(new T.BoxGeometry())).ends).toHaveLength(0)
+})
+
+test('입 부위가 사라지거나 다시 짚어도 입에 단 물건은 보이던 자리에 남는다', () => {
+  const path = mkdtempSync(join(tmpdir(), 'mouth-'))
+  const lib = new Library(path, true)
+  try {
+    const { first, next } = created()
+    const { id } = lib.create(first)
+    const w = proposal()
+    w.links = { Part_1: 'Head', Part_2: 'Head', Part_3: 'Head' }
+    lib.change({ op: 'walk', id, walk: w })
+    const item: Item = { ...letter, hand: 'mouth', grip: [0.1, 0.2, 0.3], turn: [0.4, 0.5, 0.6], size: 0.8 }
+    lib.change({ op: 'gesture', id, gesture: { ...firstGesture, item } })
+    // Part_3 is a box centred here.
+    const mouth = new T.Vector3(0, 0.25, 0)
+    function place(origin: T.Vector3) {
+      const { item, ...rest } = lib.load(id).draft.gesture!
+      expect(rest).toMatchObject({ prepare: firstGesture.prepare })
+      return new T.Vector3(...item!.grip)
+        .multiplyScalar(-w.rest.Body[1] * item!.size)
+        .applyEuler(new T.Euler(...item!.turn))
+        .add(origin)
+    }
+    const before = place(new T.Vector3(...w.rest.Head))
+    lib.change({ op: 'face', id, face: { left: 'Part_1', right: 'Part_2', mouth: ['Part_3'] } })
+    expect(place(mouth).distanceTo(before)).toBeLessThan(1e-5)
+    const { grip } = lib.load(id).draft.gesture!.item!
+    lib.propose(id, 1, next)
+    const { draft } = lib.resolve(id, true)
+    expect(draft.faceLost).toBe(true)
+    expect(place(new T.Vector3(...draft.walk!.rest.Head)).distanceTo(before)).toBeLessThan(1e-5)
+    lib.change({ op: 'undo', id })
+    expect(lib.load(id).draft.gesture!.item!.grip).toEqual(grip)
+  } finally {
+    lib.close()
+    rmSync(path, { recursive: true })
+  }
 })

@@ -3,6 +3,7 @@ import { floor, type Floor } from '../shared/floor'
 import { createManifest, publish, publishProp, publishFloor } from './publish'
 import type { Pictures, PropPicture } from '../shared/pictures'
 import { animate } from './animate'
+import { keepAtMouth } from './mouth'
 import { clips, type Clip, face, gesture, type Gesture, type Source } from '../shared/gesture'
 import { bind, reposition, walk, type Walk } from '../shared/walk'
 import { shade } from './shading'
@@ -394,14 +395,21 @@ export class Library {
     try {
       if (apply) {
         const h = structuredClone(this.active.history)
-        const face = h.steps[h.cursor].face
+        const { face, motions } = h.steps[h.cursor]
+        const { faceLost } = proposal.model.draft
+        const held = keepAtMouth(
+          { model: this.active.model, face },
+          { model: proposal.model, face: faceLost ? undefined : face },
+          motions?.gesture,
+          motions?.clips
+        )
         append(h, {
-          ...(proposal.model.draft.faceLost ? { faceLost: true } : face ? { face } : {}),
+          ...(faceLost ? { faceLost: true } : face ? { face } : {}),
           build,
           smooth,
           edits,
           ...(proposal.model.draft.walk
-            ? split(proposal.model.draft.walk, h.steps[h.cursor].motions?.gesture, h.steps[h.cursor].motions?.clips)
+            ? split(proposal.model.draft.walk, held.gesture, held.clips)
             : {})
         })
         this.writeHistory(id, h)
@@ -442,7 +450,13 @@ export class Library {
       const keys = new Set(this.active.model.parts.map((p) => p.key))
       if (![left, right, ...mouth].every((k) => keys.has(k))) throw new Error('얼굴 부위를 다시 짚어 주세요.')
       const { faceLost, ...step } = h.steps[h.cursor]
-      append(h, { ...step, face: cmd.face })
+      const { model } = this.active
+      const held = keepAtMouth({ model, face: step.face }, { model, face: cmd.face }, step.motions?.gesture, step.motions?.clips)
+      append(h, {
+        ...step,
+        ...(model.draft.walk && split(model.draft.walk, held.gesture, held.clips)),
+        face: cmd.face
+      })
     }
     if (cmd.op === 'clips') {
       const step = h.steps[h.cursor]

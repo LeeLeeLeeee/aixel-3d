@@ -178,6 +178,8 @@ export function Motion({
   const [clipName, choose] = useState(focusItem && custom(paired) ? paired.name : '')
   const [creating, start] = useState<'new' | 'rename'>()
   const [nameInput, typeName] = useState('')
+  // Text pasted from a file name can hold decomposed Hangul.
+  const typed = nameInput.trim().normalize('NFC')
   const [controls, update] = useState<Controls>({ id: 'ElbowR', rotate: false, jump: false })
   const [sample, sampleAt] = useState<{ clip: Clip; frame: number }>()
   const clips = model.draft.clips ?? []
@@ -185,11 +187,11 @@ export function Motion({
   const g = !setup && editing ? (temp ?? selected ?? model.draft.gesture ?? firstGesture) : undefined
   const clip = custom(g) ? g : undefined
   const duplicate =
-    !!(pairedItem?.pair && conflictsWithPair(nameInput.trim(), pairTitle(pairedItem))) ||
+    !!(pairedItem?.pair && conflictsWithPair(typed, pairTitle(pairedItem))) ||
     clips.some(
-      (c) => (creating !== 'rename' || c !== selected) && c.name.toLowerCase() === nameInput.trim().toLowerCase()
+      (c) => (creating !== 'rename' || c !== selected) && c.name.toLowerCase() === typed.toLowerCase()
     )
-  const invalid = duplicate || !extraName.safeParse(nameInput.trim()).success
+  const invalid = duplicate || !extraName.safeParse(typed).success
   const w = preview ?? initial
   const title = w.quadruped ? '반기기' : '건네기'
   const [panel, setPanel] = useState<'pose' | 'item' | 'face'>(focusFace ? 'face' : focusItem ? 'item' : 'pose')
@@ -461,7 +463,7 @@ export function Motion({
                 className="direction"
                 onSubmit={async (e) => {
                   e.preventDefault()
-                  const name = nameInput.trim()
+                  const name = typed
                   if (invalid) return
                   const rename = creating === 'rename'
                   const next = rename

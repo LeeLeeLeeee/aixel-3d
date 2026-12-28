@@ -138,7 +138,10 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
   const motions: Record<string, object> = {}
   const refs: Record<string, object> = {}
   // Keep direction IDs even while a different view omits those sheets.
-  const findMotion = db.prepare('SELECT uuid FROM publication_motions WHERE model=? AND name=? COLLATE NOCASE')
+  // Older libraries can hold two names that differ only in case. The exact one wins.
+  const findMotion = db.prepare(
+    'SELECT uuid FROM publication_motions WHERE model=? AND name=? COLLATE NOCASE ORDER BY name=? DESC LIMIT 1'
+  )
   const priorKey = db.prepare('SELECT name FROM publication_motions WHERE model=? AND uuid=?')
   const addMotion = db.prepare('INSERT INTO publication_motions VALUES(?,?,?)')
   for (const [i, dir] of drawn.entries()) {
@@ -164,7 +167,7 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
               : false,
         ...(i ? { of: ofName, dir } : {})
       }
-      const saved = findMotion.get(id, source)
+      const saved = findMotion.get(id, source, source)
       // An old display name can now belong to a different motion.
       const prior = old?.motions?.[source]?.motionId ?? (cycle && old?.motions?.[key]?.motionId)
       const owner = !saved && prior ? priorKey.get(id, prior) : undefined

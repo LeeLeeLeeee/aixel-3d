@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   cpSync,
   existsSync,
@@ -393,6 +393,36 @@ test('소품으로 보낸 네발 모델을 별도 캐릭터로 보내 두 벌의
     expect(read('export.json').motions.jump).toEqual(reused.Jump)
     expect(readFileSync(manifest)).toEqual(bytes)
     expect(readFileSync(join(out, old, 'prop.png'))).toEqual(Buffer.from(image))
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('대소문자만 다른 옛 동작 두 개는 저마다 보내던 ID를 쓴다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'case-'))
+  let lib = new Library(dir, true)
+  try {
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'Head', Part_2: 'ArmL', Part_3: 'Tail' }
+    lib.change({ op: 'walk', id, walk })
+    const p = sheets('side', 24)
+    lib.send(id, p)
+    const ids = { Wave: randomUUID(), wave: randomUUID() }
+    lib.close()
+    const db = new DatabaseSync(join(dir, 'aixel-3d.sqlite'))
+    for (const [name, uuid] of Object.entries(ids))
+      db.prepare('INSERT INTO publication_motions VALUES(?,?,?)').run(id, name, uuid)
+    db.close()
+    lib = new Library(dir, false)
+    lib.load(id)
+    for (const name of ['wave', 'Wave'] as const) {
+      lib.send(id, pictures.parse({ ...p, motions: [...p.motions, { ...p.motions[2], name, origin: name }] }))
+      const exports = join(dir, 'exports')
+      const { motions } = JSON.parse(readFileSync(join(exports, readdirSync(exports)[0], 'export.json'), 'utf8'))
+      expect(motions[name].motionId).toBe(ids[name])
+    }
   } finally {
     lib.close()
     rmSync(dir, { recursive: true, force: true })
