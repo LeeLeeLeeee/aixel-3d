@@ -22,6 +22,45 @@ async function photograph(renderer: WebGLRenderer, model: Model) {
   }
 }
 
+// Electron may have no browser-sized quota. Count only thumbnails, across all libraries.
+const thumbnailLimit = 5_000_000
+
+function thumbnailWriter() {
+  const entries = Object.keys(localStorage)
+    .filter((key) => key.startsWith('thumbnail:'))
+    .map((key) => {
+      const value = localStorage.getItem(key) ?? ''
+      // Old thumbnails without a timestamp go first.
+      return { key, time: Number(value.match(/^(\d+):/)?.[1] ?? 0), size: value.length }
+    })
+    .sort((a, b) => a.time - b.time)
+  let used = entries.reduce((n, entry) => n + entry.size, 0)
+  return (key: string, image: string) => {
+    const time = Date.now()
+    const value = time + ':' + image
+    const size = value.length
+    if (size > thumbnailLimit) return
+    const index = entries.findIndex((e) => e.key === key)
+    if (index >= 0) used -= entries.splice(index, 1)[0].size
+    for (;;) {
+      if (used + size <= thumbnailLimit) {
+        try {
+          localStorage.setItem(key, value)
+          entries.push({ key, time, size })
+          used += size
+          return
+        } catch (error) {
+          if (!(error instanceof DOMException) || error.name !== 'QuotaExceededError') throw error
+        }
+      }
+      const oldest = entries.shift()
+      if (!oldest) return
+      localStorage.removeItem(oldest.key)
+      used -= oldest.size
+    }
+  }
+}
+
 export function Gallery({
   library,
   pending,
@@ -40,13 +79,14 @@ export function Gallery({
     // One renderer for the whole batch. Cached images need no GLB transfer or WebGL context.
     async function fill() {
       let renderer: WebGLRenderer | undefined
+      let cacheThumbnail: ReturnType<typeof thumbnailWriter> | undefined
       try {
         for (const { id, thumbnailKey } of library.assets) {
           const target = gallery.current?.querySelector<HTMLImageElement>('[data-id="' + id + '"]')
           if (!target || id === busy) continue
           const key = 'thumbnail:' + library.path + ':' + id
           try {
-            const cached = localStorage.getItem(key)
+            const cached = localStorage.getItem(key)?.replace(/^\d+:/, '')
             if (cached?.startsWith(thumbnailKey)) {
               target.src = cached.slice(thumbnailKey.length)
               continue
@@ -61,7 +101,8 @@ export function Gallery({
             const url = await photograph(renderer, model)
             if (closed) return
             target.src = url
-            localStorage.setItem(key, thumbnailKey + url)
+            cacheThumbnail ??= thumbnailWriter()
+            cacheThumbnail(key, thumbnailKey + url)
           } catch {
             // A broken model or a full cache must not stop the rest of the library.
           }

@@ -330,6 +330,40 @@ test('부위 숫자 입력과 드래그, 잠금과 숨김, 함께 선택과 되�
   }
 })
 
+test('보관함 저장 한도가 차면 가장 오래된 그림부터 지우고 새 그림을 담는다', async ({}, info) => {
+  const root = info.outputPath('cache')
+  mkdirSync(root, { recursive: true })
+  const lib = new Library(root, true)
+  try {
+    lib.create(created().first)
+  } finally {
+    lib.close()
+  }
+  const app = await electron.launch({ args: ['.', '--user-data-dir=' + info.outputPath('profile')] })
+  try {
+    const w = await app.firstWindow()
+    await choose(app, root)
+    await w.evaluate(() => {
+      localStorage.setItem('thumbnail:newer', '200:' + 'a'.repeat(50000))
+      localStorage.setItem('thumbnail:oldest', '100:' + 'b'.repeat(4_949_900))
+      localStorage.setItem('preference', 'keep')
+    })
+    await w.getByRole('button', { name: '보관함 열기' }).click()
+    await expect(w.locator('.asset img[src]')).toBeVisible()
+    expect(await w.evaluate(() => localStorage.getItem('thumbnail:oldest') === null)).toBe(true)
+    expect(await w.evaluate(() => localStorage.getItem('thumbnail:newer')?.length)).toBe(50004)
+    expect(await w.evaluate(() => localStorage.getItem('preference'))).toBe('keep')
+    const cached = await w.evaluate(() =>
+      Object.keys(localStorage).some(
+        (k) => k.startsWith('thumbnail:') && localStorage.getItem(k)?.includes('data:image/webp')
+      )
+    )
+    expect(cached).toBe(true)
+  } finally {
+    await app.close()
+  }
+})
+
 test('모델과 미리보기를 여러 번 닫아도 WebGL 연결이 쌓이지 않는다', async ({}, info) => {
   const root = info.outputPath('views')
   mkdirSync(root, { recursive: true })
