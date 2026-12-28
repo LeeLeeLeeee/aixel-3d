@@ -1,3 +1,5 @@
+import { GamePreview } from './GamePreview'
+import type { Game } from '../shared/pictures'
 import { useMemo, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { APP_NAME } from '../shared/name'
@@ -357,18 +359,21 @@ function Editor({
     return model.prop && !candidate?.quadruped ? undefined : candidate
   }, [draft, parts, model.prop, report])
   const canSend = !!draft.walk || (model.prop !== false && !!model.creation && (!walking || !!walking.quadruped))
+  const sending = tab === 'send' && canSend
+  const [target, setTarget] = useState<Game>()
   const [sideGame, setSideGame] = useState<boolean>()
   useEffect(() => {
-    if (!motion || sideGame !== undefined) return
+    if (sending) return
     let closed = false
     window.studio({ op: 'games', id, character: true }).then(({ games }) => {
-      if (!closed) setSideGame(games?.[0]?.view === 'side')
+      if (closed) return
+      setTarget(games?.find((g) => g.gameId))
+      setSideGame((side) => side ?? games?.[0]?.view === 'side')
     })
     return () => {
       closed = true
     }
-  }, [motion, id, sideGame])
-  const sending = tab === 'send' && canSend
+  }, [id, sending])
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<HTMLCanvasElement>(null)
   const marker = useRef<HTMLDivElement>(null)
@@ -451,6 +456,13 @@ function Editor({
     choose(next)
     view?.focus(next, gameAngle)
   }
+  const priority = (id: string) => {
+    const joint = walking?.links[id]
+    if (!joint || joint === 'Body' || joint === 'Head') return 2
+    return joint === 'Hem' || joint === 'Tail' ? 1 : 0
+  }
+  const detached = [...(report?.detached ?? [])].sort((a, b) => priority(a) - priority(b))
+  const position = detached.indexOf(key) + 1
   const contacts = report?.contacts.get(key) ?? []
   const names = (ids: string[]) =>
     ids.map((k) => draft.edits[k]?.label || parts.find((p) => p.key === k)?.name).join(', ')
@@ -579,6 +591,7 @@ function Editor({
         />
       ) : motion && walking ? (
         <Motion
+          target={target}
           sideGame={!!sideGame}
           focusItem={tab === 'item'}
           focusFace={tab === 'face'}
@@ -599,13 +612,7 @@ function Editor({
               <Icon name="camera" />
               예시 장면
             </h2>
-            <div className="frame">
-              <canvas ref={game} aria-label="쿼터뷰" />
-            </div>
-            <div className="row">
-              <b>쿼터뷰</b>
-              <small>1920 × 1080　·　12.5%</small>
-            </div>
+            <GamePreview canvas={game} target={target} view={view} />
             {model.creation && !proposal && (
               <div className="row">
                 <b>전체 표면</b>
@@ -694,11 +701,11 @@ function Editor({
               <div className="checks">
                 <b>앱 검사</b>
                 <button
-                  disabled={!report.detached.length || locked}
-                  title={names(report.detached)}
-                  onClick={() => show(report.detached)}
+                  disabled={!detached.length || locked}
+                  title={names(detached)}
+                  onClick={() => show(detached)}
                 >
-                  떠 있는 부위 {report.detached.length}개
+                  떠 있는 부위 {position ? `${position}/${detached.length}` : `${detached.length}개`}
                 </button>
                 {!!report.blockers.length && (
                   <button

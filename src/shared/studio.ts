@@ -55,6 +55,7 @@ export interface LibraryView {
 
 export const command = z.union([
   z.object({ op: z.literal('item'), id: z.int().positive(), saved: source.optional() }),
+  z.object({ op: z.literal('progress') }),
   z.object({ op: z.literal('games'), id: z.int().nonnegative(), character: z.boolean().optional() }),
   z.object({ op: z.literal('floor'), floor }),
   z.object({ op: z.literal('paint'), floor }),
@@ -85,7 +86,12 @@ export const command = z.union([
 ])
 
 export type Command = z.infer<typeof command>
+export interface Progress {
+  stage: string
+  lastResponse?: number
+}
 export interface Reply {
+  progress?: Progress
   item?: { source: Source; bytes: Uint8Array; handle?: string }
   library?: LibraryView
   model?: Model

@@ -6,9 +6,10 @@ import { z } from 'zod'
 import { prompt, readDesign, type Target } from './design'
 import { family } from '../shared/shapes'
 import { timing, gestureName, type Gesture } from '../shared/gesture'
+import type { Progress } from '../shared/studio'
 import { finish } from './materials'
 
-function execute(program: string, args: string[], cwd: string, signal: AbortSignal, input?: string) {
+function execute(program: string, args: string[], cwd: string, signal: AbortSignal, progress?: Progress, input?: string) {
   signal.throwIfAborted()
   const ai = input !== undefined
   return new Promise<string>((resolve, reject) => {
@@ -43,6 +44,10 @@ function execute(program: string, args: string[], cwd: string, signal: AbortSign
         reason = '답이 너무 깁니다. 부위를 줄여 주세요.'
         stop()
         return
+      }
+      if (progress) {
+        progress.lastResponse = Date.now()
+        if (ai) progress.stage = 'AI가 답하는 중'
       }
       output += chunk
     })
@@ -120,8 +125,9 @@ const event = z.object({
 function workspace() {
   return mkdtempSync(process.platform === 'win32' ? join(process.env.TEMP!, 'model-') : '/tmp/model-')
 }
-async function ask(cwd: string, signal: AbortSignal, instructions: string) {
-  const output = await execute('codex', args, cwd, signal, instructions)
+async function ask(cwd: string, signal: AbortSignal, instructions: string, progress?: Progress) {
+  const output = await execute('codex', args, cwd, signal, progress, instructions)
+  if (progress) progress.stage = '답 확인 중'
   let answer = ''
   for (const line of output.split('\n')) {
     if (!line.startsWith('{')) continue
@@ -132,7 +138,7 @@ async function ask(cwd: string, signal: AbortSignal, instructions: string) {
   return answer
 }
 
-export async function direct(request: string, current: Gesture, four: boolean, signal: AbortSignal) {
+export async function direct(request: string, current: Gesture, four: boolean, signal: AbortSignal, progress?: Progress) {
   const cwd = workspace()
   try {
     const answer = await ask(
@@ -142,7 +148,8 @@ export async function direct(request: string, current: Gesture, four: boolean, s
 prepare 준비, peak 정점, recover 돌아오기는 각각 160~1600ms, 40ms 단위.
 reach는 ${four ? '앞발 높이' : '팔을 내미는 정도'} 0~1.2, 0.05 단위. tilt는 고개 ${four ? '들기' : '숙이기'} -15~15도 정수.
 요청한 값만 바꾸고 나머지는 유지. 다섯 값이 모두 든 JSON 객체 하나만 출력.
-부탁: ${privateText(request)}`
+부탁: ${privateText(request)}`,
+      progress
     )
     try {
       return { ...current, ...timing.parse(JSON.parse(answer)) }
@@ -154,7 +161,7 @@ reach는 ${four ? '앞발 높이' : '팔을 내미는 정도'} 0~1.2, 0.05 단�
   }
 }
 
-export async function make(request: string, script: string, signal: AbortSignal, target?: Target, smooth = true) {
+export async function make(request: string, script: string, signal: AbortSignal, target?: Target, smooth = true, progress?: Progress) {
   const blender = [
     '/Applications/Blender.app/Contents/MacOS/Blender',
     '/opt/homebrew/bin/blender',
@@ -167,7 +174,7 @@ export async function make(request: string, script: string, signal: AbortSignal,
     throw new Error('Blender를 설치한 뒤 다시 만들어 주세요. 기존 모델은 그대로 편집하고 저장할 수 있습니다.')
   const cwd = workspace()
   try {
-    const answer = await ask(cwd, signal, prompt(privateText(request), target, smooth))
+    const answer = await ask(cwd, signal, prompt(privateText(request), target, smooth), progress)
     const design = readDesign(answer, target)
     const changed = target && family(design.parts, target.id)
     const built = { ...design, parts: design.parts.filter((p) => !changed || changed.has(p.id)) }
@@ -176,12 +183,15 @@ export async function make(request: string, script: string, signal: AbortSignal,
       join(cwd, 'parts.json'),
       JSON.stringify(built.parts.map(({ id, shape, profile }) => ({ id, shape, profile })))
     )
+    if (progress) progress.stage = '입체 모델 만드는 중'
     await execute(
       blender,
       ['--background', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', '--python', script],
       cwd,
-      signal
+      signal,
+      progress
     )
+    if (progress) progress.stage = '모델 확인 중'
     const glb = finish(readFileSync(join(cwd, 'model.glb')), built)
     return { design, glb, request }
   } finally {

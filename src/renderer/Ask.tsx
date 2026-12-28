@@ -1,13 +1,27 @@
+import type { Progress } from '../shared/studio'
 import { useEffect, useState } from 'react'
 
 export function Elapsed() {
+  const [progress, setProgress] = useState<Progress>()
   const [elapsed, setElapsed] = useState(0)
   useEffect(() => {
     const start = Date.now()
-    const tick = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 500)
-    return () => clearInterval(tick)
+    let closed = false
+    async function update() {
+      const reply = await window.studio({ op: 'progress' })
+      if (closed) return
+      setElapsed(Math.floor((Date.now() - start) / 1000))
+      setProgress(reply.progress)
+    }
+    void update()
+    const tick = setInterval(update, 1000)
+    return () => {
+      closed = true
+      clearInterval(tick)
+    }
   }, [])
-  return <span>{elapsed}초</span>
+  const last = progress?.lastResponse
+  return <span>{progress?.stage ?? 'AI에 요청 중'} · {elapsed}초 · {last ? `마지막 응답 ${new Date(last).toTimeString().slice(0, 8)}` : '첫 응답 대기 중'}</span>
 }
 
 export function Ask({
@@ -46,7 +60,7 @@ export function Ask({
         aria-label="만들 모습"
         disabled={busy}
         maxLength={500}
-        placeholder={part ? part + '을 어떻게 바꿀까요?' : '노란 우비를 입고 가방을 멘 아기 수달을 만들어 줘'}
+        placeholder={part ? part + '을 어떻게 바꿀까요?' : '노란 우비를 입고 활짝 웃는 아기 수달을 만들어 줘. 왼쪽 귀에 빨간 리본을 달아 줘.'}
         value={request}
         onChange={(e) => setRequest(e.target.value)}
       />

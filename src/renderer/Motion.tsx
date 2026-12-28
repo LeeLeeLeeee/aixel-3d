@@ -1,3 +1,5 @@
+import { GamePreview } from './GamePreview'
+import type { Game } from '../shared/pictures'
 import { preset, templates } from '../shared/presets'
 import { editable, solve, poseAt } from '../shared/solve'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -143,6 +145,7 @@ async function prepare(
 }
 
 type Props = {
+  target?: Game
   sideGame: boolean
   focusSway: boolean
   focusItem: boolean
@@ -322,6 +325,7 @@ function Gallery({
 }
 
 export function Motion({
+  target,
   sideGame,
   model,
   initial,
@@ -649,13 +653,7 @@ export function Motion({
     <main className="editor motion">
       <aside>
         <h2>예시 장면</h2>
-        <div className="frame">
-          <canvas ref={game} aria-label="쿼터뷰" />
-        </div>
-        <div className="row">
-          <b>쿼터뷰</b>
-          <small>1920 × 1080　·　12.5%</small>
-        </div>
+        <GamePreview canvas={game} target={target} view={ready?.view} />
         <hr />
         {!setup && (
           <>

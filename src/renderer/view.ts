@@ -1,3 +1,4 @@
+import { angle as pictureAngle, views, type Game } from '../shared/pictures'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
 import { inspect } from './inspect'
 import type { Pose } from '../shared/shapes'
@@ -173,6 +174,7 @@ export async function createView(
     return c
   }
   const fixed = camera(0.68, 0.55, span * 2.1, 16 / 9)
+  let example = fixed
   const handles = generated && marker ? new TransformControls(fixed, canvas) : undefined
   const overlay = new T.Scene()
   if (handles) overlay.add(handles.getHelper())
@@ -185,7 +187,7 @@ export async function createView(
     obj.scale.clampScalar(0.001, 20)
     moved = true
     draw()
-    preview.render(scene, fixed)
+    preview.render(scene, example)
   })
   handles?.addEventListener('mouseUp', () => {
     const obj = handles.object!
@@ -276,8 +278,36 @@ export async function createView(
     floor,
     draw,
     span,
+    setGame(target?: Game) {
+      const height = target?.screenHeight ?? 1080
+      const resolution = Math.min(height, 1080)
+      preview.setSize(Math.round(resolution * 16 / 9), resolution, false)
+      example = fixed
+      if (target) {
+        const { yaw, elevation } = pictureAngle(target.view, views[target.view].directions[0])
+        example = camera(-yaw, elevation, span * 2.1, 16 / 9)
+      }
+      if (target?.referenceHeight) {
+        // Measure the standing model in camera space once, so motion never changes the zoom.
+        example.updateMatrixWorld()
+        const bounds = new T.Box3()
+        const transform = new T.Matrix4()
+        const point = new T.Vector3()
+        for (const { mesh } of objects.values()) {
+          if (!mesh.visible) continue
+          transform.multiplyMatrices(example.matrixWorldInverse, mesh.matrixWorld)
+          const vertices = mesh.geometry.attributes.position
+          for (let i = 0; i < vertices.count; i++)
+            bounds.expandByPoint(point.fromBufferAttribute(vertices, i).applyMatrix4(transform))
+        }
+        const standing = bounds.max.y - bounds.min.y
+        if (standing > 0) example.zoom = (span * 2.1 * target.referenceHeight) / (height * standing)
+        example.updateProjectionMatrix()
+      }
+      preview.render(scene, example)
+    },
     renderGame() {
-      preview.render(scene, fixed)
+      preview.render(scene, example)
     },
     get camera() {
       return free
@@ -344,7 +374,7 @@ export async function createView(
       active = selected
       apply(edits)
       draw()
-      preview.render(scene, fixed)
+      preview.render(scene, example)
     },
     close() {
       resize.disconnect()

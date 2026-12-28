@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, test } from 'vitest'
@@ -55,5 +55,24 @@ test('만들다 멈춘 빈 보관함을 다시 만들고, 이름 표기가 달�
   } finally {
     lib.close()
     rmSync(path, { recursive: true })
+  }
+})
+
+test('게임의 기준 키는 소수도 읽고, 비어 있으면 시점만 읽는다', () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-'))
+  const library = new Library(root, true)
+  try {
+    const folder = join(root, 'profiles')
+    mkdirSync(folder, { recursive: true })
+    const game = { schemaVersion: 1, gameId: 'top', version: 1, camera: 'top-down', tileSize: { width: 16 }, screenHeight: 540 }
+    for (const referenceHeight of [72.5, null, undefined, 0, -1]) {
+      writeFileSync(join(folder, 'top.json'), JSON.stringify({ ...game, referenceHeight }))
+      const first = library.games(1)[0]
+      expect(first).toMatchObject({ view: 'top-down', screenHeight: 540 })
+      expect(first.referenceHeight).toBe(referenceHeight === 72.5 ? 72.5 : undefined)
+    }
+  } finally {
+    library.close()
+    rmSync(root, { recursive: true, force: true })
   }
 })

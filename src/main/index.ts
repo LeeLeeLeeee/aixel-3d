@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
 import { join, basename } from 'node:path'
 import { APP_NAME } from '../shared/name'
-import { command, type Command, type Reply } from '../shared/studio'
+import { command, type Command, type Progress, type Reply } from '../shared/studio'
 import { firstGesture } from '../shared/gesture'
 import { direct, make } from '../core/make'
 import { Library } from '../core/library'
@@ -10,7 +10,7 @@ app.setName(APP_NAME)
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(app.getPath('appData'), APP_NAME))
 let library: Library | undefined
 let busy = false
-let task: { controller: AbortController; id?: number } | undefined
+let task: { controller: AbortController; progress: Progress; id?: number } | undefined
 const filters = [{ name: 'GLB', extensions: ['glb'] }]
 
 async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
@@ -31,7 +31,8 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
     const target = cmd.op === 'revise' ? library.target(cmd.id, cmd.key) : undefined
     const lib = library
     const controller = new AbortController()
-    task = { controller, id: cmd.op === 'make' ? undefined : cmd.id }
+    const progress = { stage: 'AI에 요청 중' }
+    task = { controller, progress, id: cmd.op === 'make' ? undefined : cmd.id }
     try {
       if (cmd.op === 'direct') {
         const draft = library.model?.draft
@@ -40,7 +41,8 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
           cmd.request,
           draft.gesture ?? firstGesture,
           !!draft.walk.quadruped,
-          controller.signal
+          controller.signal,
+          progress
         )
         controller.signal.throwIfAborted()
         return { draft: lib.finishRequest(cmd.id, () => lib.change({ op: 'gesture', id: cmd.id, gesture })) }
@@ -52,7 +54,8 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
         target,
         cmd.op === 'make'
           ? cmd.smooth
-          : (library.model?.draft.smooth ?? target?.current.parts.some((p) => p.smooth) ?? true)
+          : (library.model?.draft.smooth ?? target?.current.parts.some((p) => p.smooth) ?? true),
+        progress
       )
       controller.signal.throwIfAborted()
       if (cmd.op === 'revise')
@@ -135,6 +138,7 @@ app.whenReady().then(() => {
     let foreground = false
     try {
       const cmd = command.parse(value)
+      if (cmd.op === 'progress') return { progress: task?.progress }
       if (cmd.op === 'stop') {
         task?.controller.abort()
         return {}
