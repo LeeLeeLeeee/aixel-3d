@@ -1,4 +1,4 @@
-import { Tool, Status, ViewTools } from './Desk'
+import { dragging, Tool, Status, ViewTools } from './Desk'
 import { ToolIcon as Icon } from './common/ToolIcon'
 import { GamePreview } from './GamePreview'
 import type { Game } from '../shared/pictures'
@@ -703,7 +703,7 @@ export function Motion({
   useEffect(() => {
     if (setup || creating) return
     function shortcut(e: KeyboardEvent) {
-      if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return
+      if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing || dragging()) return
       if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],[inert]'))
         return
       if (e.code === 'ArrowLeft') step(-1)

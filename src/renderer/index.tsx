@@ -11,7 +11,7 @@ import { family } from '../shared/shapes'
 import type { Inspection } from './inspect'
 import { createView, type CameraState, type Mode } from './view'
 import { ToolIcon as Icon } from './common/ToolIcon'
-import { Status, Tool, ViewTools } from './Desk'
+import { dragging, Status, Tool, ViewTools } from './Desk'
 import './common/theme.css'
 import './style.css'
 import { FloorEditor } from './Floor'
@@ -334,6 +334,8 @@ function Editor({
     if (candidate) return model.prop && !allowsProp(candidate) ? undefined : candidate
     return model.creation && suggestHop(parts, draft.edits)
   }, [draft, parts, model.prop, model.creation, report])
+  // Without the contact report, parts can be suggested for the wrong joint.
+  const canMove = !!draft.walk || !model.creation || !!report
   const canProp = model.prop !== false && !!model.creation && (!walking || allowsProp(walking))
   const canSend = !!draft.walk || canProp
   const sending = tab === 'send' && canSend
@@ -481,8 +483,12 @@ function Editor({
   useEffect(() => {
     if (!editable || motion || sending || pending) return
     function shortcut(e: KeyboardEvent) {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
-      if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]')) return
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || dragging()) return
+      if (
+        e.target instanceof Element &&
+        e.target.closest('input:not([type=range],[type=color]),textarea,select,[contenteditable]')
+      )
+        return
       const action = transforms.find(([, , , hotkey]) => hotkey === e.code.slice(3).toLowerCase())
       if (!action && e.code !== 'KeyQ') return
       setAsking(false)
@@ -535,7 +541,7 @@ function Editor({
             {walking && (
               <button
                 aria-pressed={motion}
-                disabled={!draft.walk && !!model.creation && !report}
+                disabled={!canMove}
                 onClick={() => open('motion')}
               >
                 동작
@@ -544,7 +550,7 @@ function Editor({
             <button
               aria-pressed={sending}
               disabled={!canSend}
-              title={canSend ? '게임에 보내기' : '동작에서 걷기를 먼저 만드세요'}
+              title={canSend ? '보내기 설정' : '동작에서 걷기를 먼저 만드세요'}
               onClick={() => open('send')}
             >
               게임 보기
@@ -641,7 +647,7 @@ function Editor({
           </button>
           {canSend && !sending && (
             <button className="primary" onClick={() => open('send')}>
-              게임에 보내기
+              보내기 설정
             </button>
           )}
         </div>
@@ -727,9 +733,9 @@ function Editor({
               <>
                 <hr />
                 {walking.hop ? (
-                  <Tool icon="runs" label="통째로 뛰기" onClick={() => open('motion')} />
+                  <Tool icon="runs" label="통째로 뛰기" onClick={canMove ? () => open('motion') : undefined} />
                 ) : (
-                  <Tool icon="joint" label="관절" onClick={() => open('joint')} />
+                  <Tool icon="joint" label="관절" onClick={canMove ? () => open('joint') : undefined} />
                 )}
                 {draft.walk && !walking.hop && (
                   <>
@@ -998,7 +1004,7 @@ function Editor({
             ) : (
               <>
                 {walking && (
-                  <button onClick={() => open('motion')}>
+                  <button disabled={!canMove} onClick={() => open('motion')}>
                     <Icon name="chev_r" />
                     동작
                   </button>
