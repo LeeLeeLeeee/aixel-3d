@@ -1,7 +1,8 @@
-import type { Shape } from './shapes'
+import { pose, type Shape } from './shapes'
 import { z } from 'zod'
 
 export const change = z.object({
+  pose: pose.optional(),
   label: z.string().trim().min(1).max(80).optional(),
   color: z
     .string()
@@ -41,6 +42,7 @@ export interface Model {
   triangles: number
   clips: string[]
   creation?: { request: string; explanation?: string; revision: number }
+  proposal?: { model: Model; target: number; untouched: number }
   draft: Draft
 }
 export interface LibraryView {
@@ -50,6 +52,13 @@ export interface LibraryView {
 
 export const command = z.union([
   z.object({ op: z.literal('make'), request: z.string().trim().min(1).max(500) }),
+  z.object({
+    op: z.literal('revise'),
+    id: z.int().positive(),
+    key: z.string(),
+    request: z.string().trim().min(1).max(500)
+  }),
+  z.object({ op: z.enum(['apply', 'discard']), id: z.int().positive() }),
   z.object({ op: z.literal('stop') }),
   z.object({ op: z.enum(['create', 'open', 'import', 'list']) }),
   z.object({ op: z.literal('load'), id: z.int().positive() }),

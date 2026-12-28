@@ -55,7 +55,7 @@ export function writeGlb(json: object, bin: Buffer) {
 }
 
 export function exportModel(source: Buffer, edits: Edits) {
-  const changes = Object.entries(edits).filter(([, e]) => e.color || e.roughness !== undefined)
+  const changes = Object.entries(edits).filter(([, e]) => e.pose || e.color || e.roughness !== undefined)
   if (!changes.length) return source
   const { json, bin } = readGlb(source)
   const doc = json as unknown as Document
@@ -70,6 +70,8 @@ export function exportModel(source: Buffer, edits: Edits) {
     const [index, part] = key.split(':').map(Number)
     const node = doc.nodes[index]
     if (node?.mesh === undefined) throw new Error('원본에서 고친 부위를 찾을 수 없습니다.')
+    if (edit.pose) Object.assign(node, transform(edit.pose))
+    if (!edit.color && edit.roughness === undefined) continue
     const mesh = doc.meshes[node.mesh]
     if (meshUses[node.mesh] > 1) node.mesh = doc.meshes.push(structuredClone(mesh)) - 1
     const p = doc.meshes[node.mesh].primitives[part]
