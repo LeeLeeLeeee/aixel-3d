@@ -25,7 +25,9 @@ test('등과 걷는 여울 · 판, 자동 저장, 두 창 잠금과 GLB 저장',
   const files = join(shots, 'godot')
   mkdirSync(root, { recursive: true })
   mkdirSync(files, { recursive: true })
-  const launch = (profile: string) => electron.launch({ args: ['.', '--user-data-dir=' + info.outputPath(profile)] })
+  // Compare camera pixels in the same color space as the Godot reference.
+  const launch = (profile: string) =>
+    electron.launch({ args: ['.', '--force-color-profile=srgb', '--user-data-dir=' + info.outputPath(profile)] })
   let app = await launch('user')
   try {
     let w = await app.firstWindow()

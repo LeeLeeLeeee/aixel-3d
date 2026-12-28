@@ -581,3 +581,53 @@ footer button {
 .checks small {
   width: 100%;
 }
+
+.editor:not(.motion) aside {
+  gap: 9px;
+  padding-block: 15px;
+}
+.editor:not(.motion) aside hr {
+  margin: 1px 0;
+}
+.editor:not(.motion) aside select,
+.versions button {
+  height: 36px;
+}
+.versions {
+  gap: 7px;
+}
+.compare div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.compare i {
+  margin: 0;
+  flex: 1;
+  height: 22px;
+  border-radius: 6px;
+}
+.why {
+  height: 26px;
+  font-size: 14px;
+  color: var(--green);
+  background: var(--soft);
+}
+.reason {
+  position: absolute;
+  left: 332px;
+  bottom: 120px;
+  max-width: 290px;
+  max-height: 40vh;
+  overflow: auto;
+  background: white;
+  padding: 15px;
+  border-radius: 14px;
+  box-shadow: 0 4px 24px #315a4422;
+  z-index: 2;
+}
+.reason button {
+  float: right;
+  height: 26px;
+  color: var(--green);
+}

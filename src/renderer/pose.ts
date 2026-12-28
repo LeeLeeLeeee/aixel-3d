@@ -1,4 +1,4 @@
-import { Mesh, Vector3, Matrix4 } from 'three'
+import { Mesh, Vector3, Matrix3, Matrix4 } from 'three'
 import { frames, hemWeight, sample, sides, type Walk } from '../shared/walk'
 import { inside, surface } from './inspect'
 
@@ -11,14 +11,17 @@ export function rig(meshes: Mesh[]) {
     mesh.matrixWorld.identity()
     const position = mesh.geometry.getAttribute('position')
     const rest = Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i))
-    return { mesh, rest, position }
+    const normal = mesh.geometry.getAttribute('normal')
+    return { mesh, rest, position, normal, original: normal.clone() }
   })
   const point = new Vector3(),
     body = new Vector3()
   const identity = new Matrix4()
   function pose(w: Walk, phase?: number) {
     const tracks = phase === undefined ? undefined : sample(w, phase)
-    for (const { mesh, rest, position } of parts) {
+    const torso = new Matrix3().setFromMatrix4(tracks?.Body.matrix ?? identity)
+    const skirt = new Matrix3().setFromMatrix4(tracks?.Hem.matrix ?? identity)
+    for (const { mesh, rest, position, normal, original } of parts) {
       const j = w.links[mesh.name]
       mesh.matrix.copy(tracks?.[j].matrix ?? identity)
       mesh.matrixWorldNeedsUpdate = true
@@ -29,17 +32,21 @@ export function rig(meshes: Mesh[]) {
       if (hem) mesh.matrix.identity()
       for (const [i, p] of rest.entries()) {
         point.copy(p)
-        if (hem) point.applyMatrix4(hem.Body.matrix).lerp(body.copy(p).applyMatrix4(hem.Hem.matrix), hemWeight(w, p.y))
-
+        const weight = hemWeight(w, p.y)
+        if (hem) point.applyMatrix4(hem.Body.matrix).lerp(body.copy(p).applyMatrix4(hem.Hem.matrix), weight)
         position.setXYZ(i, point.x, point.y, point.z)
+        point.fromBufferAttribute(original, i)
+        if (hem)
+          point.applyMatrix3(torso).lerp(body.fromBufferAttribute(original, i).applyMatrix3(skirt), weight).normalize()
+        normal.setXYZ(i, point.x, point.y, point.z)
       }
-      position.needsUpdate = true
+      position.needsUpdate = normal.needsUpdate = true
     }
     return tracks
   }
   function check(w: Walk) {
     pose(w)
-    for(const {mesh} of parts) mesh.updateMatrixWorld(true)
+    for (const { mesh } of parts) mesh.updateMatrixWorld(true)
     const cloth = parts.filter((p) => w.links[p.mesh.name] === 'Hem')
     const shells = cloth.map((p) => surface(p.mesh))
     const coat = shells.sort((a, b) => b.box.getSize(body).length() - a.box.getSize(point).length())[0]

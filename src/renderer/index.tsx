@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { APP_NAME } from '../shared/name'
 import { type Command, type Change, type LibraryView, type Model, type Run } from '../shared/studio'
@@ -8,6 +8,8 @@ import { family } from '../shared/shapes'
 import type { Inspection } from './inspect'
 import { createView, type CameraState, type Mode } from './view'
 import './style.css'
+import { Motion } from './Motion'
+import { suggest } from '../shared/walk'
 
 declare global {
   interface Window {
@@ -63,6 +65,7 @@ function App() {
   const [pending, setPending] = useState<Command['op']>()
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
+  const [fresh, setFresh] = useState(false)
   const [retry, setRetry] = useState(false)
   async function run(cmd: Command) {
     if (pending) return false
@@ -77,6 +80,7 @@ function App() {
         setError(result.error)
       }
       if (result.library) setLibrary(result.library)
+      if (result.model) setFresh(cmd.op === 'make' || cmd.op === 'revise')
       if (result.model || result.library) setModel(result.model)
       if (result.draft && model) setModel({ ...model, draft: result.draft })
       if (result.saved) setSaved(result.saved + ' 저장함')
@@ -93,7 +97,7 @@ function App() {
     <>
       <div className="app" inert={!!pending && pending !== 'make' && pending !== 'revise'}>
         {model ? (
-          <Workspace key={model.id} model={model} run={run} pending={pending} saved={saved} />
+          <Workspace fresh={fresh} key={model.id} model={model} run={run} pending={pending} saved={saved} />
         ) : (
           <>
             <header inert={!!pending}>
@@ -177,7 +181,13 @@ function App() {
 }
 
 const colors = ['#ffbd45', '#ef7720', '#e35037', '#09958d', '#155653', '#fff2c3', '#8d77d4']
-type EditorProps = { model: Model; run: (cmd: Command) => Promise<boolean>; pending?: string; saved: string }
+type EditorProps = {
+  fresh: boolean
+  model: Model
+  run: (cmd: Command) => Promise<boolean>
+  pending?: string
+  saved: string
+}
 
 type Selection = { key: string; group: boolean }
 function Workspace(props: EditorProps) {
@@ -215,8 +225,23 @@ type PanelProps = EditorProps & {
   before: boolean
   setBefore: (b: boolean) => void
 }
-function Editor({ model, run, pending, saved, camera, selection, select, proposal, before, setBefore }: PanelProps) {
+function Editor({
+  fresh,
+  model,
+  run,
+  pending,
+  saved,
+  camera,
+  selection,
+  select,
+  proposal,
+  before,
+  setBefore
+}: PanelProps) {
   const { id, name, draft, parts, bytes } = model
+  const [motion, openMotion] = useState(false)
+  const [reason, openReason] = useState(fresh)
+  const walking = useMemo(() => draft.walk ?? suggest(parts, draft.edits), [draft, parts])
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<HTMLCanvasElement>(null)
   const marker = useRef<HTMLDivElement>(null)
@@ -245,6 +270,7 @@ function Editor({ model, run, pending, saved, camera, selection, select, proposa
   const groupName = root?.shape?.group || root?.name
   function choose(key: string, group = false) {
     if (locked) return
+    openReason(false)
     setMode(null)
     setAsking(false)
     select({ key, group })
@@ -262,17 +288,25 @@ function Editor({ model, run, pending, saved, camera, selection, select, proposa
   const color = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
+    if (motion) return
+    let closed = false
     const creating = createView(bytes, !!model.creation, canvas.current!, game.current!, marker.current!, camera, (k) =>
       pick.current(k)
     )
-    creating.then(setView).catch((e) => setFailure(String(e)))
+    creating
+      .then((v) => {
+        if (!closed) setView(v)
+      })
+      .catch((e) => setFailure(String(e)))
     return () => {
+      closed = true
+      setView(undefined)
       void creating.then(
         (v) => v.close(),
         () => {}
       )
     }
-  }, [bytes])
+  }, [bytes, motion])
   useEffect(() => {
     const edits = preview ? { ...draft.edits, [key]: { ...draft.edits[key], ...preview } } : draft.edits
     view?.update(
@@ -327,10 +361,29 @@ function Editor({ model, run, pending, saved, camera, selection, select, proposa
           보관함
         </button>
         <b className="title">{name}</b>
-        <strong className="tab">{proposal ? '전후 비교' : model.creation ? '모델' : '재질'}</strong>
+        {walking && !proposal ? (
+          <nav className="tab">
+            <button aria-pressed={!motion} onClick={() => openMotion(false)}>
+              모델
+            </button>
+            <button aria-pressed={motion} onClick={() => openMotion(true)}>
+              동작
+            </button>
+          </nav>
+        ) : (
+          <strong className="tab">{proposal ? '전후 비교' : model.creation ? '모델' : '재질'}</strong>
+        )}
         <div className="end" inert={!!proposal} hidden={!!proposal}>
           <small role="status">
-            {busy ? '고치는 중' : saving ? 'GLB 저장 중' : pending ? '저장 중' : saved || '자동 저장됨'}
+            {busy
+              ? '고치는 중'
+              : saving
+                ? 'GLB 저장 중'
+                : pending
+                  ? '저장 중'
+                  : motion && !draft.walk
+                    ? '걷기 만들기를 누르면 저장됩니다'
+                    : saved || '자동 저장됨'}
           </small>
           <button aria-label="되돌리기" disabled={!draft.undo} onClick={() => run({ op: 'undo', id })}>
             <Icon name="undo" />
@@ -338,329 +391,351 @@ function Editor({ model, run, pending, saved, camera, selection, select, proposa
           <button aria-label="다시 하기" disabled={!draft.redo} onClick={() => run({ op: 'redo', id })}>
             <Icon name="redo" />
           </button>
-          <button className="primary" disabled={!view || saving} onMouseDown={(e) => e.preventDefault()} onClick={save}>
+          <button
+            className="primary"
+            disabled={(!view && !motion) || saving || (motion && !draft.walk)}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={save}
+          >
             <Icon name="save" />
             {saving ? '저장 중…' : 'GLB 저장'}
           </button>
         </div>
       </header>
-      <main className="editor">
-        <aside>
-          <h2>
-            <Icon name="camera" />
-            예시 장면
-          </h2>
-          <div className="frame">
-            <canvas ref={game} aria-label="쿼터뷰" />
-          </div>
-          <div className="row">
-            <b>쿼터뷰</b>
-            <small>1920 × 1080　·　12.5%</small>
-          </div>
-          {model.creation && !proposal && (
+      {motion && walking ? (
+        <Motion model={model} initial={walking} save={(walk) => run({ op: 'walk', id, walk })} />
+      ) : (
+        <main className="editor">
+          <aside>
+            <h2>
+              <Icon name="camera" />
+              예시 장면
+            </h2>
+            <div className="frame">
+              <canvas ref={game} aria-label="쿼터뷰" />
+            </div>
             <div className="row">
-              <b>전체 표면</b>
-              <select
-                disabled={locked}
-                className="surface"
-                aria-label="전체 표면"
-                value={(draft.smooth ?? parts.some((p) => p.shape?.smooth)) ? 'smooth' : 'flat'}
-                onChange={(e) => run({ op: 'shade', id, smooth: e.target.value === 'smooth' })}
-              >
-                <option value="smooth">매끈하게</option>
-                <option value="flat">각지게</option>
-              </select>
+              <b>쿼터뷰</b>
+              <small>1920 × 1080　·　12.5%</small>
             </div>
-          )}
-          <hr />
-          <h2>
-            <Icon name="box" />
-            고른 부위
-          </h2>
-          {!!groups.length && (
-            <select
-              className="parts"
-              disabled={locked}
-              aria-label="묶음"
-              value={root?.key ?? ''}
-              onChange={(e) => choose(e.target.value, true)}
-            >
-              <button type="button">
-                {root && <i style={{ background: draft.edits[root.key]?.color ?? root.color }} />}
-                {groupName || '모델에서 묶음을 누르세요'}
-              </button>
-              <option value="" disabled>
-                묶음을 고르세요
-              </option>
-              {groups.map((p) => (
-                <option key={p.key} value={p.key}>
-                  <i style={{ background: draft.edits[p.key]?.color ?? p.color }} />
-                  {p.shape?.group || p.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {(!groups.length || root) && (
-            <select
-              disabled={locked}
-              className="parts"
-              aria-label="부위"
-              value={group ? '' : key}
-              onChange={(e) => (e.target.value ? choose(e.target.value) : choose(root!.key, true))}
-            >
-              <button type="button">
-                {!group && value && <i style={{ background: value.color }} />}
-                {group
-                  ? '묶음 전체 · ' + choices.length + '개'
-                  : value
-                    ? value.label || value.name
-                    : '모델에서 부위를 누르세요'}
-              </button>
-              <option value="" disabled={!groups.length}>
-                {groups.length ? '묶음 전체' : '모델에서 부위를 누르세요'}
-              </option>
-              {choices.map((p) => (
-                <option value={p.key} key={p.key}>
-                  <i style={{ background: draft.edits[p.key]?.color ?? p.color }} />
-                  {draft.edits[p.key]?.label ?? p.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {!group && !proposal && part && value && (
-            <div className="compare">
-              <div>
-                <i style={{ background: part.color }} />
-                원본
-              </div>
-              →
-              <div>
-                <i style={{ background: value.color }} />
-                지금
-              </div>
-            </div>
-          )}
-          <hr />
-          {report && (
-            <div className="checks">
-              <b>앱 검사</b>
-              <button
-                disabled={!report.detached.length || locked}
-                title={names(report.detached)}
-                onClick={() => show(report.detached)}
-              >
-                떠 있는 부위 {report.detached.length}개
-              </button>
-              {!!report.blockers.length && (
-                <button
-                  disabled={locked}
-                  onClick={() => show([...new Set(report.blockers)], true)}
-                  title={names([...new Set(report.blockers)])}
-                >
-                  눈 중심 가림 {report.blockers.length}개
-                </button>
-              )}
-              {part && !group && (
-                <small title={names(contacts)}>
-                  겹치거나 닿음 ·{' '}
-                  {contacts.length
-                    ? names(contacts.slice(0, 2)) + (contacts.length > 2 ? ' 외 ' + (contacts.length - 2) + '개' : '')
-                    : '없음'}
-                </small>
-              )}
-            </div>
-          )}
-          {(proposal?.model.creation ?? model.creation)?.explanation && (
-            <div className="reason">
-              <b>AI의 설명</b>
-              {(proposal?.model.creation ?? model.creation)?.explanation}
-            </div>
-          )}
-          {!proposal && (
-            <div className="versions" inert={busy}>
-              <h2>
-                <Icon name="clock" />판 기록
-              </h2>
+            {model.creation && !proposal && (
               <div className="row">
-                <b>{draft.current ? draft.current + '판' : '작업본'}</b>
-                <button className="soft" disabled={!!draft.current || !view} onClick={() => run({ op: 'version', id })}>
-                  {draft.versions + 1}판 남기기
-                </button>
+                <b>전체 표면</b>
+                <select
+                  disabled={locked}
+                  className="surface"
+                  aria-label="전체 표면"
+                  value={(draft.smooth ?? parts.some((p) => p.shape?.smooth)) ? 'smooth' : 'flat'}
+                  onChange={(e) => run({ op: 'shade', id, smooth: e.target.value === 'smooth' })}
+                >
+                  <option value="smooth">매끈하게</option>
+                  <option value="flat">각지게</option>
+                </select>
               </div>
+            )}
+            <hr />
+            <h2>
+              <Icon name="box" />
+              고른 부위
+            </h2>
+            {!!groups.length && (
               <select
-                aria-label="판 불러오기"
-                value=""
-                disabled={
-                  !!pending ||
-                  (draft.smooth === null &&
-                    !draft.versions &&
-                    !Object.keys(draft.edits).length &&
-                    model.creation?.original !== false)
-                }
-                onChange={(e) => run({ op: 'restore', id, version: Number(e.target.value) })}
+                className="parts"
+                disabled={locked}
+                aria-label="묶음"
+                value={root?.key ?? ''}
+                onChange={(e) => choose(e.target.value, true)}
               >
+                <button type="button">
+                  {root && <i style={{ background: draft.edits[root.key]?.color ?? root.color }} />}
+                  {groupName || '모델에서 묶음을 누르세요'}
+                </button>
                 <option value="" disabled>
-                  작업본으로 불러오기
+                  묶음을 고르세요
                 </option>
-                {Array.from({ length: draft.versions }, (_, i) => (
-                  <option key={i} value={i + 1}>
-                    {i + 1}판
+                {groups.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    <i style={{ background: draft.edits[p.key]?.color ?? p.color }} />
+                    {p.shape?.group || p.name}
                   </option>
                 ))}
-                <option value="0">{model.creation ? '처음 만든 모습' : '가져온 원본'}</option>
               </select>
-            </div>
-          )}
-          <small className="stats">
-            삼각형 {model.triangles.toLocaleString()}개　·　부위 {parts.length}개
-            {model.clips.length > 0 && '　·　동작 ' + model.clips.length + '개'}
-          </small>
-        </aside>
-        <section>
-          <canvas ref={canvas} aria-label="자유 보기" />
-          <div className="tools">
-            <b>자유 보기</b>
-            <button onClick={() => view?.rotate(0)}>정면</button>
-            <button onClick={() => view?.rotate(Math.PI / 2)}>옆</button>
-            <button onClick={() => view?.rotate(Math.PI)}>뒤</button>
-            <button className="fit" aria-label="시점 초기화" onClick={() => view?.rotate()}>
-              <Icon name="frame" />
-            </button>
-          </div>
-          <div ref={marker} hidden={!part} className="marker">
-            {value &&
-              (locked || group ? (
-                <input aria-label="선택" readOnly value={group ? groupName : value.label || value.name} />
-              ) : (
-                <PartName
-                  key={key + ':' + value.label}
-                  name={value.label || value.name}
-                  rename={(label) => {
-                    rename.current = run({ op: 'edit', id, key, value: { label } }).finally(() => {
-                      rename.current = null
-                    })
-                  }}
-                />
-              ))}
-          </div>
-          {!view && <div className="loading">{failure || '모델을 여는 중…'}</div>}
-          {part?.shape && !group && !locked && !asking ? (
-            <div className="tools modes">
-              {(
-                [
-                  ['translate', '이동'],
-                  ['rotate', '회전'],
-                  ['scale', '크기']
-                ] as const
-              ).map(([k, label]) => (
-                <button key={k} aria-pressed={mode === k} onClick={() => setMode(mode === k ? null : k)}>
-                  {label}
+            )}
+            {(!groups.length || root) && (
+              <select
+                disabled={locked}
+                className="parts"
+                aria-label="부위"
+                value={group ? '' : key}
+                onChange={(e) => (e.target.value ? choose(e.target.value) : choose(root!.key, true))}
+              >
+                <button type="button">
+                  {!group && value && <i style={{ background: value.color }} />}
+                  {group
+                    ? '묶음 전체 · ' + choices.length + '개'
+                    : value
+                      ? value.label || value.name
+                      : '모델에서 부위를 누르세요'}
                 </button>
-              ))}
-            </div>
-          ) : (
-            <div className="guide">
-              끌어서 돌리기　·　휠로 확대　·　{group ? '한 번 더 눌러 부위 고르기' : '눌러서 부위 고르기'}
-            </div>
-          )}
-        </section>
-        <footer>
-          {proposal ? (
-            <>
-              <div className="row">
-                <button className={before ? 'soft' : ''} onClick={() => setBefore(true)}>
-                  고치기 전
-                </button>
-                <button className={!before ? 'soft' : ''} onClick={() => setBefore(false)}>
-                  고친 뒤
-                </button>
-              </div>
-              <b>다른 부위 {proposal.untouched}개 그대로</b>
-              <div className="row">
-                {(['discard', 'apply'] as const).map((op) => (
-                  <button
-                    key={op}
-                    className={op === 'apply' ? 'primary' : ''}
-                    disabled={!view}
-                    onClick={async () => {
-                      if (await run({ op, id })) setBefore(false)
-                    }}
-                  >
-                    {op === 'apply' ? '적용' : '버리기'}
-                  </button>
+                <option value="" disabled={!groups.length}>
+                  {groups.length ? '묶음 전체' : '모델에서 부위를 누르세요'}
+                </option>
+                {choices.map((p) => (
+                  <option value={p.key} key={p.key}>
+                    <i style={{ background: draft.edits[p.key]?.color ?? p.color }} />
+                    {draft.edits[p.key]?.label ?? p.name}
+                  </option>
                 ))}
-              </div>
-            </>
-          ) : !value ? (
-            <b className="request" title={model.creation?.request}>
-              {model.creation?.request || '모델에서 고칠 부위를 눌러 보세요.'}
-            </b>
-          ) : group || asking ? (
-            <>
-              {!group && !busy && <button onClick={() => setAsking(false)}>재질</button>}
-              <Ask
-                key={key}
-                part={(group ? groupName : value.label) || value.name}
-                busy={busy}
-                submit={(request) => run({ op: 'revise', id, key, request })}
-                stop={() => void window.studio({ op: 'stop' })}
-              />
-            </>
-          ) : (
-            <>
-              {part?.shape && (
-                <button className="soft" onClick={() => setAsking(true)}>
-                  AI로 고치기
-                </button>
-              )}
-              <div className="palette">
-                <b>색</b>
-                {colors.map((c) => (
-                  <button
-                    key={c}
-                    aria-label={c}
-                    aria-pressed={c === value.color}
-                    style={{ background: c }}
-                    onClick={() => edit({ color: c })}
-                  >
-                    {c === value.color && <Icon name="check" />}
-                  </button>
-                ))}
-                <label title="다른 색">
-                  <Icon name="plus" />
-                  <input
-                    type="color"
-                    aria-label="다른 색"
-                    ref={color}
-                    value={value.color}
-                    onInput={(e) => setPreview({ color: e.currentTarget.value })}
-                    readOnly
-                  />
-                </label>
-              </div>
-              {value.unlit ? (
-                <small>빛을 받지 않는 재질입니다.</small>
-              ) : (
-                <div className="slider">
-                  매끈하게
-                  <input
-                    type="range"
-                    ref={rough}
-                    aria-label="거칠기"
-                    min="0"
-                    max="1"
-                    step=".01"
-                    value={value.roughness}
-                    onInput={(e) => setPreview({ roughness: Number(e.currentTarget.value) })}
-                    readOnly
-                  />
-                  거칠게
+              </select>
+            )}
+            {!group && !proposal && part && value && (
+              <div className="compare">
+                <div>
+                  <i style={{ background: part.color }} />
+                  원본
                 </div>
-              )}
-            </>
-          )}
-        </footer>
-      </main>
+                →
+                <div>
+                  <i style={{ background: value.color }} />
+                  지금
+                </div>
+              </div>
+            )}
+            <hr />
+            {report && (
+              <div className="checks">
+                <b>앱 검사</b>
+                <button
+                  disabled={!report.detached.length || locked}
+                  title={names(report.detached)}
+                  onClick={() => show(report.detached)}
+                >
+                  떠 있는 부위 {report.detached.length}개
+                </button>
+                {!!report.blockers.length && (
+                  <button
+                    disabled={locked}
+                    onClick={() => show([...new Set(report.blockers)], true)}
+                    title={names([...new Set(report.blockers)])}
+                  >
+                    눈 중심 가림 {report.blockers.length}개
+                  </button>
+                )}
+                {part && !group && (
+                  <small title={names(contacts)}>
+                    겹치거나 닿음 ·{' '}
+                    {contacts.length
+                      ? names(contacts.slice(0, 2)) + (contacts.length > 2 ? ' 외 ' + (contacts.length - 2) + '개' : '')
+                      : '없음'}
+                  </small>
+                )}
+              </div>
+            )}
+            {(proposal?.model.creation ?? model.creation)?.explanation && (
+              <>
+                <button className="why" aria-expanded={reason} onClick={() => openReason(!reason)}>
+                  AI의 설명 {reason ? '접기' : '보기'}
+                </button>
+                {reason && (
+                  <div className="reason">
+                    <button onClick={() => openReason(false)}>닫기</button>
+                    <b>AI의 설명</b>
+                    {(proposal?.model.creation ?? model.creation)?.explanation}
+                  </div>
+                )}
+              </>
+            )}
+            {!proposal && (
+              <div className="versions" inert={busy}>
+                <h2>
+                  <Icon name="clock" />판 기록
+                </h2>
+                <div className="row">
+                  <b>{draft.current ? draft.current + '판' : '작업본'}</b>
+                  <button
+                    className="soft"
+                    disabled={!!draft.current || !view}
+                    onClick={() => run({ op: 'version', id })}
+                  >
+                    {draft.versions + 1}판 남기기
+                  </button>
+                </div>
+                <select
+                  aria-label="판 불러오기"
+                  value=""
+                  disabled={
+                    !!pending ||
+                    (draft.smooth === null &&
+                      !draft.walk &&
+                      !draft.versions &&
+                      !Object.keys(draft.edits).length &&
+                      model.creation?.original !== false)
+                  }
+                  onChange={(e) => run({ op: 'restore', id, version: Number(e.target.value) })}
+                >
+                  <option value="" disabled>
+                    작업본으로 불러오기
+                  </option>
+                  {Array.from({ length: draft.versions }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      {i + 1}판
+                    </option>
+                  ))}
+                  <option value="0">{model.creation ? '처음 만든 모습' : '가져온 원본'}</option>
+                </select>
+              </div>
+            )}
+            <small className="stats">
+              삼각형 {model.triangles.toLocaleString()}개　·　부위 {parts.length}개{draft.walk && '　·　걷기'}
+              {model.clips.length > 0 && '　·　동작 ' + model.clips.length + '개'}
+            </small>
+          </aside>
+          <section>
+            <canvas ref={canvas} aria-label="자유 보기" />
+            <div className="tools">
+              <b>자유 보기</b>
+              <button onClick={() => view?.rotate(0)}>정면</button>
+              <button onClick={() => view?.rotate(Math.PI / 2)}>옆</button>
+              <button onClick={() => view?.rotate(Math.PI)}>뒤</button>
+              <button className="fit" aria-label="시점 초기화" onClick={() => view?.rotate()}>
+                <Icon name="frame" />
+              </button>
+            </div>
+            <div ref={marker} hidden={!part} className="marker">
+              {value &&
+                (locked || group ? (
+                  <input aria-label="선택" readOnly value={group ? groupName : value.label || value.name} />
+                ) : (
+                  <PartName
+                    key={key + ':' + value.label}
+                    name={value.label || value.name}
+                    rename={(label) => {
+                      rename.current = run({ op: 'edit', id, key, value: { label } }).finally(() => {
+                        rename.current = null
+                      })
+                    }}
+                  />
+                ))}
+            </div>
+            {!view && <div className="loading">{failure || '모델을 여는 중…'}</div>}
+            {part?.shape && !group && !locked && !asking ? (
+              <div className="tools modes">
+                {(
+                  [
+                    ['translate', '이동'],
+                    ['rotate', '회전'],
+                    ['scale', '크기']
+                  ] as const
+                ).map(([k, label]) => (
+                  <button key={k} aria-pressed={mode === k} onClick={() => setMode(mode === k ? null : k)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="guide">
+                끌어서 돌리기　·　휠로 확대　·　{group ? '한 번 더 눌러 부위 고르기' : '눌러서 부위 고르기'}
+              </div>
+            )}
+          </section>
+          <footer>
+            {proposal ? (
+              <>
+                <div className="row">
+                  <button className={before ? 'soft' : ''} onClick={() => setBefore(true)}>
+                    고치기 전
+                  </button>
+                  <button className={!before ? 'soft' : ''} onClick={() => setBefore(false)}>
+                    고친 뒤
+                  </button>
+                </div>
+                <b>다른 부위 {proposal.untouched}개 그대로</b>
+                <div className="row">
+                  {(['discard', 'apply'] as const).map((op) => (
+                    <button
+                      key={op}
+                      className={op === 'apply' ? 'primary' : ''}
+                      disabled={!view}
+                      onClick={async () => {
+                        if (await run({ op, id })) setBefore(false)
+                      }}
+                    >
+                      {op === 'apply' ? '적용' : '버리기'}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : !value ? (
+              <b className="request" title={model.creation?.request}>
+                {model.creation?.request || '모델에서 고칠 부위를 눌러 보세요.'}
+              </b>
+            ) : group || asking ? (
+              <>
+                {!group && !busy && <button onClick={() => setAsking(false)}>재질</button>}
+                <Ask
+                  key={key}
+                  part={(group ? groupName : value.label) || value.name}
+                  busy={busy}
+                  submit={(request) => run({ op: 'revise', id, key, request })}
+                  stop={() => void window.studio({ op: 'stop' })}
+                />
+              </>
+            ) : (
+              <>
+                {part?.shape && (
+                  <button className="soft" onClick={() => setAsking(true)}>
+                    AI로 고치기
+                  </button>
+                )}
+                <div className="palette">
+                  <b>색</b>
+                  {colors.map((c) => (
+                    <button
+                      key={c}
+                      aria-label={c}
+                      aria-pressed={c === value.color}
+                      style={{ background: c }}
+                      onClick={() => edit({ color: c })}
+                    >
+                      {c === value.color && <Icon name="check" />}
+                    </button>
+                  ))}
+                  <label title="다른 색">
+                    <Icon name="plus" />
+                    <input
+                      type="color"
+                      aria-label="다른 색"
+                      ref={color}
+                      value={value.color}
+                      onInput={(e) => setPreview({ color: e.currentTarget.value })}
+                      readOnly
+                    />
+                  </label>
+                </div>
+                {value.unlit ? (
+                  <small>빛을 받지 않는 재질입니다.</small>
+                ) : (
+                  <div className="slider">
+                    매끈하게
+                    <input
+                      type="range"
+                      ref={rough}
+                      aria-label="거칠기"
+                      min="0"
+                      max="1"
+                      step=".01"
+                      value={value.roughness}
+                      onInput={(e) => setPreview({ roughness: Number(e.currentTarget.value) })}
+                      readOnly
+                    />
+                    거칠게
+                  </div>
+                )}
+              </>
+            )}
+          </footer>
+        </main>
+      )}
     </>
   )
 }

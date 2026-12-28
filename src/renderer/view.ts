@@ -85,7 +85,7 @@ export async function createView(
   generated: boolean,
   canvas: HTMLCanvasElement,
   game: HTMLCanvasElement,
-  marker: HTMLDivElement,
+  marker: HTMLDivElement | null,
   state: CameraState,
   pick: (key: string) => void
 ) {
@@ -128,11 +128,15 @@ export async function createView(
   })
   const floor = shadow(Math.max(size.x, size.z, span * 0.3) * 1.55)
   floor.position.set(center.x, box.min.y, center.z)
-  const sun = new T.DirectionalLight(0xfff3db, 2.25)
-  sun.position.set(3, 6, 4)
-  const rim = new T.DirectionalLight(0xfff4dc, 1.6)
-  rim.position.set(-3, 3, -4)
-  scene.add(floor, new T.HemisphereLight(0xf4fcff, 0xffe3d2, 1.8), sun, rim)
+  scene.add(floor, new T.AmbientLight(0xfff8f1, Math.PI * 0.7))
+  for (const [yaw, energy] of [
+    [-28, 0.96],
+    [150, 0.64]
+  ]) {
+    const sun = new T.DirectionalLight(0xffffff, Math.PI * energy)
+    sun.position.setFromSphericalCoords(1, Math.PI / 4, T.MathUtils.degToRad(yaw))
+    scene.add(sun)
+  }
 
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true })
   const outline = createOutline(renderer)
@@ -146,7 +150,7 @@ export async function createView(
     return c
   }
   const fixed = camera(0.68, 0.55, span * 2.1, 16 / 9)
-  const handles = generated ? new TransformControls(fixed, canvas) : undefined
+  const handles = generated && marker ? new TransformControls(fixed, canvas) : undefined
   const overlay = new T.Scene()
   if (handles) overlay.add(handles.getHelper())
   handles?.setSize(0.74)
@@ -179,6 +183,7 @@ export async function createView(
     if (focus) free.position.add(focus).sub(center)
     renderer.render(scene, free)
     const selected = active && objects.get(active)
+    if (!marker) return
     marker.hidden = !selected
     if (!selected) return
     outline.draw(scene, free, highlighted)
@@ -197,6 +202,7 @@ export async function createView(
     draw()
   })
   resize.observe(canvas)
+  draw()
   let drag: { x: number; y: number; angle: number; elevation: number; moved: boolean } | undefined
   canvas.onpointerdown = (e) => {
     if (handles?.dragging) return
@@ -239,6 +245,16 @@ export async function createView(
     draw()
   }
   return {
+    objects,
+    scene,
+    draw,
+    span,
+    renderGame() {
+      preview.render(scene, fixed)
+    },
+    get camera() {
+      return free
+    },
     inspect(eyes: string[]) {
       return inspect(
         Array.from(objects.values(), (o) => o.mesh),
@@ -258,7 +274,7 @@ export async function createView(
     rotate(yaw?: number) {
       focus = undefined
       angle = yaw ?? 0.48
-      elevation = yaw === undefined ? 0.23 : 0
+      elevation = yaw === undefined ? 0.23 : marker ? 0 : 0.14
       zoom = 1
       draw()
     },

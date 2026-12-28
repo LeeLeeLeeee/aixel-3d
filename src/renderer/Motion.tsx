@@ -1,0 +1,456 @@
+import { useEffect, useRef, useState } from 'react'
+import { GridHelper, Vector3, MathUtils } from 'three'
+import { createView } from './view'
+import { rig, type Issue } from './pose'
+import { frames, joints, parent, stepSize, type Joint, type Walk } from '../shared/walk'
+import type { Model } from '../shared/studio'
+import './motion.css'
+
+const names: Record<Joint, string> = {
+  Body: '몸통',
+  Head: '머리',
+  Tail: '꼬리',
+  Hem: '옷자락',
+  ArmL: '왼 어깨',
+  ElbowL: '왼 팔꿈치',
+  ArmR: '오른 어깨',
+  ElbowR: '오른 팔꿈치',
+  HipL: '왼 골반',
+  KneeL: '왼 무릎',
+  HipR: '오른 골반',
+  KneeR: '오른 무릎'
+}
+const colors: Record<Joint, string> = {
+  Body: '#293451',
+  Head: '#efbd63',
+  Tail: '#a37159',
+  Hem: '#13bd9a',
+  ArmL: '#8172bd',
+  ElbowL: '#c98cdb',
+  ArmR: '#d56753',
+  ElbowR: '#fba988',
+  HipL: '#3262a3',
+  KneeL: '#689fe5',
+  HipR: '#539133',
+  KneeR: '#a4c447'
+}
+const controls = [
+  ['stride', '보폭', 0.1, 2],
+  ['rate', '빠르기', 1, 4],
+  ['swing', '팔 흔들기', 0, 1.2],
+  ['rise', '오르내림', 0, 0.3],
+  ['sway', '뒤뚱거림', 0, 0.22],
+  ['follow', '늦게 따라옴', 0, 1.5],
+  ['flare', '옷자락 벌림', 0, 0.6]
+] as const
+
+async function prepare(model: Model, canvas: HTMLCanvasElement, game: HTMLCanvasElement, pick: (s: string) => void) {
+  const view = await createView(
+    model.bytes,
+    true,
+    canvas,
+    game,
+    null,
+    { angle: model.draft.walk ? -Math.PI / 2 : 0.42, elevation: 0.12, zoom: 1 },
+    pick
+  )
+  view.update(model.draft.edits, '', [], null, () => {})
+  const objects = [...view.objects.values()]
+  const base = objects.map((o) => o.material.color.clone())
+  const skeleton = rig(objects.map((o) => o.mesh))
+  const grid = new GridHelper(32, 32, 0x659a89, 0x659a89)
+  grid.material.transparent = true
+  grid.material.opacity = 0.45
+  view.scene.add(grid)
+  function paint(w: Walk, phase?: number) {
+    skeleton.pose(w, phase)
+    const size = stepSize(w)
+    grid.scale.setScalar(size)
+    grid.position.z = -(((phase ?? 0) * 2) % 1) * size
+    view.draw()
+  }
+  return {
+    ...skeleton,
+    view,
+    paint,
+    show(w: Walk, setup: boolean) {
+      objects.forEach(({ mesh, material }, i) => material.color.set(setup ? colors[w.links[mesh.name]] : base[i]))
+    }
+  }
+}
+
+type Props = { model: Model; initial: Walk; save: (w: Walk | null) => Promise<boolean> }
+export function Motion({ model, initial, save }: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const game = useRef<HTMLCanvasElement>(null)
+  const strip = useRef<HTMLDivElement>(null)
+  const flare = useRef<HTMLLabelElement>(null)
+  const [ready, setReady] = useState<Awaited<ReturnType<typeof prepare>>>()
+  const [error, setError] = useState('')
+  const [setup, setSetup] = useState(!model.draft.walk)
+  const [playing, play] = useState(!setup)
+  const [frame, seek] = useState(0)
+  const [part, pick] = useState(model.parts[0].key)
+  const [preview, change] = useState<Walk>()
+  const [issues, setIssues] = useState<Issue[]>([])
+  const [issue, showIssue] = useState<Issue>()
+  const [joint, select] = useState<Joint>('Body')
+  const w = preview ?? initial
+  const links = Object.values(w.links)
+  const active = joints.filter((j) => (j !== 'Tail' && j !== 'Hem') || links.includes(j))
+  const name = (key: string) => model.draft.edits[key]?.label || model.parts.find((p) => p.key === key)?.name
+  const [coords, setCoords] = useState<Partial<Record<Joint, number[]>>>({})
+  const [spot, setSpot] = useState<number[]>()
+  useEffect(() => {
+    let closed = false
+    const creating = prepare(model, canvas.current!, game.current!, pick)
+    creating
+      .then((v) => {
+        if (!closed) setReady(v)
+      })
+      .catch((e) => setError(String(e)))
+    return () => {
+      closed = true
+      void creating.then(
+        (v) => v.view.close(),
+        () => {}
+      )
+    }
+  }, [])
+  useEffect(() => {
+    change(undefined)
+    showIssue(undefined)
+    if (!model.draft.walk) {
+      setSetup(true)
+      play(false)
+    }
+  }, [initial])
+  useEffect(() => {
+    if (!ready || setup) return
+    setIssues(ready.check(initial))
+    ready.show(initial, false)
+    const source = canvas.current!
+    strip.current!.querySelectorAll('canvas').forEach((c, i) => {
+      ready.paint(initial, i / 8)
+      const size = Math.min(source.width, source.height)
+      c.getContext('2d')!.drawImage(
+        source,
+        (source.width - size) / 2,
+        (source.height - size) / 2,
+        size,
+        size,
+        0,
+        0,
+        c.width,
+        c.height
+      )
+    })
+  }, [ready, initial, setup])
+  useEffect(() => {
+    if (!ready) return
+    ready.show(w, setup)
+    ready.paint(w, setup ? undefined : frame / frames)
+    ready.view.renderGame()
+  }, [ready, w, setup, frame])
+  useEffect(() => {
+    if (!playing || setup) return
+    const start = performance.now()
+    let timer = 0
+    function tick(now: number) {
+      seek((frame + Math.floor(((now - start) * w.rate * frames) / 2000)) % frames)
+      timer = requestAnimationFrame(tick)
+    }
+    timer = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(timer)
+  }, [playing, setup, w.rate])
+  useEffect(() => {
+    if (!ready || (!setup && !issue)) return
+    let timer = 0,
+      last = ''
+    const source = canvas.current!
+    function update() {
+      const camera = ready!.view.camera
+      const state = [...camera.matrixWorld.elements, camera.top, source.clientWidth, source.clientHeight].join(',')
+      if (state !== last) {
+        last = state
+        const project = (p: Vector3) => {
+          const v = p.clone().project(camera)
+          return [((1 + v.x) * source.clientWidth) / 2, ((1 - v.y) * source.clientHeight) / 2]
+        }
+        if (setup) setCoords(Object.fromEntries(joints.map((j) => [j, project(new Vector3(...w.rest[j]))])))
+        if (issue) setSpot(project(issue.at))
+      }
+      timer = requestAnimationFrame(update)
+    }
+    update()
+    return () => cancelAnimationFrame(timer)
+  }, [ready, setup, w, issue])
+  function commit(value: Walk) {
+    if (!model.draft.walk) {
+      change(value)
+      return
+    }
+    void save(value).finally(() => change(undefined))
+  }
+  function stopAt(n: number) {
+    play(false)
+    seek(n)
+    showIssue(issues.find((i) => i.frame === n))
+  }
+  const drag = useRef<{ x: number; y: number; start: Vector3 } | undefined>(undefined)
+  const warnings = [...new Set(issues.map((i) => i.frame))]
+  return (
+    <main className="editor motion">
+      <aside>
+        <h2>예시 장면</h2>
+        <div className="frame">
+          <canvas ref={game} aria-label="쿼터뷰" />
+        </div>
+        <div className="row">
+          <b>쿼터뷰</b>
+          <small>1920 × 1080　·　12.5%</small>
+        </div>
+        <hr />
+        <div className="row">
+          <h2>{setup ? '관절 놓기' : '걷기'}</h2>
+          {model.draft.walk && (
+            <button
+              className="soft"
+              onClick={() => {
+                setSetup(!setup)
+                play(setup)
+                showIssue(undefined)
+                ready?.view.rotate(setup ? -Math.PI / 2 : 0.42)
+              }}
+            >
+              {setup ? '걷기 보기' : '관절 고치기'}
+            </button>
+          )}
+        </div>
+        {setup ? (
+          <>
+            <small>점을 끌어 관절을 옮기세요. 부위를 누르면 따라갈 관절을 고를 수 있습니다.</small>
+            <div className="bones">
+              {active.map((j) => (
+                <button key={j} aria-pressed={joint === j} onClick={() => select(j)}>
+                  <i style={{ background: colors[j] }} />
+                  {names[j]}
+                </button>
+              ))}
+            </div>
+            <hr />
+            <b>이 부위가 따라갈 관절</b>
+            <select aria-label="부위" value={part} onChange={(e) => pick(e.target.value)}>
+              {model.parts.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {name(p.key)}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="따라갈 관절"
+              value={w.links[part]}
+              onChange={(e) => commit({ ...w, links: { ...w.links, [part]: e.target.value as Joint } })}
+            >
+              {joints.map((j) => (
+                <option key={j} value={j}>
+                  {names[j]}
+                </option>
+              ))}
+            </select>
+            {!model.draft.walk && (
+              <button
+                className="primary"
+                disabled={!ready}
+                onClick={async () => {
+                  if (await save(w)) {
+                    setSetup(false)
+                    play(true)
+                    ready?.view.rotate(-Math.PI / 2)
+                  }
+                }}
+              >
+                걷기 만들기
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            {controls
+              .filter(([k]) => k !== 'flare' || links.includes('Hem'))
+              .map(([k, label, min, max]) => (
+                <label key={k} className="knob" ref={k === 'flare' ? flare : undefined}>
+                  {label}
+                  <input
+                    type="range"
+                    aria-label={label}
+                    min={min}
+                    max={max}
+                    step={k === 'rate' ? 0.1 : 0.01}
+                    value={w[k]}
+                    onChange={(e) => {
+                      change({ ...w, [k]: +e.target.value })
+                      showIssue(undefined)
+                    }}
+                    onPointerUp={(e) => commit({ ...w, [k]: +e.currentTarget.value })}
+                    onKeyUp={(e) => commit({ ...w, [k]: +e.currentTarget.value })}
+                    onPointerCancel={() => change(undefined)}
+                  />
+                  <small>
+                    {k === 'stride'
+                      ? stepSize(w).toFixed(2) + ' m'
+                      : k === 'rate'
+                        ? w.rate.toFixed(1) + ' 보/초'
+                        : Math.round(w[k] * 100) + '%'}
+                  </small>
+                </label>
+              ))}
+            <small>{links.includes('Tail') ? '머리와 꼬리가' : '머리가'} 몸을 따라옵니다.</small>
+            <hr />
+            {issues.length ? (
+              <button
+                className="warning"
+                onClick={() => {
+                  const next = issues[(issues.indexOf(issue!) + 1) % issues.length]
+                  play(false)
+                  seek(next.frame)
+                  showIssue(next)
+                  if (next.text === '옷 뚫림') {
+                    flare.current?.animate(
+                      [
+                        { background: '#ffdd9c', boxShadow: '0 0 0 4px #ffdd9c', offset: 0.6 },
+                        { background: 'transparent', boxShadow: '0 0 0 4px transparent' }
+                      ],
+                      1600
+                    )
+                  }
+                  ready?.view.rotate(Math.atan2(next.at.x, next.at.z))
+                }}
+              >
+                {issue ? issue.frame + 1 + '컷 · ' + issue.text + ' ›' : '확인할 컷 ' + warnings.length + '개 ›'}
+              </button>
+            ) : (
+              <b>24컷 검사 · 걸린 곳 없음</b>
+            )}
+            <button className="remove" onClick={() => save(null)}>
+              걷기 빼기
+            </button>
+          </>
+        )}
+      </aside>
+      <section>
+        <canvas ref={canvas} aria-label="걷기 무대" />
+        {!ready && <div className="loading">{error || '모델을 여는 중…'}</div>}
+        <div className="tools">
+          <b>{setup ? '관절과 부위' : '자유 보기'}</b>
+          <button onClick={() => ready?.view.rotate(0)}>정면</button>
+          <button onClick={() => ready?.view.rotate(-Math.PI / 2)}>옆</button>
+          <button onClick={() => ready?.view.rotate(Math.PI)}>뒤</button>
+          <button onClick={() => ready?.view.rotate()}>처음 각도</button>
+        </div>
+        {setup && (
+          <svg className="skeleton">
+            {active.map((j) => {
+              const p = parent[j]
+              const a = p && coords[p],
+                b = coords[j]
+              return a && b && <line key={j} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="white" strokeWidth="3" />
+            })}
+          </svg>
+        )}
+        {setup &&
+          active.map(
+            (j) =>
+              coords[j] && (
+                <button
+                  key={j}
+                  aria-label={names[j] + ' 옮기기'}
+                  className="joint"
+                  aria-pressed={joint === j}
+                  style={{ left: coords[j]![0], top: coords[j]![1], background: colors[j] }}
+                  onPointerDown={(e) => {
+                    select(j)
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                    drag.current = {
+                      x: e.clientX,
+                      y: e.clientY,
+                      start: new Vector3(...w.rest[j]).project(ready!.view.camera)
+                    }
+                  }}
+                  onPointerMove={(e) => {
+                    const d = drag.current
+                    if (!d || !e.currentTarget.hasPointerCapture(e.pointerId)) return
+                    const p = d.start.clone()
+                    p.x += (2 * (e.clientX - d.x)) / canvas.current!.clientWidth
+                    p.y -= (2 * (e.clientY - d.y)) / canvas.current!.clientHeight
+                    p.unproject(ready!.view.camera)
+                    p.y = MathUtils.clamp(p.y, 0.01, ready!.view.span * 2)
+                    change({ ...w, rest: { ...w.rest, [j]: p.toArray() } })
+                  }}
+                  onPointerUp={() => {
+                    drag.current = undefined
+                    commit(w)
+                  }}
+                  onPointerCancel={() => {
+                    drag.current = undefined
+                    change(undefined)
+                  }}
+                >
+                  {joint === j && <span>{names[j]}</span>}
+                </button>
+              )
+          )}
+        {issue && spot && (
+          <div className="spot" style={{ left: spot[0], top: spot[1] }}>
+            <span>
+              {issue.frame + 1}컷　{issue.key && name(issue.key)} {issue.text}
+            </span>
+          </div>
+        )}
+        {!setup && (
+          <small className="speed">
+            눈금 한 칸 {stepSize(w).toFixed(2)} m　·　{(stepSize(w) * w.rate).toFixed(2)} m/s
+          </small>
+        )}
+      </section>
+      {!setup && (
+        <div className="timeline">
+          <div className="row">
+            <button
+              className="soft"
+              onClick={() => {
+                showIssue(undefined)
+                play(!playing)
+              }}
+            >
+              {playing ? 'Ⅱ　멈춤' : '▶　재생'}
+            </button>
+            <b>{frame + 1} / 24컷</b>
+            <small>두 걸음 {(2 / w.rate).toFixed(2)}초　·　반복</small>
+          </div>
+          <div className="strip" ref={strip}>
+            {Array.from({ length: 8 }, (_, i) => (
+              <button key={i} aria-label={3 * i + 1 + '컷'} onClick={() => stopAt(3 * i)}>
+                <canvas width="184" height="184" />
+                {i % 4 === 0 && <b>{i ? '오른발' : '왼발'} 디딤</b>}
+              </button>
+            ))}
+            <i style={{ left: (frame * 100) / frames + '%' }} />
+          </div>
+          <div className="ticks">
+            {Array.from({ length: frames }, (_, i) => (
+              <button
+                key={i}
+                className={warnings.includes(i) ? 'bad' : ''}
+                aria-pressed={i === frame}
+                onClick={() => stopAt(i)}
+              >
+                {i + 1}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </main>
+  )
+}
