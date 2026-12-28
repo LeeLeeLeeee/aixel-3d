@@ -391,7 +391,8 @@ function Editor({
     return groups.find((g) => g.keys.includes(key))?.root
   }
   const hidden = parts.filter((p) => flags[p.key]?.hidden).length
-  const pinned = parts.filter((p) => flags[p.key]?.locked).length
+  const pinnedKeys = parts.filter((p) => flags[p.key]?.locked).map((p) => p.key)
+  const pinned = pinnedKeys.length
   const protectedPart = (k: string) => !!(flags[k]?.hidden || flags[k]?.locked)
   const blocked = protectedPart(key)
   const others = parts.some((p) => p.key === key)
@@ -732,7 +733,7 @@ function Editor({
                       !Object.keys(draft.edits).length &&
                       model.creation?.original !== false)
                   }
-                  onChange={(e) => run({ op: 'restore', id, version: Number(e.target.value) })}
+                  onChange={(e) => run({ op: 'restore', id, version: Number(e.target.value), locked: pinnedKeys })}
                 >
                   <option value="" disabled>
                     작업본으로 불러오기

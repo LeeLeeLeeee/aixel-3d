@@ -77,7 +77,12 @@ export const command = z.union([
   z.object({ op: z.literal('load'), id: z.int().positive() }),
   z.object({ op: z.literal('save'), id: z.int().positive() }),
   z.object({ op: z.enum(['undo', 'redo', 'version']), id: z.int().positive() }),
-  z.object({ op: z.literal('restore'), id: z.int().positive(), version: z.int().nonnegative() }),
+  z.object({
+    op: z.literal('restore'),
+    id: z.int().positive(),
+    version: z.int().nonnegative(),
+    locked: z.array(z.string()).optional()
+  }),
   z.object({ op: z.literal('direct'), id: z.int().positive(), request: z.string().trim().min(1).max(500) }),
   z.object({ op: z.literal('face'), id: z.int().positive(), face }),
   z.object({ op: z.literal('clips'), id: z.int().positive(), clips }),
