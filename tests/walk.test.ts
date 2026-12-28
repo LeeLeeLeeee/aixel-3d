@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
-import { bind, frames, paws, sample, suggest, suggestHop, reposition, stepSize } from '../src/shared/walk'
+import { bind, frames, handOptions, paws, sample, suggest, suggestHop, reposition, stepSize } from '../src/shared/walk'
 import { firstWalk, rig } from '../src/renderer/pose'
 import { standing, idleTimes } from '../src/renderer/idle'
 import { newClip, setKey, standingKey } from '../src/shared/gesture'
@@ -48,6 +48,46 @@ test('목 위에서 머리에 닿은 묶음만 처음에 머리로 연결하고,
     contacts.set('Part_8', ['Part_1', other]).set('Part_10', ['Part_1', 'Part_2'])
     expect(suggest(parts, {}, contacts)?.links).toMatchObject({ Part_8: 'Body', Part_9: 'Body', Part_10: 'Body' })
   }
+})
+
+test('한 손에만 닿은 편지는 처음에만 그 손에 붙이고, 우비에 닿은 가방은 선택만 제안한다', () => {
+  const parts = mannequin()
+  function add(name: string, x: number, parent = 0) {
+    const id = parts.length + 1
+    const shape = { ...parts[0].shape, id, parent, name, group: name }
+    shape.at = [x, 1, 0]
+    parts.push({ ...parts[0], shape, key: 'Part_' + id, name })
+  }
+  add('왼손', -1)
+  add('오른손', 1)
+  add('편지', -1.1)
+  add('봉인', -1.2, 10)
+  add('우편가방', 1)
+  add('가방끈', 0.5, 12)
+  add('우비 주머니', -0.8, 2)
+  add('카드', 1, 9)
+  const contacts = new Map([
+    ['Part_10', ['Part_8', 'Part_11']],
+    ['Part_11', ['Part_10']],
+    ['Part_12', ['Part_9']],
+    ['Part_13', ['Part_2']],
+    ['Part_14', ['Part_8']]
+  ])
+  const saved = suggest(parts, {})!
+  expect(suggest(parts, {}, contacts)?.links).toMatchObject({
+    Part_10: 'ElbowL', Part_11: 'ElbowL', Part_12: 'Body', Part_13: 'Body', Part_14: 'Hem', Part_15: 'ElbowR'
+  })
+  expect(handOptions(saved, parts, {}, contacts)).toMatchObject([
+    { keys: ['Part_10', 'Part_11'], hand: 'ElbowL', isolated: true },
+    { keys: ['Part_12', 'Part_13'], hand: 'ElbowR', isolated: false }
+  ])
+  expect(bind(saved, parts).links.Part_10).toBe('Body')
+  contacts.set('Part_11', ['Part_9'])
+  expect(suggest(parts, {}, contacts)?.links.Part_10).toBe('Body')
+  contacts.set('Part_11', [])
+  parts[9].shape.at = [-0.2, 1, 0]
+  expect(suggest(parts, {}, contacts)?.links.Part_10).toBe('Body')
+  expect(handOptions({ ...saved, quadruped: true }, parts, {}, contacts)).toEqual([])
 })
 
 test('딛는 동안 양발은 눈금과 같은 속도로 움직이고 첫 자세로 돌아온다', () => {

@@ -10,7 +10,7 @@ import { createView, dispose } from './view'
 import { itemModel, type Grips } from './heldModel'
 import { Grip, ItemPanel, RangeBar, useChangedSource } from './Item'
 import { firstWalk, rig, type Issue } from './pose'
-import { frames, joints, paws, parent, stepSize, type Joint, type Walk } from '../shared/walk'
+import { frames, handOptions, joints, paws, parent, stepSize, type Joint, type Walk } from '../shared/walk'
 import type { Model } from '../shared/studio'
 import { FacePanel, description } from './Face'
 import {
@@ -159,6 +159,7 @@ type Props = {
   focusFace: boolean
   model: Model
   initial: Walk
+  contacts?: ReadonlyMap<string, string[]>
   direct?: (request: string) => Promise<boolean>
   saveFace: (face: Face) => Promise<boolean>
   saveClips: (clips: Clip[]) => Promise<boolean>
@@ -346,6 +347,7 @@ export function Motion({
   sideGame,
   model,
   initial,
+  contacts,
   save,
   saveFace,
   saveClips,
@@ -455,6 +457,10 @@ export function Motion({
         KneeR: '오른 뒷발'
       }
     : humanNames
+  const options = useMemo(
+    () => setup && contacts ? handOptions(w, model.parts, model.draft.edits, contacts) : [],
+    [setup, contacts, w, model.parts, model.draft.edits]
+  )
   const links = Object.values(w.links)
   const active = joints.filter((j) => (j !== 'Tail' && j !== 'Hem') || links.includes(j))
   const name = (key: string) => model.draft.edits[key]?.label || model.parts.find((p) => p.key === key)?.name
@@ -1121,6 +1127,20 @@ export function Motion({
                   ))}
                 </div>
                 <hr />
+                {options.filter((o) => o.isolated || o.keys.includes(part)).map(({ root, keys, hand }) => (
+                  <button
+                    key={root.key + hand}
+                    title={keys.map(name).join(', ')}
+                    onClick={() => {
+                      const links = { ...w.links }
+                      for (const key of keys) links[key] = hand
+                      pick(root.key)
+                      commit({ ...w, links })
+                    }}
+                  >
+                    {model.draft.edits[root.key]?.label || root.shape?.group || root.name} · {hand === 'ElbowL' ? '왼손' : '오른손'}에 붙이기
+                  </button>
+                ))}
                 <b>이 부위가 따라갈 관절</b>
                 <select aria-label="부위" value={part} onChange={(e) => pick(e.target.value)}>
                   {model.parts.map((p) => (

@@ -831,6 +831,7 @@ function Editor({
           key={JSON.stringify(draft.edits)}
           model={model}
           initial={walking}
+          contacts={report?.contacts}
           direct={aiBusy ? undefined : (request) => run({ op: 'direct', id, request })}
           saveFace={(face) => run({ op: 'face', id, face })}
           saveClips={(clips) => run({ op: 'clips', id, clips })}

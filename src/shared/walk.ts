@@ -177,7 +177,9 @@ export function suggest(parts: Part[], edits: Edits, contacts?: ReadonlyMap<stri
     parts
   )
   if (!contacts) return w
-  // Only infer unassigned ornaments above the neck. A whole sprout follows its stem.
+  for (const item of handOptions(w, parts, edits, contacts))
+    if (item.isolated) for (const key of item.keys) w.links[key] = item.hand
+  // A whole sprout follows its stem.
   const shapes = parts.map((p) => p.shape!)
   const heads = new Set(parts.filter((p) => w.links[p.key] === 'Head').map((p) => p.key))
   let loose = roots
@@ -196,6 +198,34 @@ export function suggest(parts: Part[], edits: Edits, contacts?: ReadonlyMap<stri
   for (const group of loose)
     if (touching(group).some((key) => heads.has(key))) for (const key of group) w.links[key] = 'Head'
   return w
+}
+
+// Only a loose group touching one hand alone is safe to infer. A shoulder bag
+// can be closer to a hand than the torso, but its strap also touches clothing.
+export function handOptions(w: Walk, parts: Part[], edits: Edits, contacts: ReadonlyMap<string, string[]>) {
+  if (w.hop || w.quadruped || parts.some((p) => !p.shape)) return []
+  const roots = parts.filter((p) => p.shape?.parent === 0)
+  const body = roots.find((p) => /몸|우비|코트|상의|옷/.test(p.shape?.group || p.name))
+  if (!body) return []
+  const shapes = parts.map((p) => p.shape!)
+  const center = (p: Part) => edits[p.key]?.pose?.at ?? p.shape!.at
+  return roots.flatMap((root) => {
+    if (root === body || w.links[root.key] !== 'Body') return []
+    const ids = family(shapes, root.shape!.id)
+    const keys = parts.filter((p) => ids.has(p.shape!.id)).map((p) => p.key)
+    if (keys.some((key) => w.links[key] !== 'Body')) return []
+    const touching = new Set(keys.flatMap((key) => contacts.get(key) ?? []))
+    const outside = parts.filter((p) => touching.has(p.key) && !ids.has(p.shape!.id))
+    const position = new Vector3(...center(root))
+    const distance = (p: Part) => position.distanceToSquared(new Vector3(...center(p)))
+    return sides.flatMap((side) => {
+      const hand = `Elbow${side}` as const
+      const onHand = (p: Part) => w.links[p.key] === hand && /손|장갑|앞발|엄지/.test(p.shape?.group || p.name)
+      if (!outside.some((p) => onHand(p) && distance(p) < distance(body))) return []
+      const isolated = outside.every(onHand)
+      return [{ root, keys, hand, isolated }]
+    })
+  })
 }
 
 // Preserve explicit assignments by key. New details follow their parent.
