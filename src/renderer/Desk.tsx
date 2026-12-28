@@ -2,6 +2,12 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ToolIcon as Icon, type IconName } from './common/ToolIcon'
 import type { createView } from './view'
 
+// Changing the tool or frame mid-drag would redirect or strand the edit.
+let held = false
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const)
+  window.addEventListener(type, (e) => (held = e.buttons !== 0), true)
+export const dragging = () => held
+
 type View = Awaited<ReturnType<typeof createView>>
 
 export function Tool({
