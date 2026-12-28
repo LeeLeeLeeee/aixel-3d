@@ -120,6 +120,18 @@ export function bind(w: Walk, parts: Part[]): Walk {
   return { ...w, links }
 }
 
+// Keep the offset the user gave each joint from its suggested position.
+export function reposition(w: Walk, before: { parts: Part[]; draft: { edits: Edits } }, parts: Part[], edits: Edits) {
+  const old = suggest(before.parts, before.draft.edits)
+  const next = suggest(parts, edits)
+  if (!old || !next) return w.rest
+  const rest = structuredClone(w.rest)
+  for (const j of joints) {
+    for (const i of [0, 1, 2]) rest[j][i] += next.rest[j][i] - old.rest[j][i]
+  }
+  return rest
+}
+
 // Fade the hem into the rigid torso. Both preview and glTF use these weights.
 export function hemWeight(w: Walk, y: number) {
   const h = w.rest.Body[1] - w.rest.Hem[1]

@@ -1,5 +1,5 @@
 import { animate } from './animate'
-import { bind, walk } from '../shared/walk'
+import { bind, reposition, walk, type Walk } from '../shared/walk'
 import { shade } from './shading'
 import { DatabaseSync } from 'node:sqlite'
 import { closeSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -14,12 +14,23 @@ import type { Target } from './design'
 import { design, family, type Design } from '../shared/shapes'
 import { inspectGlb, MAX_GLB_BYTES } from './glb'
 
+const rig = walk.pick({ rest: true, links: true })
+const gait = walk.omit({ rest: true, links: true })
+function split({ rest, links, ...settings }: Walk) {
+  return { rig: { rest, links }, motions: { walk: settings } }
+}
 const snapshot = z.object({
   build: z.int().nonnegative(),
   smooth: z.boolean().nullable(),
-  walk: walk.optional(),
-  edits
-})
+  rig: rig.optional(),
+  motions: z.strictObject({ walk: gait.optional() }).optional(),
+  edits,
+  // A few format-2 test libraries already contain a combined walk.
+  walk: walk.optional()
+}).transform(({ walk, ...step }) => (walk ? { ...step, ...split(walk) } : step))
+function walking(step: z.infer<typeof snapshot>) {
+  return step.rig && step.motions?.walk ? { ...step.rig, ...step.motions.walk } : undefined
+}
 const history = z.object({
   original: z.int().nonnegative(),
   steps: z.array(snapshot).min(1),
@@ -36,7 +47,10 @@ function draft({ steps, cursor, versions }: History): Draft {
   const step = steps[cursor]
   const current = versions.findLastIndex((v) => isDeepStrictEqual(v, step))
   return {
-    ...step,
+    build: step.build,
+    edits: step.edits,
+    smooth: step.smooth,
+    walk: walking(step),
     undo: cursor > 0,
     redo: cursor < steps.length - 1,
     versions: versions.length,
@@ -74,14 +88,17 @@ export class Library {
       this.db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')
       if (create)
         this.db.exec(
-          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=2; COMMIT'
+          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=3; COMMIT'
         )
-      if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 2)
+      const format = this.db.prepare('PRAGMA user_version').get()?.user_version
+      if (format !== 2 && format !== 3)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
         'CREATE TABLE IF NOT EXISTS builds(id INTEGER PRIMARY KEY, model INTEGER, request TEXT, design TEXT, glb BLOB, pending INTEGER DEFAULT 0)'
       )
+      // The new fields are optional. Block older writers before the first edit.
+      if (format === 2) this.db.exec('PRAGMA user_version=3')
     } catch (error) {
       this.close()
       if (error instanceof Error && error.message.includes('locked'))
@@ -205,7 +222,6 @@ export class Library {
       const state = initial(Number(pending.id))
       state.steps[0].smooth = model.draft.smooth
       const next = this.built(id, model.name, state)
-      if (model.draft.walk) next.draft.walk = bind(model.draft.walk, next.parts)
       const changed = family(
         next.parts.map((p) => p.shape!),
         target
@@ -221,6 +237,10 @@ export class Library {
           delete copy.roughness
         }
         if (Object.keys(copy).length) next.draft.edits[p.key] = copy
+      }
+      if (model.draft.walk) {
+        const w = bind(model.draft.walk, next.parts)
+        next.draft.walk = { ...w, rest: reposition(w, model, next.parts, next.draft.edits) }
       }
       model.proposal = { target, model: next, untouched: compare(model, next, target) }
     }
@@ -287,7 +307,7 @@ export class Library {
     try {
       if (apply) {
         const h = structuredClone(this.active.history)
-        append(h, { build, smooth, edits, ...(proposal.model.draft.walk ? { walk: proposal.model.draft.walk } : {}) })
+        append(h, { build, smooth, edits, ...(proposal.model.draft.walk ? split(proposal.model.draft.walk) : {}) })
         this.writeHistory(id, h)
         this.db.prepare('UPDATE builds SET pending=0 WHERE id=?').run(build)
       } else this.db.prepare('DELETE FROM builds WHERE id=?').run(build)
@@ -313,10 +333,8 @@ export class Library {
     }
     if (cmd.op === 'walk') {
       if (!this.active.model.creation) throw new Error('앱에서 만든 두 발 모델을 고르세요.')
-      const next = { ...h.steps[h.cursor] }
-      if (cmd.walk) next.walk = bind(cmd.walk, this.active.model.parts)
-      else delete next.walk
-      append(h, next)
+      const { rig, motions, ...step } = h.steps[h.cursor]
+      append(h, cmd.walk ? { ...step, ...split(bind(cmd.walk, this.active.model.parts)) } : step)
     }
     if (cmd.op === 'shade' && this.active.model.creation) append(h, { ...h.steps[h.cursor], smooth: cmd.smooth })
     if (cmd.op === 'edit') {
@@ -331,7 +349,11 @@ export class Library {
       if (part.unlit || value.roughness === part.roughness) delete value.roughness
       if (Object.keys(value).length) next[part.key] = value
       else delete next[part.key]
-      append(h, { ...step, edits: next })
+      const updated = { ...step, edits: next }
+      const { model } = this.active
+      if (cmd.value.pose && step.rig && model.draft.walk)
+        updated.rig = { ...step.rig, rest: reposition(model.draft.walk, model, model.parts, next) }
+      append(h, updated)
     }
     this.writeHistory(cmd.id, h)
     if (
@@ -362,7 +384,8 @@ export class Library {
     const { source, history } = this.active
     const step = history.steps[history.cursor]
     const edited = exportModel(source, step.edits)
-    const bytes = step.walk ? animate(edited, step.walk) : edited
+    const clip = walking(step)
+    const bytes = clip ? animate(edited, clip) : edited
     const temp = file + '.' + randomUUID() + '.tmp'
     try {
       writeFileSync(temp, bytes, { flag: 'wx', flush: true })

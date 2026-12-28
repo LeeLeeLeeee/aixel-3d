@@ -2,16 +2,17 @@ import { test, expect } from 'vitest'
 import { Vector3, BoxGeometry, Mesh } from 'three'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
-import { frames, sample, suggest, stepSize, walk } from '../src/shared/walk'
+import { frames, sample, suggest, reposition, stepSize, walk } from '../src/shared/walk'
 import { rig } from '../src/renderer/pose'
 import { readGlb } from '../src/core/glb'
 import { Library } from '../src/core/library'
 import { created } from './created'
 
-function proposal() {
+function mannequin(body = '몸통 우비') {
   const shape = created().first.design.parts[0]
-  const parts = ['머리', '몸통 우비', '왼쪽 팔', '오른쪽 팔', '왼쪽 장화', '오른쪽 장화', '꼬리'].map((name, i) => ({
+  const parts = ['머리', body, '왼쪽 팔', '오른쪽 팔', '왼쪽 장화', '오른쪽 장화', '꼬리'].map((name, i) => ({
     key: 'Part_' + (i + 1),
     name,
     shape: { ...shape, id: i + 1, name, group: name },
@@ -19,7 +20,10 @@ function proposal() {
     roughness: 1,
     unlit: false
   }))
-  return walk.parse(suggest(parts, {}))
+  return parts
+}
+function proposal(body?: string) {
+  return walk.parse(suggest(mannequin(body), {}))
 }
 
 test('딛는 동안 양발은 눈금과 같은 속도로 움직이고 첫 자세로 돌아온다', () => {
@@ -34,6 +38,36 @@ test('딛는 동안 양발은 눈금과 같은 속도로 움직이고 첫 자세
   const still = sample({ ...w, follow: 0, sway: 0, rise: 0 }, 0.25)
   for (const joint of [still.Body, still.Head, still.Tail])
     expect(joint.matrix.elements).toEqual(still.Body.matrix.elements)
+})
+
+test('옷이 없으면 옷자락을 연결하지 않고, 우비가 있으면 첫 컷과 끝 컷의 장화 뚫림을 짚는다', () => {
+  expect(Object.values(proposal('몸통').links)).not.toContain('Hem')
+  const w = proposal()
+  w.rise = w.sway = 0
+  w.stride = 0.3
+  const coat = new Mesh(new BoxGeometry(1, 1, 0.6))
+  coat.name = 'Part_2'
+  coat.position.y = 1
+  const boot = new Mesh(new BoxGeometry(0.1, 0.7, 0.1))
+  boot.name = 'Part_5'
+  boot.position.y = 0.35
+  for (const m of [coat, boot]) m.updateMatrixWorld()
+  const r = rig([coat, boot])
+  const issues = r.check({ ...w, flare: 0 }).filter((i) => i.key === 'Part_5')
+  expect(issues.map((i) => i.frame)).toEqual(expect.arrayContaining([0, 23]))
+  expect(r.check({ ...w, flare: 0.6 }).filter((i) => i.key === 'Part_5')).toEqual([])
+})
+
+test('팔을 옮기면 어깨와 팔꿈치가 따라오고 손으로 맞춘 간격은 남는다', () => {
+  const parts = mannequin()
+  const w = proposal()
+  w.rest.ElbowL[2] = 0.1
+  const moved = reposition(w, { parts, draft: { edits: {} } }, parts, {
+    Part_3: { pose: { at: [0, 1, 0.5], size: [1, 1, 1], turn: [0, 0, 0] } }
+  })
+  expect(moved.ArmL[2]).toBeCloseTo(0.5)
+  expect(moved.ElbowL[2]).toBeCloseTo(0.6)
+  expect(moved.ElbowR).toEqual(w.rest.ElbowR)
 })
 
 test('양발의 바닥 아래와 뜬 컷을 구별한다', () => {
@@ -77,6 +111,36 @@ test('고친 부위의 새 자식은 부모를 따르고 판별 관절과 동작
     expect(lib.change({ op: 'restore', id, version: 0 }).walk).toBeUndefined()
   } finally {
     lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('2단계 보관함을 열면 형식 3으로 올리고, 관절과 걷기는 판마다 나누어 저장한다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'upgrade-'))
+  const file = join(dir, 'aixel-3d.sqlite')
+  try {
+    const first = new Library(dir, true)
+    const { id } = first.create(created().first)
+    first.change({ op: 'version', id })
+    first.close()
+    const old = new DatabaseSync(file)
+    old.exec('PRAGMA user_version=2')
+    old.close()
+    const next = new Library(dir, false)
+    expect(next.load(id).draft.versions).toBe(1)
+    next.change({ op: 'walk', id, walk: proposal() })
+    next.change({ op: 'version', id })
+    next.close()
+    const db = new DatabaseSync(file)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(3)
+    const h = JSON.parse(String(db.prepare('SELECT history FROM models').get()?.history))
+    const step = h.versions[1]
+    expect(step.rig).toMatchObject({ rest: proposal().rest, links: { Part_1: 'Head' } })
+    expect(step.motions.walk.stride).toBe(proposal().stride)
+    expect(step.motions.walk.rest).toBeUndefined()
+    expect(step.walk).toBeUndefined()
+    db.close()
+  } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
