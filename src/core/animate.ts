@@ -88,7 +88,7 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
     if (stretch && j === 'Body') children.push(start + shape)
     nodes.push({ name: j, translation: offset(w, j).toArray(), children: children.length ? children : undefined })
     for (const path of ['translation', 'rotation', 'scale'] as const) {
-      if (path === 'scale' && j !== 'Hem') continue
+      if (path === 'scale' && j !== 'Hem' && !(w.hop && j === 'Body')) continue
       const data = tracks.flatMap((t) => t[j][path === 'translation' ? 'position' : path].toArray())
       const output = path === 'rotation' ? add('VEC4', 4, data) : add('VEC3', 3, data)
       const sampler = samplers.push({ input, output, interpolation: 'LINEAR' }) - 1

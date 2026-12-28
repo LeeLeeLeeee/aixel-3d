@@ -28,6 +28,7 @@ import {
   type Pictures
 } from '../src/shared/pictures'
 import { firstGesture, gestureTimes, gestureName, letter } from '../src/shared/gesture'
+import { suggestHop } from '../src/shared/walk'
 import { created, proposal } from './created'
 
 function sheets(view: Pictures['view'], count: Count) {
@@ -506,6 +507,33 @@ test('예전 기준 크기나 소품이 정한 크기에는 지금 게임의 기
     expect(send(two, 'new', { percent: 50 })).toBe(72)
     expect(send(two, 'new', { percent: 40 })).toBe(64)
     expect(send(one, 'new', { previousScale: 100, scale: 80 })).toBe(64)
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('통째로 뛰기는 선택해야 저장되고 먼저 보낸 소품과 별도 묶음으로 나간다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hop-'))
+  const lib = new Library(dir, true)
+  try {
+    const { id, parts, draft } = lib.create(created().first)
+    const p = sheets('top-down', 12)
+    const shot = propPicture.parse({
+      gameId: '', scale: 100, percent: 100, width: 8, height: 8, tileSize: 64,
+      footprint: [1, 1], anchor: [4, 8], collision: { x: 1, y: 6, width: 6, height: 2 },
+      bakedShadow: true, image: p.motions[0].directions[0].png
+    })
+    lib.prop(id, shot)
+    expect(lib.load(id).draft.walk).toBeUndefined()
+    const walk = suggestHop(parts, draft.edits)!
+    walk.hop!.front = 1
+    lib.change({ op: 'walk', id, walk })
+    expect(lib.change({ op: 'undo', id }).walk).toBeUndefined()
+    lib.change({ op: 'redo', id })
+    expect(lib.load(id).draft.walk).toEqual(walk)
+    expect(lib.send(id, p)).toBe(1)
+    expect(lib.prop(id, shot)).toBe(2)
   } finally {
     lib.close()
     rmSync(dir, { recursive: true, force: true })

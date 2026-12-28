@@ -37,7 +37,9 @@ export function standing(meshes: Mesh[], parts: Part[], w: Walk) {
 }
 
 export function eyelids(meshes: Mesh[], parts: Part[], eyes: string[]) {
-  const highlights = meshes.filter((m) => ancestors(parts, m.name).some((k) => eyes.includes(k)))
+  const highlights = meshes.filter(
+    (m) => !eyes.includes(m.name) && ancestors(parts, m.name).some((k) => eyes.includes(k))
+  )
   const lids = meshes
     .filter((m) => eyes.includes(m.name))
     .map((mesh) => {

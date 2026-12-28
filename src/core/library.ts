@@ -5,7 +5,7 @@ import type { Pictures, PropPicture } from '../shared/pictures'
 import { animate } from './animate'
 import { keepAtMouth } from './mouth'
 import { clips, type Clip, face, gesture, type Gesture, type Source } from '../shared/gesture'
-import { bind, reposition, walk, type Walk } from '../shared/walk'
+import { allowsProp, bind, reposition, walk, type Walk } from '../shared/walk'
 import { shade } from './shading'
 import { DatabaseSync } from 'node:sqlite'
 import { closeSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -544,7 +544,7 @@ export class Library {
       model.id !== id ||
       model.proposal ||
       model.prop === false ||
-      (model.draft.walk && !model.draft.walk.quadruped)
+      (model.draft.walk && !allowsProp(model.draft.walk))
     )
       throw new Error('소품 모델을 다시 열어 주세요.')
     this.prepareWrite()
@@ -554,7 +554,7 @@ export class Library {
   }
   send(id: number, pictures: Pictures) {
     const model = this.model
-    if (!model?.draft.walk || (model.prop && !model.draft.walk.quadruped) || model.id !== id || model.proposal)
+    if (!model?.draft.walk || (model.prop && !allowsProp(model.draft.walk)) || model.id !== id || model.proposal)
       throw new Error('먼저 걷기를 만들어 주세요.')
     this.prepareWrite()
     const edition = publish(this.path, this.db, model.prop ? -id : id, model.name, pictures, model.draft.walk.quadruped)

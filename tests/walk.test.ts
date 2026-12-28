@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
-import { bind, frames, paws, sample, suggest, reposition, stepSize } from '../src/shared/walk'
+import { bind, frames, paws, sample, suggest, suggestHop, reposition, stepSize } from '../src/shared/walk'
 import { firstWalk, rig } from '../src/renderer/pose'
 import { standing, idleTimes } from '../src/renderer/idle'
 import { newClip, setKey, standingKey } from '../src/shared/gesture'
@@ -401,4 +401,21 @@ test('두 발로 선 동물의 앞발은 손으로 두고, 새로 만든 네발 
     Part_20: 'ElbowL',
     Part_21: 'KneeL'
   })
+})
+
+test('다리 없는 몸만 통째로 뛰며 착지·도약 때 부피와 한 번에 이동하는 거리를 지킨다', () => {
+  expect(suggestHop(mannequin(), {})).toBeUndefined()
+  expect(suggestHop(mannequin().slice(0, 5), {})).toBeUndefined()
+  const w = suggestHop(mannequin().slice(0, 2), {})!
+  expect(Object.values(w.links)).toEqual(['Body', 'Body'])
+  const start = sample(w, 0).Body
+  expect(sample(w, 1).Body).toEqual(start)
+  expect(start.position.y).toBe(0)
+  expect(start.scale.y).toBeCloseTo(0.84)
+  expect(sample(w, 1 / 6).Body.scale.y).toBeGreaterThan(1)
+  const adjusted = { ...w, hop: { ...w.hop!, height: 0.4, squash: 0 } }
+  expect(sample(adjusted, 0).Body.scale.y).toBe(1)
+  expect(sample(adjusted, 0.5).Body.position.y).toBeCloseTo(0.4 * w.hop!.size)
+  expect(stepSize(adjusted)).toBe(stepSize(w))
+  for (let i = 0; i < frames; i++) expect(sample(w, i / frames).Body.matrix.determinant()).toBeCloseTo(1)
 })

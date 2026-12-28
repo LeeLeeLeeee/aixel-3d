@@ -97,7 +97,7 @@ async function prepare(
     canvas,
     game,
     null,
-    { angle: model.draft.walk ? -Math.PI / 2 : 0.42, elevation: 0.12, zoom: 1 },
+    { angle: model.draft.walk && !initial.hop ? -Math.PI / 2 : 0.42, elevation: 0.12, zoom: 1 },
     pick
   )
   view.update(model.draft.edits, '', [], null, () => {})
@@ -344,7 +344,7 @@ export function Motion({
   const flare = useRef<HTMLLabelElement>(null)
   const [ready, setReady] = useState<Awaited<ReturnType<typeof prepare>>>()
   const [error, setError] = useState('')
-  const [setup, setSetup] = useState(!model.draft.walk)
+  const [setup, setSetup] = useState(!model.draft.walk && !initial.hop)
   const paired = pairGesture(model.draft)
   const pairedItem = attached(paired, initial.quadruped)
   const itemFrame = pairedItem ? MathUtils.clamp(11, pairedItem.start, pairedItem.release) : 0
@@ -376,6 +376,7 @@ export function Motion({
     clips.some((c) => (creating !== 'rename' || c !== selected) && c.name.toLowerCase() === typed.toLowerCase())
   const invalid = duplicate || !extraName.safeParse(typed).success
   const w = preview ?? initial
+  const hop = w.hop
   const title = w.quadruped ? '반기기' : '건네기'
   const [panel, setPanel] = useState<'pose' | 'item' | 'face'>(focusFace ? 'face' : focusItem ? 'item' : 'pose')
   const facePick = useRef<((key: string) => void) | null>(null)
@@ -458,7 +459,7 @@ export function Motion({
   useEffect(() => {
     change(undefined)
     showIssue(undefined)
-    if (!model.draft.walk) {
+    if (!model.draft.walk && !initial.hop) {
       edit(false)
       setSetup(true)
       play(false)
@@ -466,6 +467,14 @@ export function Motion({
   }, [initial])
   useEffect(() => {
     if (!ready || mapping) return
+    if (w.hop) {
+      ready.pose(w)
+      ready.view.scene.updateMatrixWorld(true)
+      const bounds = new Box3()
+      for (const { mesh } of ready.view.objects.values()) bounds.expandByObject(mesh, true)
+      bounds.max.y += w.hop.size * w.hop.height
+      return ready.view.fitMotion(bounds)
+    }
     if (!clip || setup) return ready.view.fitMotion()
     const bounds = new Box3()
     for (let n = 0; n < frames; n++) {
@@ -476,7 +485,7 @@ export function Motion({
       })
     }
     ready.view.fitMotion(bounds)
-  }, [ready, setup, clip?.name, loaded, mapping])
+  }, [ready, setup, clip?.name, loaded, mapping, w.hop])
   useEffect(() => {
     if (!ready || setup || mapping) return
     const authored = editing && selected
@@ -487,7 +496,7 @@ export function Motion({
           (n) => solve(initial, ready.stage.ends, poseAt(initial, authored, n)).matrices,
           authored.basis === '옆뷰 점프'
         )
-      : editing
+      : editing || initial.hop
         ? []
         : ready.check(initial)
     setJumps(checked.filter((i) => i.jump).map((i) => i.frame))
@@ -655,7 +664,7 @@ export function Motion({
         <h2>예시 장면</h2>
         <GamePreview canvas={game} target={target} view={ready?.view} />
         <hr />
-        {!setup && (
+        {!setup && !w.hop && (
           <>
             <div className="head">
               <h2>동작</h2>
@@ -756,7 +765,38 @@ export function Motion({
             )}
           </>
         )}
-        {creating === 'new' ? (
+        {hop ? (
+          <>
+            <h2>통째로 뛰기</h2>
+            <small>몸 전체가 함께 뛰어요. 게임에는 걷기로 보내요.</small>
+            {([['height', '높이', 5, 45], ['squash', '눌림', 0, 25]] as const).map(([key, label, min, max]) => {
+              const adjust = (n: number) => ({ ...w, hop: { ...hop, [key]: n / 100 } })
+              const value = Math.round(hop[key] * 100)
+              return (
+                <label key={key} className="knob">
+                  {label}
+                  <input
+                    type="range"
+                    aria-label={label}
+                    min={min}
+                    max={max}
+                    value={value}
+                    onChange={(e) => change(adjust(+e.target.value))}
+                    onPointerUp={(e) => commit(adjust(+e.currentTarget.value))}
+                    onKeyUp={(e) => commit(adjust(+e.currentTarget.value))}
+                    onPointerCancel={() => change(undefined)}
+                  />
+                  <small>{value}%</small>
+                </label>
+              )
+            })}
+            {model.draft.walk ? (
+              <button className="remove" onClick={() => save(null)}>걷기 빼기</button>
+            ) : (
+              <button className="primary" onClick={() => save(w)}>걷기로 쓰기</button>
+            )}
+          </>
+        ) : creating === 'new' ? (
           initial.quadruped && <small>네 발로 서는 몸에는 손을 쓰는 바탕이 없어요.</small>
         ) : g ? (
           <>
@@ -1194,7 +1234,7 @@ export function Motion({
               <small>{((g.prepare + g.peak + g.recover) / 1000).toFixed(2)}초　·　한 번</small>
             ) : (
               <small>
-                {w.quadruped ? '한 바퀴' : '두 걸음'} {(2 / w.rate).toFixed(2)}초　·　반복
+                {w.hop ? '한 번 뛰기' : w.quadruped ? '한 바퀴' : '두 걸음'} {(2 / w.rate).toFixed(2)}초　·　반복
               </small>
             )}
             {g && <small className="dragNote">구간 양끝을 끌어 때를 맞춰요</small>}
@@ -1267,6 +1307,8 @@ export function Motion({
                   <canvas width="184" height="184" />
                   {g
                     ? (i === 0 || i === 3 || i === 6) && <b>{phases[i / 3][1]}</b>
+                    : w.hop
+                      ? i % 4 === 0 && <b>{i ? '꼭대기' : '바닥'}</b>
                     : w.quadruped
                       ? i % 2 === 0 && <b>{paws[i / 2].name} 디딤</b>
                       : i % 4 === 0 && <b>{i ? '오른발' : '왼발'} 디딤</b>}

@@ -34,6 +34,12 @@ export const parent: Partial<Record<Joint, Joint>> = {
 const point = z.tuple([z.number(), z.number(), z.number()])
 export const walk = z.object({
   quadruped: z.literal(true).optional(),
+  hop: z.object({
+    size: z.number().positive(),
+    height: z.number().min(0.05).max(0.45),
+    squash: z.number().min(0).max(0.25),
+    front: z.int().min(0).max(3)
+  }).optional(),
   rest: z.record(z.enum(joints), point),
   links: z.record(z.string().regex(/^Part_\d+$/), z.enum(joints)),
   stride: z.number().min(0.1).max(2),
@@ -49,6 +55,24 @@ export type Walk = z.infer<typeof walk>
 export const frames = 24
 export const sides = ['L', 'R'] as const
 const paw = /발(?!톱|가락)|다리/
+// Offer this only after joint inference failed. A missing arm or head alone isn't a reason to replace legs.
+export function suggestHop(parts: Part[], edits: Edits): Walk | undefined {
+  if (!parts.length || parts.some((p) => !p.shape || /다리|장화|신발|구두|부츠|[왼오앞뒷뒤].*발$/.test(p.shape.group || p.name))) return
+  const poses = parts.map((p) => edits[p.key]?.pose ?? p.shape!)
+  const top = Math.max(...poses.map((p) => p.at[1] + p.size[1] / 2))
+  const bottom = Math.min(...poses.map((p) => p.at[1] - p.size[1] / 2))
+  return walk.parse({
+    hop: { size: top - bottom, height: 0.25, squash: 0.16, front: 0 },
+    rest: Object.fromEntries(joints.map((j) => [j, [0, 0, 0]])),
+    links: Object.fromEntries(parts.map((p) => [p.key, 'Body'])),
+    stride: 1, rate: 4, swing: 0, rise: 0, sway: 0, follow: 0, flare: 0
+  })
+}
+
+export function allowsProp(w: Walk) {
+  return !!(w.quadruped || w.hop)
+}
+
 export function suggest(parts: Part[], edits: Edits, contacts?: ReadonlyMap<string, string[]>): Walk | undefined {
   const roots = parts.filter((p) => p.shape?.parent === 0)
   const label = (p: Part) => p.shape?.group || p.name
@@ -186,6 +210,7 @@ export function bind(w: Walk, parts: Part[]): Walk {
 
 // Keep the offset the user gave each joint from its suggested position.
 export function reposition(w: Walk, before: { parts: Part[]; draft: { edits: Edits } }, parts: Part[], edits: Edits) {
+  if (w.hop) return w.rest
   const old = suggest(before.parts, before.draft.edits)
   const next = suggest(parts, edits)
   if (!old || !next) return w.rest
@@ -202,6 +227,7 @@ export function hemWeight(w: Walk, y: number) {
   return h > 0 ? Math.min(1, Math.max(0, 1.35 - (y - w.rest.Hem[1]) / h)) : 0
 }
 export function stepSize(w: Walk) {
+  if (w.hop) return 0.3 * w.hop.size
   return (w.stride * (w.rest.HipL[1] + w.rest.HipR[1])) / 2
 }
 export function offset(w: Walk, j: Joint) {
@@ -220,6 +246,11 @@ export const paws = [
 ] as const
 export const stance = 15 / frames
 
+export function stretchScale(height: number) {
+  const width = 1 / Math.sqrt(height)
+  return new Vector3(width, height, width)
+}
+
 // Sample the same local joint tracks for playback and for glTF. +Z is forward.
 export function sample(w: Walk, phase: number) {
   const t = phase % 1,
@@ -235,6 +266,18 @@ export function sample(w: Walk, phase: number) {
     const par = parent[j]
     if (par) matrix.premultiply(tracks[par].matrix)
     tracks[j] = { position, rotation, scale, matrix }
+  }
+  if (w.hop) {
+    // One arc per cycle, with a short rest on the ground across the loop boundary.
+    const { size, height, squash } = w.hop
+    const lift = size * height * Math.max(0, 1 - ((t - 0.5) / 0.42) ** 2)
+    // Compress on landing, stretch as the body leaves the floor, relax at the apex.
+    const land = Math.max(0, 1 - Math.min(t, 1 - t) * 8)
+    const launch = Math.max(0, 1 - Math.abs(t - 1 / 6) * 6)
+    const scale = stretchScale(1 + squash * (0.65 * launch - land))
+    pose('Body', new Vector3(0, lift, 0), 0, 0, 0, scale)
+    for (const j of joints) if (j !== 'Body') pose(j, offset(w, j))
+    return tracks
   }
   const lean = w.sway * Math.sin(angle) * 0.55
   const nod = w.quadruped ? -0.65 * w.rise * Math.sin(2 * angle) : 0

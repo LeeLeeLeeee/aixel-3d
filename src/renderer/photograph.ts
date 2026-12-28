@@ -108,7 +108,9 @@ export async function photograph(
     const eyes = model.parts.filter((p) => p.shape?.eye).map((p) => p.key)
     const above = new Map(eyes.map((key) => [key, ancestors(model.parts, key)]))
     // Highlights belong to the eye at any depth. The face an eye sits on hides it only by turning away.
-    const visible = meshes.filter((mesh) => !ancestors(model.parts, mesh.name).some((key) => eyes.includes(key)))
+    const visible = meshes.filter(
+      (mesh) => eyes.includes(mesh.name) || !ancestors(model.parts, mesh.name).some((key) => eyes.includes(key))
+    )
     const covers = () =>
       eyes.flatMap((key) => eyeBlockers(visible, [key], camera, true).filter((hit) => !above.get(key)!.includes(hit)))
     const { pose, ground: footprint } = rig(meshes)
@@ -177,12 +179,13 @@ export async function photograph(
     }
     const carrying = paired && held ? { ...paired, item: { ...held, carry: true } } : undefined
     const longest = Math.max(...motions.map((m) => m.count))
+    const front = (w.hop?.front ?? 0) * Math.PI / 2
     function turn(dir: Direction, motion: MotionPictures, i: number) {
       const { yaw, elevation } = angle(view, dir)
       const gesture = acts.get(motion)
       const side = view === 'quarter' && custom(gesture) ? (between(gesture.keys, i).quarterTurn ?? 0) : 0
       const swing = Math.sign(Math.sin(2 * yaw)) * T.MathUtils.degToRad(side)
-      camera.position.setFromSphericalCoords(100, Math.PI / 2 - elevation, -yaw - swing)
+      camera.position.setFromSphericalCoords(100, Math.PI / 2 - elevation, front - yaw - swing)
       camera.position.add(origin)
       camera.lookAt(origin)
       camera.updateMatrixWorld()
@@ -276,7 +279,7 @@ export async function photograph(
             renderer.setViewport(j * width * factor, 0, width * factor, height * factor)
             renderer.render(scene, camera)
             const hits =
-              dir.startsWith('s') && motion !== base && !(isIdle(motion.cycle ?? motion.name) && i === idle - 1)
+              Math.cos(angle(view, dir).yaw - front) > 0.6 && motion !== base && !(isIdle(motion.cycle ?? motion.name) && i === idle - 1)
                 ? covers()
                 : []
             if (hits.length) blocked.push(i)

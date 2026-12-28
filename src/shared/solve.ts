@@ -1,5 +1,5 @@
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three'
-import type { Joint, Walk } from './walk'
+import { stretchScale, type Joint, type Walk } from './walk'
 import { authored, between, type Clip, type Handle, type Keyframe } from './gesture'
 
 const limbs = [
@@ -68,11 +68,10 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
   // Compress around the hips so the wider torso clears the boots. Neck and shoulders move with the surface,
   // but the head, hands and feet keep their size.
   const height = key.stretch ?? 1
-  const width = 1 / Math.sqrt(height)
-  const scale = new Vector3(width, height, width)
+  const scale = stretchScale(height)
   const pivot = rest('Body').setY((w.rest.HipL[1] + w.rest.HipR[1]) / 2)
   const shift = pivot.clone().sub(pivot.multiply(scale))
-  const deform = new Matrix4().makeScale(width, height, width).setPosition(shift)
+  const deform = new Matrix4().makeScale(scale.x, height, scale.z).setPosition(shift)
   const shape = height === 1 ? body : body.clone().multiply(deform)
   const neck = rest('Head').applyMatrix4(deform).add(move('Head'))
   // Tail and arms keep their size and pose, and move with the point where they join the torso.

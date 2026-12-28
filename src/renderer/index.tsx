@@ -13,7 +13,7 @@ import './style.css'
 import { FloorEditor } from './Floor'
 import { Send } from './Send'
 import { Motion } from './Motion'
-import { suggest } from '../shared/walk'
+import { allowsProp, suggest, suggestHop } from '../shared/walk'
 
 declare global {
   interface Window {
@@ -356,9 +356,11 @@ function Editor({
   const [report, setReport] = useState<Inspection>()
   const walking = useMemo(() => {
     const candidate = draft.walk ?? suggest(parts, draft.edits, report?.contacts)
-    return model.prop && !candidate?.quadruped ? undefined : candidate
-  }, [draft, parts, model.prop, report])
-  const canSend = !!draft.walk || (model.prop !== false && !!model.creation && (!walking || !!walking.quadruped))
+    if (candidate) return model.prop && !allowsProp(candidate) ? undefined : candidate
+    return model.creation && suggestHop(parts, draft.edits)
+  }, [draft, parts, model.prop, model.creation, report])
+  const canProp = model.prop !== false && !!model.creation && (!walking || allowsProp(walking))
+  const canSend = !!draft.walk || canProp
   const sending = tab === 'send' && canSend
   const [target, setTarget] = useState<Game>()
   const [sideGame, setSideGame] = useState<boolean>()
@@ -536,7 +538,7 @@ function Editor({
                 : pending
                   ? '저장 중'
                   : motion && !draft.walk
-                    ? '걷기 만들기를 누르면 저장됩니다'
+                    ? (walking?.hop ? '걷기로 쓰기를 누르면 저장됩니다' : '걷기 만들기를 누르면 저장됩니다')
                     : saved || '자동 저장됨'}
           </small>
           <button aria-label="되돌리기" disabled={!draft.undo} onClick={() => run({ op: 'undo', id })}>
@@ -575,7 +577,12 @@ function Editor({
       {sending ? (
         <Send
           onSideGame={setSideGame}
-          quadruped={!!walking?.quadruped}
+          chooseKind={canProp && !!walking}
+          onFront={(front) => {
+            const walk = draft.walk
+            if (walk?.hop) void run({ op: 'walk', id, walk: { ...walk, hop: { ...walk.hop, front } } })
+          }}
+          onHop={walking?.hop && !draft.walk ? () => open('motion') : undefined}
           onItem={() => open('item')}
           onFace={() => open('face')}
           onSway={() => open('sway')}

@@ -34,7 +34,9 @@ function Frame({ sheet, index, width }: { sheet: HTMLCanvasElement; index: numbe
 const cutName = (n: number) => n + 1 + '컷'
 type SendProps = {
   onSideGame: (side: boolean) => void
-  quadruped: boolean
+  chooseKind: boolean
+  onFront: (front: number) => void
+  onHop?: () => void
   model: Model
   saved: string
   send: (pictures: Pictures | PropPicture) => Promise<boolean>
@@ -76,7 +78,7 @@ export function Send(props: SendProps) {
   if (!game) return <p>{message}</p>
   const picker = (
     <>
-      {props.quadruped && props.model.prop !== false && (
+      {props.chooseKind && (
         <select
           aria-label="보낼 종류"
           value={prop ? 'prop' : 'character'}
@@ -88,11 +90,12 @@ export function Send(props: SendProps) {
           <option value="prop">소품</option>
         </select>
       )}
-      {props.quadruped && props.model.prop !== false && (
+      {props.chooseKind && (
         <small>
           {props.model.prop ? '캐릭터는 소품과 별도 묶음으로 보내요.' : '캐릭터로 먼저 보내면 소품으로 바꿀 수 없어요.'}
         </small>
       )}
+      {props.onHop && <button onClick={props.onHop}>캐릭터로 쓰기 · 통째로 뛰기 ›</button>}
       {games.length > 1 && (
         <select aria-label="보낼 게임" value={index} onChange={(e) => void pick(Number(e.target.value))}>
           {games.map((g, i) => (
@@ -379,7 +382,7 @@ function Prop({ game, model, picker, send, saved }: Panel) {
   )
 }
 
-function Character({ onSideGame, game, picker, model, send, saved, onItem, onFace, onSway, onPart }: Panel) {
+function Character({ onFront, onSideGame, game, picker, model, send, saved, onItem, onFace, onSway, onPart }: Panel) {
   const [settings, set] = useState<Settings>({
     view: game.view,
     gameId: game.gameId,
@@ -476,6 +479,17 @@ function Character({ onSideGame, game, picker, model, send, saved, onItem, onFac
             </option>
           ))}
         </select>
+        {walk.hop && (
+          <label className="row">
+            <span style={{ whiteSpace: 'nowrap' }}>앞 방향</span>
+            <select aria-label="앞 방향" value={walk.hop.front} onChange={(e) => onFront(+e.target.value)}>
+              <option value="0">기본 0°</option>
+              <option value="1">오른쪽 90°</option>
+              <option value="2">뒤쪽 180°</option>
+              <option value="3">왼쪽 270°</option>
+            </select>
+          </label>
+        )}
         <GameScale
           value={settings.scale ?? row?.scale}
           saved={game.scale}
@@ -539,20 +553,20 @@ function Character({ onSideGame, game, picker, model, send, saved, onItem, onFac
               PNG {views[view].directions.length * row.motions.length}장 · {(bytes / 1024).toFixed(0)} KB
             </small>
             <hr />
-            <h2>걸음에 맞는 속도</h2>
+            <h2>{walk.hop ? '통째로 뛰기 · 한 번' : '걸음에 맞는 속도'}</h2>
             {costs.map(({ step, speed }, i) =>
               i === 0 || (i === 1 && view === 'top-down') ? (
                 <div className="row" key={i}>
                   <small>
-                    {view === 'top-down' ? (i ? '좌우' : '위아래') : walk.quadruped ? '한 바퀴' : '한 걸음'}{' '}
-                    {(walk.quadruped ? 2 * step : step).toFixed(1)} px
+                    {view === 'top-down' ? (i ? '좌우' : '위아래') : walk.hop ? '한 번' : walk.quadruped ? '한 바퀴' : '한 걸음'}{' '}
+                    {(walk.quadruped || walk.hop ? 2 * step : step).toFixed(1)} px
                   </small>
                   <b>{speed.toFixed(1)} px/초</b>
                 </div>
               ) : null
             )}
             <small>
-              {costs.some((c) => c.strides) && '게임에서 이보다 빨리 움직이면 발도 빨라져요. '}
+              {costs.some((c) => c.strides) && (walk.hop ? '이동 속도에 맞춰 뛰어요. ' : '게임에서 이보다 빨리 움직이면 발도 빨라져요. ')}
               {costs.some((c) => !c.strides) && '한 컷에 1px 미만인 방향은 시간으로 재생해요. '}
               게임 속도는 그대로 둡니다.
             </small>
@@ -621,7 +635,7 @@ function Character({ onSideGame, game, picker, model, send, saved, onItem, onFac
                     {labels[p.dir]} · {p.blocked.map(cutName).join(', ')}
                   </button>
                 ))}
-                {motion === '걷기' && <button onClick={onSway}>뒤뚱거림 ›</button>}
+                {motion === '걷기' && !walk.hop && <button onClick={onSway}>뒤뚱거림 ›</button>}
                 {[...new Set(blocked.flatMap((p) => [...p.blockers]))].map((key) => (
                   <button key={key} onClick={() => onPart(key)}>
                     {model.draft.edits[key]?.label || model.parts.find((p) => p.key === key)?.name} ›
