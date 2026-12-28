@@ -346,7 +346,7 @@ export class Library {
       append(h, next)
     }
     if (cmd.op === 'walk') {
-      if (!this.active.model.creation) throw new Error('앱에서 만든 두 발 모델을 고르세요.')
+      if (!this.active.model.creation) throw new Error('앱에서 만든 캐릭터을 고르세요.')
       const { rig, motions, ...step } = h.steps[h.cursor]
       append(h, cmd.walk ? { ...step, ...split(bind(cmd.walk, this.active.model.parts)) } : step)
     }
@@ -417,7 +417,7 @@ export class Library {
     const model = this.model
     if (!model?.draft.walk || model.id !== id || model.proposal) throw new Error('먼저 걷기를 만들어 주세요.')
     this.prepareWrite()
-    return publish(this.path, this.db, id, model.name, pictures)
+    return publish(this.path, this.db, id, model.name, pictures, model.draft.walk.quadruped)
   }
 
   save(id: number, file: string) {

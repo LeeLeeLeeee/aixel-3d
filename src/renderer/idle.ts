@@ -45,7 +45,7 @@ export function standing(meshes: Mesh[], parts: Part[], w: Walk) {
     const tail = about(w.rest.Tail, new Matrix4().makeRotationY(0.14 * Math.sin(angle)))
     for (const mesh of meshes) {
       const joint = w.links[mesh.name]
-      if (/^(Hip|Knee)/.test(joint)) continue
+      if (/^(Hip|Knee)/.test(joint) || (w.quadruped && /^(Arm|Elbow)/.test(joint))) continue
       mesh.matrix.makeTranslation(0, lift, 0)
       if (joint === 'Head') mesh.matrix.multiply(head)
       if (joint === 'Tail') mesh.matrix.multiply(tail)

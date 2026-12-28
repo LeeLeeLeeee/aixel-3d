@@ -32,6 +32,7 @@ export const parent: Partial<Record<Joint, Joint>> = {
 }
 const point = z.tuple([z.number(), z.number(), z.number()])
 export const walk = z.object({
+  quadruped: z.literal(true).optional(),
   rest: z.record(z.enum(joints), point),
   links: z.record(z.string().regex(/^Part_\d+$/), z.enum(joints)),
   stride: z.number().min(0.1).max(2),
@@ -80,8 +81,27 @@ export function suggest(parts: Part[], edits: Edits): Walk | undefined {
             ? 'Head'
             : 'Body'
   }
+  const four = roots.some((p) => /앞발|앞다리/.test(label(p))) && roots.some((p) => /뒷발|뒷다리|뒤다리/.test(label(p)))
   for (const side of sides) {
     const which = roots.filter((p) => (side === 'L' ? /왼/ : /오른/).test(label(p)))
+    if (four) {
+      for (const front of [false, true]) {
+        const leg = which.find((p) => (front ? /앞발|앞다리/ : /뒷발|뒷다리|뒤다리/).test(label(p)))
+        if (!leg) return
+        const upper = front ? (`Arm${side}` as const) : (`Hip${side}` as const)
+        const lower = front ? (`Elbow${side}` as const) : (`Knee${side}` as const)
+        const {
+          at: [x, y, z],
+          size
+        } = pose(leg)
+        rest[upper] = [x, y + size[1] * 0.37, z]
+        const ankle = parts.find((p) => p.shape?.parent === leg.shape?.id && /발|다리/.test(p.name))
+        rest[lower] = ankle ? [...pose(ankle).at] : [x, y * 0.55, z]
+        links[leg.key] = ankle ? upper : lower
+        if (ankle) links[ankle.key] = lower
+      }
+      continue
+    }
     const foot =
       which.find((p) => /장화|신발|구두|(?<!앞)발$|부츠/.test(label(p))) ?? which.find((p) => /다리/.test(label(p)))
     const arm = which.find((p) => /팔|소매/.test(label(p)))
@@ -106,11 +126,12 @@ export function suggest(parts: Part[], edits: Edits): Walk | undefined {
       rest,
       links,
       armSpread: links[body.key] === 'Hem' ? 0.3 : 0,
-      stride: 0.78,
+      ...(four ? { quadruped: true as const } : {}),
+      stride: four ? 0.55 : 0.78,
       rate: 2.5,
       swing: 0.56,
-      rise: 0.14,
-      sway: 0.11,
+      rise: four ? 0.075 : 0.14,
+      sway: four ? 0.06 : 0.11,
       follow: 1,
       flare: 0.28
     },
@@ -159,6 +180,16 @@ export function offset(w: Walk, j: Joint) {
   return p ? v.sub(new Vector3(...w.rest[p])) : v
 }
 
+// One cycle advances two strides. Start a new contact every six frames, with
+// three frames of overlap so there are always at least two paws on the ground.
+export const paws = [
+  { upper: 'HipL', lower: 'KneeL', name: '왼뒷발' },
+  { upper: 'ArmL', lower: 'ElbowL', name: '왼앞발' },
+  { upper: 'HipR', lower: 'KneeR', name: '오른뒷발' },
+  { upper: 'ArmR', lower: 'ElbowR', name: '오른앞발' }
+] as const
+export const stance = 15 / frames
+
 // Sample the same local joint tracks for playback and for glTF. +Z is forward.
 export function sample(w: Walk, phase: number) {
   const t = phase % 1,
@@ -176,7 +207,8 @@ export function sample(w: Walk, phase: number) {
     tracks[j] = { position, rotation, scale, matrix }
   }
   const lean = w.sway * Math.sin(angle) * 0.55
-  pose('Body', offset(w, 'Body').add(new Vector3(sway, bounce, 0)), 0, 0, lean)
+  const nod = w.quadruped ? -0.65 * w.rise * Math.sin(2 * angle) : 0
+  pose('Body', offset(w, 'Body').add(new Vector3(sway, bounce, 0)), nod, 0, lean)
   const lag = angle - 0.85
   pose(
     'Head',
@@ -188,33 +220,58 @@ export function sample(w: Walk, phase: number) {
   pose('Tail', offset(w, 'Tail'), w.follow * (0.12 + 0.12 * Math.cos(2 * lag)), 0.33 * w.follow * Math.sin(lag), 0)
   const flare = w.flare * (0.68 + 0.32 * Math.cos(angle) ** 2)
   pose('Hem', offset(w, 'Hem'), 0, 0, 0, new Vector3(1 + flare * 0.36, 1, 1 + flare))
-  for (const s of sides) {
-    const u = (t + (s === 'L' ? 0 : 0.5)) % 1
-    const c = Math.cos(2 * Math.PI * u)
-    const lift = Math.max(0, -Math.sin(2 * Math.PI * u)) ** 2
-    const arm = `Arm${s}` as const,
-      elbow = `Elbow${s}` as const
-    // Leave saved walks unchanged. Bring the arms back to rest when swing is zero.
-    const spread = Math.min(w.armSpread ?? 0, w.swing) * Math.sign(w.rest[arm][0] - w.rest.Body[0])
-    pose(arm, offset(w, arm), w.swing * c, 0, spread)
-    pose(elbow, offset(w, elbow), -w.swing * (0.36 - 0.3 * c))
-    const hip = `Hip${s}` as const,
-      knee = `Knee${s}` as const
-    // The planted sole moves back at the exact grid speed. The returning foot
-    // starts and ends with the same velocity, and clears the floor in between.
-    const z = step * (0.5 - 2 * u + (u > 0.5 ? 2 * (u * 2 - 1) - Math.sin((u * 2 - 1) * 2 * Math.PI) / Math.PI : 0))
-    const pitch = -0.37 * c * w.stride - 0.34 * lift
-    pose(hip, offset(w, hip), pitch)
-    const pivot = new Vector3(...w.rest[knee]).add(new Vector3(0, height * 0.21 * lift, z))
-    pose(knee, pivot.applyMatrix4(tracks[hip].matrix.clone().invert()))
-    const foot = tracks[knee]
-    foot.rotation
-      .copy(tracks[hip].rotation)
-      .invert()
-      .multiply(tracks.Body.rotation.clone().invert())
-      .multiply(new Quaternion().setFromEuler(new Euler(0.22 * lift, 0, 0)))
-    foot.matrix.compose(foot.position, foot.rotation, foot.scale).premultiply(tracks[hip].matrix)
-  }
+  if (w.quadruped) {
+    for (const [i, { upper, lower }] of paws.entries()) {
+      const u = (t + 1 - i / 4) % 1
+      const r = Math.max(0, (u - stance) / (1 - stance))
+      const lift = Math.sin(Math.PI * r) ** 2
+      const z = step * (stance - 2 * u + 2 * r - Math.sin(2 * Math.PI * r) / Math.PI)
+      const length = w.rest[upper][1] - w.rest[lower][1]
+      const pivot = new Vector3(...w.rest[lower]).add(new Vector3(0, height * 0.265 * lift, z))
+      const local = pivot.applyMatrix4(tracks.Body.matrix.clone().invert())
+      const pitch = -Math.atan2(z, Math.max(length, 0.01))
+      // Lift the haunch with the ankle so the upper leg never sticks through the pad.
+      const ankle = offset(w, lower)
+      const socket = local.sub(ankle.clone().applyEuler(new Euler(pitch, 0, 0)))
+      pose(upper, socket, pitch)
+      pose(lower, ankle)
+      const paw = tracks[lower]
+      // Curl the toes on lift-off and extend them just before landing.
+      const curl = lift * (0.08 + 0.42 * Math.cos(Math.PI * r))
+      paw.rotation
+        .setFromRotationMatrix(tracks[upper].matrix)
+        .invert()
+        .multiply(new Quaternion().setFromEuler(new Euler(curl, 0, 0)))
+      paw.matrix.compose(paw.position, paw.rotation, paw.scale).premultiply(tracks[upper].matrix)
+    }
+  } else
+    for (const s of sides) {
+      const u = (t + (s === 'L' ? 0 : 0.5)) % 1
+      const c = Math.cos(2 * Math.PI * u)
+      const lift = Math.max(0, -Math.sin(2 * Math.PI * u)) ** 2
+      const arm = `Arm${s}` as const,
+        elbow = `Elbow${s}` as const
+      // Leave saved walks unchanged. Bring the arms back to rest when swing is zero.
+      const spread = Math.min(w.armSpread ?? 0, w.swing) * Math.sign(w.rest[arm][0] - w.rest.Body[0])
+      pose(arm, offset(w, arm), w.swing * c, 0, spread)
+      pose(elbow, offset(w, elbow), -w.swing * (0.36 - 0.3 * c))
+      const hip = `Hip${s}` as const,
+        knee = `Knee${s}` as const
+      // The planted sole moves back at the exact grid speed. The returning foot
+      // starts and ends with the same velocity, and clears the floor in between.
+      const z = step * (0.5 - 2 * u + (u > 0.5 ? 2 * (u * 2 - 1) - Math.sin((u * 2 - 1) * 2 * Math.PI) / Math.PI : 0))
+      const pitch = -0.37 * c * w.stride - 0.34 * lift
+      pose(hip, offset(w, hip), pitch)
+      const pivot = new Vector3(...w.rest[knee]).add(new Vector3(0, height * 0.21 * lift, z))
+      pose(knee, pivot.applyMatrix4(tracks[hip].matrix.clone().invert()))
+      const foot = tracks[knee]
+      foot.rotation
+        .copy(tracks[hip].rotation)
+        .invert()
+        .multiply(tracks.Body.rotation.clone().invert())
+        .multiply(new Quaternion().setFromEuler(new Euler(0.22 * lift, 0, 0)))
+      foot.matrix.compose(foot.position, foot.rotation, foot.scale).premultiply(tracks[hip].matrix)
+    }
   for (const j of joints) tracks[j].matrix.multiply(new Matrix4().makeTranslation(...w.rest[j]).invert())
   return tracks
 }

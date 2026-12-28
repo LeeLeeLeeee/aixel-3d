@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { GridHelper, Vector3, MathUtils } from 'three'
 import { createView } from './view'
 import { firstWalk, rig, type Issue } from './pose'
-import { frames, joints, parent, stepSize, type Joint, type Walk } from '../shared/walk'
+import { frames, joints, paws, parent, stepSize, type Joint, type Walk } from '../shared/walk'
 import type { Model } from '../shared/studio'
 import './motion.css'
 
-const names: Record<Joint, string> = {
+const humanNames: Record<Joint, string> = {
   Body: '몸통',
   Head: '머리',
   Tail: '꼬리',
@@ -96,6 +96,19 @@ export function Motion({ model, initial, save, focusSway }: Props) {
   const [issue, showIssue] = useState<Issue>()
   const [joint, select] = useState<Joint>('Body')
   const w = preview ?? initial
+  const names = w.quadruped
+    ? {
+        ...humanNames,
+        ArmL: '왼 앞다리',
+        ElbowL: '왼 앞발',
+        ArmR: '오른 앞다리',
+        ElbowR: '오른 앞발',
+        HipL: '왼 뒷다리',
+        KneeL: '왼 뒷발',
+        HipR: '오른 뒷다리',
+        KneeR: '오른 뒷발'
+      }
+    : humanNames
   const links = Object.values(w.links)
   const active = joints.filter((j) => (j !== 'Tail' && j !== 'Hem') || links.includes(j))
   const name = (key: string) => model.draft.edits[key]?.label || model.parts.find((p) => p.key === key)?.name
@@ -277,7 +290,7 @@ export function Motion({ model, initial, save, focusSway }: Props) {
         ) : (
           <>
             {controls
-              .filter(([k]) => k !== 'flare' || links.includes('Hem'))
+              .filter(([k]) => (k !== 'flare' || links.includes('Hem')) && (k !== 'swing' || !w.quadruped))
               .map(([k, label, min, max]) => (
                 <label key={k} className="knob" ref={k === 'flare' ? flare : undefined}>
                   {label}
@@ -301,7 +314,7 @@ export function Motion({ model, initial, save, focusSway }: Props) {
                     {k === 'stride'
                       ? stepSize(w).toFixed(2) + ' m'
                       : k === 'rate'
-                        ? w.rate.toFixed(1) + ' 보/초'
+                        ? w.quadruped ? (2 / w.rate).toFixed(2) + '초/바퀴' : w.rate.toFixed(1) + ' 보/초'
                         : Math.round(w[k] * 100) + '%'}
                   </small>
                 </label>
@@ -434,13 +447,15 @@ export function Motion({ model, initial, save, focusSway }: Props) {
               {playing ? 'Ⅱ　멈춤' : '▶　재생'}
             </button>
             <b>{frame + 1} / 24컷</b>
-            <small>두 걸음 {(2 / w.rate).toFixed(2)}초　·　반복</small>
+            <small>{w.quadruped ? '한 바퀴' : '두 걸음'} {(2 / w.rate).toFixed(2)}초　·　반복</small>
           </div>
           <div className="strip" ref={strip}>
             {Array.from({ length: 8 }, (_, i) => (
               <button key={i} aria-label={3 * i + 1 + '컷'} onClick={() => stopAt(3 * i)}>
                 <canvas width="184" height="184" />
-                {i % 4 === 0 && <b>{i ? '오른발' : '왼발'} 디딤</b>}
+                {w.quadruped
+                  ? i % 2 === 0 && <b>{paws[i / 2].name} 디딤</b>
+                  : i % 4 === 0 && <b>{i ? '오른발' : '왼발'} 디딤</b>}
               </button>
             ))}
             <i style={{ left: (frame * 100) / frames + '%' }} />

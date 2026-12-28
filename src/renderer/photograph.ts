@@ -96,7 +96,8 @@ export async function photograph(
     const visible = meshes.filter((mesh) => !ancestors(model.parts, mesh.name).some((key) => eyes.includes(key)))
     const covers = () =>
       eyes.flatMap((key) => eyeBlockers(visible, [key], camera, true).filter((hit) => !above.get(key)!.includes(hit)))
-    const { pose } = rig(meshes)
+    const { pose, ground: footprint } = rig(meshes)
+    const origin = footprint(w)
     const directions = views[view].directions
     const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000)
     const { breathe, blink } = standing(meshes, model.parts, w)
@@ -113,7 +114,8 @@ export async function photograph(
     function turn(dir: Direction, motion: MotionPictures, i: number) {
       const { yaw, elevation } = angle(view, dir)
       camera.position.setFromSphericalCoords(100, Math.PI / 2 - elevation, -yaw)
-      camera.lookAt(0, 0, 0)
+      camera.position.add(origin)
+      camera.lookAt(origin)
       camera.updateMatrixWorld()
       pose(w, motion === walking ? i / count : undefined)
       blink(motion === resting && i === idle - 1)

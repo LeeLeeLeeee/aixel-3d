@@ -1,9 +1,10 @@
-import { Mesh, Vector3, Matrix3, Matrix4 } from 'three'
-import { frames, hemWeight, sample, sides, type Walk } from '../shared/walk'
+import { Box3, Mesh, Vector3, Matrix3, Matrix4 } from 'three'
+import { frames, hemWeight, sample, paws, stance, type Walk } from '../shared/walk'
 import { inside, surface } from './inspect'
 
 // Try the widest measured step first, with the least fabric expansion that clears all 24 poses.
 export function firstWalk(w: Walk, check: (candidate: Walk, first: boolean) => Issue[]) {
+  if (w.quadruped) return w
   const skirt = Object.values(w.links).includes('Hem')
   for (const stride of [1.16, 1.08, 1, 0.88, w.stride]) {
     for (const flare of skirt ? [w.flare, 0.42, 0.56] : [w.flare]) {
@@ -82,33 +83,30 @@ export function rig(meshes: Mesh[]) {
   // Trying a candidate only needs to know whether anything is wrong. Stop at the first issue.
   function check(w: Walk, first = false) {
     const { coat, probes } = probing(w)
-    const legs = parts.filter((p) => /^(Hip|Knee)/.test(w.links[p.mesh.name]))
     const margin = Math.abs(w.rest.Body[1]) * 0.005
     const issues: Issue[] = []
-    // Without a foot there is nothing to measure. Do not let that pass.
-    for (const side of sides)
-      if (!legs.some((p) => w.links[p.mesh.name].endsWith(side)))
-        issues.push({
-          frame: 0,
-          at: new Vector3(...w.rest[`Knee${side}`]),
-          text: (side === 'L' ? '왼발' : '오른발') + '에 연결한 부위 없음'
-        })
+    const feet = (w.quadruped ? paws : [paws[0], paws[2]]).map(({ upper, lower, name }, i) => {
+      const pieces = parts.filter(({ mesh }) => w.links[mesh.name] === upper || w.links[mesh.name] === lower)
+      const label = w.quadruped ? name : name.replace('뒷', '')
+      if (!pieces.length)
+        issues.push({ frame: 0, at: new Vector3(...w.rest[lower]), text: label + '에 연결한 부위 없음' })
+      return { pieces, label, start: i * (w.quadruped ? 6 : 12) }
+    })
     for (let frame = 0; frame < frames; frame++) {
       if (first && issues.length) break
       const tracks = pose(w, frame / frames)!
-      for (const side of sides) {
+      for (const { pieces, label, start } of feet) {
         const low = new Vector3(0, Infinity, 0)
-        for (const { mesh, rest } of legs) {
+        for (const { mesh, rest } of pieces) {
           const joint = w.links[mesh.name]
-          if (!joint.endsWith(side)) continue
           for (const p of rest) {
             point.copy(p).applyMatrix4(tracks[joint].matrix)
             if (point.y < low.y) low.copy(point)
           }
         }
-        const planted = (frame + (side === 'L' ? 0 : frames / 2)) % frames <= frames / 2
+        const planted = (frame + frames - start) % frames <= frames * (w.quadruped ? stance : 0.5)
         if (low.y < -margin || (planted && low.y > margin && isFinite(low.y)))
-          issues.push({ frame, at: low, text: (side === 'L' ? '왼발' : '오른발') + (low.y < 0 ? ' 바닥 아래' : ' 뜸') })
+          issues.push({ frame, at: low, text: label + (low.y < 0 ? ' 바닥 아래' : ' 뜸') })
       }
       if (!coat || (first && issues.length)) continue
       const shell = surface(meshes.find((m) => m.name === coat.key)!)
@@ -130,7 +128,23 @@ export function rig(meshes: Mesh[]) {
     }
     return issues
   }
-  return { pose, check }
+  // Keep the same anchor through the cycle. Following the lifted paw would undo the stride.
+  function ground(w: Walk) {
+    const center = new Vector3()
+    if (!w.quadruped) return center
+    for (const { lower, upper } of paws) {
+      const sole = parts
+        .filter(({ mesh }) => [lower, upper].some((j) => w.links[mesh.name] === j))
+        .flatMap((p) => p.rest)
+      if (!sole.length) return new Vector3()
+      const y = sole.reduce((h, v) => Math.min(h, v.y), Infinity)
+      const bottom = sole.filter((v) => v.y - y < 1e-6)
+      const box = new Box3().setFromPoints(bottom)
+      center.add(box.getCenter(new Vector3()))
+    }
+    return center.divideScalar(paws.length).setY(0)
+  }
+  return { pose, check, ground }
 }
 export type Issue = { frame: number; at: Vector3; text: string; key?: string }
 type Probe = { mesh: Mesh; rest: Vector3[]; covered: boolean[]; attached: boolean }

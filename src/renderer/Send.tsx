@@ -184,7 +184,9 @@ function Prop({ game, model, picker, send, saved }: Panel) {
             // Sends before the measured size was kept: the first picture has the size that was sent.
             const { footprint: measured } = r.picture
             adjustCells((a) => a && { measured, ...a })
-            placed((a) => a ? { measured, ...a } : game.percent ? { start: [0, 0], cells: measured, measured } : undefined)
+            placed((a) =>
+              a ? { measured, ...a } : game.percent ? { start: [0, 0], cells: measured, measured } : undefined
+            )
             show(r)
           },
           (e) => {
@@ -316,12 +318,7 @@ function Prop({ game, model, picker, send, saved }: Panel) {
           <div className="pair" ref={pair}>
             <div className="paired" style={{ zoom: actual ? 1 : fit / 100 }}>
               <div style={{ paddingTop: Math.max(0, (guide?.ground ?? 0) - result.centreY) }}>
-                <Footprint
-                  picture={p}
-                  centreY={result.centreY}
-                  area={area}
-                  change={block}
-                >
+                <Footprint picture={p} centreY={result.centreY} area={area} change={block}>
                   <Frame sheet={result.image} index={0} width={p.width} />
                 </Footprint>
               </div>
@@ -487,7 +484,8 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
               i === 0 || (i === 1 && view === 'top-down') ? (
                 <div className="row" key={i}>
                   <small>
-                    {view === 'top-down' ? (i ? '좌우' : '위아래') : '한 걸음'} {step.toFixed(1)} px
+                    {view === 'top-down' ? (i ? '좌우' : '위아래') : walk.quadruped ? '한 바퀴' : '한 걸음'}{' '}
+                    {(walk.quadruped ? 2 * step : step).toFixed(1)} px
                   </small>
                   <b>{speed.toFixed(1)} px/초</b>
                 </div>

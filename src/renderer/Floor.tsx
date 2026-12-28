@@ -171,6 +171,7 @@ function Yard({
         <aside>
           <h2>마당 바닥</h2>
           <div inert={locked}>{picker}</div>
+          {p.tileSize % 4 !== 0 && <small>이 너비에서는 칸 사이에 1px 틈이 보일 수 있어요.</small>}
           {error && (
             <div role="alert">
               {error}

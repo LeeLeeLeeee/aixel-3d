@@ -129,7 +129,7 @@ export function publishProp(root: string, db: DatabaseSync, id: number, name: st
   )
 }
 
-export function publish(root: string, db: DatabaseSync, id: number, name: string, p: Pictures) {
+export function publish(root: string, db: DatabaseSync, id: number, name: string, p: Pictures, quadruped = false) {
   const { width: frameWidth, height: frameHeight, ground: directionGroundY, view } = p
   const { directions: drawn } = views[view]
   const target = destination(root, db, id, 'character', p)
@@ -174,7 +174,7 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
         }
   const kind = 'character'
   files['asset.json'] = json({ version: 1, kind, display: 'smooth', directions, motions })
-  return writeBundle(db, id, name, target, files, refs)
+  return writeBundle(db, id, name, target, files, refs, quadruped)
 }
 function writeBundle(
   db: DatabaseSync,
@@ -182,7 +182,8 @@ function writeBundle(
   name: string,
   target: ReturnType<typeof destination>,
   files: Record<string, Buffer>,
-  refs: Record<string, object>
+  refs: Record<string, object>,
+  quadruped = false
 ) {
   const { libraryId, assetId, exportVersion, parent, dest, backup, previous, kind, p } = target
   const hashes = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, digest(v)]))
@@ -203,7 +204,7 @@ function writeBundle(
         ? { upper: { source: 'words', description: '흙길' }, lower: { source: 'words', description: '잔디' } }
         : undefined,
     motions: refs,
-    rig: { body: kind === 'character' ? 'biped' : null, weaponPart: false, hasPartRig: false },
+    rig: { body: kind === 'character' ? (quadruped ? 'quadruped' : 'biped') : null, weaponPart: false, hasPartRig: false },
     files: hashes
   })
   const temp = mkdtempSync(join(parent, '.tmp-'))

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
-import { frames, sample, suggest, reposition, stepSize } from '../src/shared/walk'
+import { frames, paws, sample, suggest, reposition, stepSize } from '../src/shared/walk'
 import { firstWalk, rig } from '../src/renderer/pose'
 import { standing, idleTimes } from '../src/renderer/idle'
 import { readGlb } from '../src/core/glb'
@@ -158,7 +158,9 @@ test('한쪽 발에 연결한 부위가 없으면 검사를 통과하지 않는�
   boot.name = 'Part_5'
   boot.position.y = 0.05
   boot.updateMatrixWorld()
-  const missing = rig([boot]).check(w).filter((i) => i.text.includes('연결한 부위 없음'))
+  const missing = rig([boot])
+    .check(w)
+    .filter((i) => i.text.includes('연결한 부위 없음'))
   expect(missing.map((i) => i.text)).toEqual(['오른발에 연결한 부위 없음'])
 })
 
@@ -229,4 +231,59 @@ test('대기 컷 수를 바꿔도 한 숨은 3초, 눈을 감는 시간은 0.1�
     expect(idleTimes(n).at(-1)).toBe(100)
     expect(idleTimes(n).reduce((a, b) => a + b)).toBe(3000)
   }
+})
+
+test('네 발이 뒷발부터 여섯 컷마다 닿고 딛는 동안 같은 속도로 움직인다', () => {
+  const parts = mannequin('몸통')
+  for (const [i, name] of ['왼앞다리', '오른앞다리', '왼뒷다리', '오른뒷다리'].entries()) {
+    const root = parts[i + 2]
+    root.shape.group = name
+    parts.push({
+      ...root,
+      key: 'Part_' + (8 + i),
+      name: '발',
+      shape: { ...root.shape, id: 8 + i, parent: root.shape.id }
+    })
+  }
+  const w = suggest(parts, {})!
+  expect(w.quadruped).toBe(true)
+  expect(w.links.Part_8).toBe('ElbowL')
+  expect(w.links.Part_11).toBe('KneeR')
+  expect(sample(w, 1)).toEqual(sample(w, 0))
+  for (const [i, { lower }] of paws.entries()) {
+    const shift = (frame: number) => new Vector3().applyMatrix4(sample(w, (frame + 6 * i) / frames)[lower].matrix)
+    for (let f = 0; f <= 15; f++) {
+      const point = shift(f)
+      expect(point.x).toBeCloseTo(0, 8)
+      expect(point.y).toBeCloseTo(0, 8)
+      expect(point.z).toBeCloseTo((stepSize(w) * (15 - 2 * f)) / frames, 8)
+    }
+    expect(shift(19).y).toBeGreaterThan(0)
+  }
+  expect(
+    suggest(
+      parts.filter((p) => p.key !== 'Part_6'),
+      {}
+    )
+  ).toBeUndefined()
+})
+
+test('네발은 서 있을 때 네 발바닥의 가운데를 모든 방향의 바닥 기준으로 쓴다', () => {
+  const w = proposal('몸통')
+  const meshes = paws.map(({ lower }, i) => {
+    const foot = new Mesh(new BoxGeometry(0.2, 0.1, 0.3))
+    foot.name = 'Part_' + i
+    w.links[foot.name] = lower
+    foot.position.set(i < 2 ? -0.4 : 0.6, 0.05, i % 2 ? 0.322 : -0.644)
+    foot.updateMatrixWorld()
+    return foot
+  })
+  const r = rig(meshes)
+  expect(r.ground(w)).toEqual(new Vector3())
+  w.quadruped = true
+  const at = r.ground(w)
+  expect(at.x).toBeCloseTo(0.1)
+  expect(at.z).toBeCloseTo(-0.161)
+  r.pose(w, 0.4)
+  expect(r.ground(w)).toEqual(at)
 })
