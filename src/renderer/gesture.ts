@@ -1,3 +1,4 @@
+import type { rig } from './pose'
 import * as T from 'three'
 import { expressionPose } from './expression'
 import { endpoints, gripRotation, poseAt, solve } from '../shared/solve'
@@ -13,7 +14,7 @@ function pivot([x, y, z]: number[], rx: number, ry = 0, rz = 0) {
 }
 
 // The same frame transforms drive the editor, release guide and game photographs.
-export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[], walk: Walk) {
+export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[], walk: Walk, dress?: ReturnType<typeof rig>['dress']) {
   const holder = new T.Group()
   holder.visible = false
   scene.add(holder)
@@ -131,6 +132,8 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
       else holder.position.copy(grip).sub(offset)
     }
     if (pose) {
+      if (custom(g) && g.hemFollow)
+        dress?.(w, g.hemFollow, pose.matrices.Body, pose.matrices.KneeL, pose.matrices.KneeR)
       for (const mesh of meshes) mesh.matrix.copy(pose.matrices[w.links[mesh.name]])
       return apply(expression, i)
     }

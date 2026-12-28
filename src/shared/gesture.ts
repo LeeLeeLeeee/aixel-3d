@@ -208,6 +208,7 @@ const handHold = z.object({
 }).refine(h => h.start <= h.last)
 export type HandHold = z.infer<typeof handHold>
 export const clip = gesture.extend({
+  hemFollow: z.number().positive().max(1).optional(),
   handHolds: z.partialRecord(z.enum(hands), handHold).refine(h => Object.keys(h).length > 0).optional(),
   basis: z.enum([...templates, '옆뷰 점프', '옆뷰 쓰러지기']).optional(),
   name: extraName,

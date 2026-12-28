@@ -100,7 +100,8 @@ function append(h: History, next: z.infer<typeof snapshot>) {
   h.cursor = h.steps.length - 1
 }
 
-const CURRENT_FORMAT = 16
+const NEW_LIBRARY_FORMAT = 16
+const COAT_FORMAT = 17
 
 type Build = { design: Design; glb: Buffer; request: string }
 export class Library {
@@ -128,10 +129,10 @@ export class Library {
       this.db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')
       if (create)
         this.db.exec(
-          `BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=${CURRENT_FORMAT}; COMMIT`
+          `BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=${NEW_LIBRARY_FORMAT}; COMMIT`
         )
       const format = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (typeof format !== 'number' || format < 2 || format > CURRENT_FORMAT)
+      if (typeof format !== 'number' || format < 2 || format > COAT_FORMAT)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
@@ -165,7 +166,12 @@ export class Library {
     return !!w?.handTips && this.format < 15
   }
 
+  needsCoatFormat(w?: Walk | null, actions: Clip[] = []) {
+    return this.format < COAT_FORMAT && !!(w?.hemFollow || actions.some(c => c.hemFollow))
+  }
+
   needsTrackFormat(actions: Clip[]) {
+    if (this.needsCoatFormat(null, actions)) return true
     if (actions.some(c => c.handHolds)) return this.format < 16
     if (actions.some(c => c.pace)) return this.format < 14
     return this.format < 13 && actions.some(c => c.loop || c.delays || c.keys.some(k => k.parts))
@@ -232,11 +238,13 @@ export class Library {
   private writeHistory(id: number, h: History) {
     this.prepareWrite()
     const actions = h.steps[h.cursor].motions?.clips ?? []
-    const hand = this.needsHandFormat(walking(h.steps[h.cursor]))
-    const upgrade = hand || this.needsTrackFormat(actions)
+    const w = walking(h.steps[h.cursor])
+    const hand = this.needsHandFormat(w)
+    const coat = this.needsCoatFormat(w, actions)
+    const upgrade = coat || hand || this.needsTrackFormat(actions)
     if (upgrade) this.db.exec('SAVEPOINT tracks')
     try {
-      if (upgrade) this.db.exec(`PRAGMA user_version=${actions.some(c => c.handHolds) ? 16 : hand ? 15 : actions.some(c => c.pace) ? 14 : 13}`)
+      if (upgrade) this.db.exec(`PRAGMA user_version=${coat ? COAT_FORMAT : actions.some(c => c.handHolds) ? 16 : hand ? 15 : actions.some(c => c.pace) ? 14 : 13}`)
       this.db.prepare('UPDATE models SET history=? WHERE id=?').run(JSON.stringify(h), id)
       if (upgrade) this.db.exec('RELEASE tracks')
     } catch (error) {

@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { Vector3, BoxGeometry, Mesh } from 'three'
+import { Matrix4, Vector3, BoxGeometry, Mesh } from 'three'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -573,8 +573,67 @@ test('새 보관함은 랜턴을 든 모델의 첫 걷기를 형식 확인 없�
     lib = new Library(root, false)
     lib.load(id)
     expect(lib.model?.draft.walk).toEqual(lamp)
+    const corrected = { ...lamp, hemFollow: 1 }
+    expect(lib.needsCoatFormat(lamp)).toBe(false)
+    expect(lib.needsCoatFormat(corrected)).toBe(true)
+    expect(lib.change({ op: 'walk', id, walk: corrected }).walk).toEqual(corrected)
+    expect(lib['db'].prepare('PRAGMA user_version').get()?.user_version).toBe(17)
+    const file = join(root, 'coat.glb')
+    lib.save(id, file)
+    const nodes = readGlb(readFileSync(file)).json.nodes as { name: string; children?: number[] }[]
+    for (const joint of ['Body', 'Hem']) {
+      const links = nodes.find(n => n.name === joint)?.children?.map(i => nodes[i].name)
+      expect(links).toEqual(expect.arrayContaining([joint + 'ClothL', joint + 'ClothR']))
+    }
+    expect(lib.change({ op: 'undo', id }).walk).toEqual(lamp)
   } finally {
     lib.close()
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+
+test('옷과 가방끈은 밑단에서 함께 벌어지고 보정을 끄면 원래 꼭짓점으로 돌아온다', () => {
+  const w = proposal()
+  w.links = { coat: 'Hem', belt: 'Body' }
+  w.rest.Hem = [0, 0, 0]
+  w.rest.Body = [0, 1, 0]
+  const pieces = ['coat', 'belt'].map((name) => {
+    const m = new Mesh(new BoxGeometry(1, 1, 1))
+    m.name = name
+    m.position.y = 0.5
+    m.updateMatrixWorld()
+    return m
+  })
+  const r = rig(pieces)
+  const points = () => pieces.map((m) => Array.from(m.geometry.attributes.position.array))
+  const original = points()
+  r.dress(w, 1, new Matrix4(), new Matrix4().makeTranslation(0, 0, 0.2), new Matrix4())
+  const [coat, belt] = points()
+  expect(coat).toEqual(belt)
+  expect(Math.max(...coat.filter((_, i) => i % 3 === 0))).toBeGreaterThan(0.5)
+  for (let i = 0; i < coat.length; i += 3)
+    if (coat[i + 1] === 1) expect(coat.slice(i, i + 3)).toEqual(original[0].slice(i, i + 3))
+  r.pose(w)
+  expect(points()).toEqual(original)
+})
+
+test('처음부터 옷 밖에 있는 장화도 검사하고 최대 벌림으로도 보이면 경고한다', () => {
+  const w = proposal()
+  w.links = { coat: 'Hem', boot: 'KneeL' }
+  w.rest.Hem = [0, 0, 0]
+  w.rest.Body = [0, 1, 0]
+  const coat = new Mesh(new BoxGeometry(1, 1, 1))
+  coat.name = 'coat'
+  coat.position.y = 0.5
+  const boot = new Mesh(new BoxGeometry(0.1, 0.2, 0.2))
+  boot.name = 'boot'
+  boot.position.set(0.565, 0, 0)
+  for (const m of [coat, boot]) m.updateMatrixWorld()
+  const r = rig([coat, boot])
+  const still = () => Object.fromEntries(Object.keys(w.rest).map((j) => [j, new Matrix4()])) as Record<keyof typeof w.rest, Matrix4>
+  for (const amount of [undefined, 1]) {
+    const hits = r.check(w, false, still, false, amount).filter((issue) => issue.text === '옷 뚫림')
+    expect(hits).toHaveLength(frames)
   }
 })

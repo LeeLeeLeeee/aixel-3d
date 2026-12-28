@@ -125,6 +125,16 @@ test('부위 편집과 형식 변경은 함께 저장하고, 되돌려도 기록
     lib.load(id)
     expect(lib.needsTrackFormat(held.clips)).toBe(false)
     expect(lib.change({ op: 'redo', id }).clips).toEqual(held.clips)
+    const coat = { ...held, clips: [{ ...held.clips[0], hemFollow: 0.62 }] }
+    expect(lib.needsTrackFormat(coat.clips)).toBe(true)
+    lib.change(coat)
+    expect(lib['db'].prepare('PRAGMA user_version').get()?.user_version).toBe(17)
+    expect(lib.change({ op: 'undo', id }).clips).toEqual(held.clips)
+    lib.close()
+    lib = new Library(root, false)
+    lib.load(id)
+    expect(lib.needsTrackFormat(coat.clips)).toBe(false)
+    expect(lib.change({ op: 'redo', id }).clips).toEqual(coat.clips)
   } finally {
     lib.close()
     rmSync(root, { recursive: true, force: true })

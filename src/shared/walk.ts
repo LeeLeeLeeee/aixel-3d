@@ -51,6 +51,7 @@ export const walk = z.object({
   rise: z.number().min(0).max(0.3),
   sway: z.number().min(0).max(0.22),
   follow: z.number().min(0).max(1.5),
+  hemFollow: z.number().positive().max(1).optional(),
   flare: z.number().min(0).max(0.6)
 })
 export type Walk = z.infer<typeof walk>
@@ -399,7 +400,7 @@ export function sample(w: Walk, phase: number) {
     0.09 * w.follow * Math.sin(lag)
   )
   pose('Tail', offset(w, 'Tail'), w.follow * (0.12 + 0.12 * Math.cos(2 * lag)), 0.33 * w.follow * Math.sin(lag), 0)
-  const flare = w.flare * (0.68 + 0.32 * Math.cos(angle) ** 2)
+  const flare = w.hemFollow ? 0 : w.flare * (0.68 + 0.32 * Math.cos(angle) ** 2)
   pose('Hem', offset(w, 'Hem'), 0, 0, 0, new Vector3(1 + flare * 0.36, 1, 1 + flare))
   if (w.quadruped) {
     for (const [i, { upper, lower }] of paws.entries()) {

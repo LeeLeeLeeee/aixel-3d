@@ -1,9 +1,10 @@
+import { coatMotion, coatWeights } from '../shared/coat'
 import { preset } from '../shared/presets'
 import { solve, poseAt, type endpoints } from '../shared/solve'
 import type { Clip, Item } from '../shared/gesture'
 import { Box3, Mesh, Vector3, Matrix3, Matrix4 } from 'three'
 import { frames, hemWeight, sample, paws, stance, type Walk, type Joint } from '../shared/walk'
-import { inside, surface } from './inspect'
+import { inside, surface, transformedSurface } from './inspect'
 
 // Try the widest measured step first, with the least fabric expansion that clears all 24 poses.
 export function firstWalk(w: Walk, check: (candidate: Walk, first: boolean) => Issue[]) {
@@ -47,6 +48,24 @@ export function rig(meshes: Mesh[]) {
   const point = new Vector3(),
     body = new Vector3()
   const identity = new Matrix4()
+  function dress(w: Walk, amount: number, torso: Matrix4, left: Matrix4, right: Matrix4) {
+    const { centre, scale, shift } = coatMotion(w, amount, torso, left, right)
+    for (const { mesh, rest, position, normal, original } of parts) {
+      const joint = w.links[mesh.name]
+      if (joint !== 'Hem' && joint !== 'Body') continue
+      mesh.userData.deformed = true
+      for (const [i, p] of rest.entries()) {
+        const [l, r] = coatWeights(w, p)
+        point.copy(p).sub(centre).multiply(scale).multiplyScalar(l + r)
+        point.add(p).addScaledVector(shift[0], l).addScaledVector(shift[1], r)
+        position.setXYZ(i, point.x, point.y, point.z)
+        point.fromBufferAttribute(original, i)
+        point.multiply(body.copy(scale).multiplyScalar(l + r).addScalar(1)).normalize()
+        normal.setXYZ(i, point.x, point.y, point.z)
+      }
+      position.needsUpdate = normal.needsUpdate = true
+    }
+  }
   function pose(w: Walk, phase?: number) {
     const tracks = phase === undefined ? undefined : sample(w, phase)
     const torso = new Matrix3().setFromMatrix4(tracks?.Body.matrix ?? identity)
@@ -55,6 +74,7 @@ export function rig(meshes: Mesh[]) {
       const j = w.links[mesh.name]
       mesh.matrix.copy(tracks?.[j].matrix ?? identity)
       mesh.matrixWorldNeedsUpdate = true
+      if (tracks && w.hemFollow && (j === 'Hem' || j === 'Body')) continue
       if (j !== 'Hem' && !mesh.userData.deformed) continue
       // A reassigned piece must also go back to its original vertices.
       const hem = j === 'Hem' && tracks
@@ -72,6 +92,7 @@ export function rig(meshes: Mesh[]) {
       }
       position.needsUpdate = normal.needsUpdate = true
     }
+    if (tracks && w.hemFollow) dress(w, w.hemFollow, tracks.Body.matrix, tracks.KneeL.matrix, tracks.KneeR.matrix)
     return tracks
   }
   // What the coat covers at rest depends only on the links, so every stride and flare shares it.
@@ -91,9 +112,11 @@ export function rig(meshes: Mesh[]) {
     const probes = coat
       ? limbs.map(({ mesh, rest }) => {
           // Flat faces repeat every corner. Test each place once.
-          if (/^(Arm|Elbow)/.test(w.links[mesh.name])) rest = [surface(mesh).box.getCenter(new Vector3())]
+          const limbIsArm = /^(Arm|Elbow)/.test(w.links[mesh.name])
+          if (limbIsArm) rest = [surface(mesh).box.getCenter(new Vector3())]
           else rest = [...new Map(rest.map((p) => [p.toArray().join(), p])).values()]
-          const covered = rest.map((p) => inside(p, coat))
+          // A boot can already poke out in the resting pose. Only arm checks need rest coverage.
+          const covered = limbIsArm ? rest.map((p) => inside(p, coat)) : []
           return { mesh, rest, covered, attached: covered.some(Boolean) }
         })
       : []
@@ -101,7 +124,7 @@ export function rig(meshes: Mesh[]) {
     return known
   }
   // Trying a candidate only needs to know whether anything is wrong. Stop at the first issue.
-  function check(w: Walk, first = false, custom?: (frame: number) => Record<Joint, Matrix4>, sideJump = false) {
+  function check(w: Walk, first = false, custom?: (frame: number) => Record<Joint, Matrix4>, sideJump = false, hemFollow?: number) {
     const { coat, probes } = probing(w)
     // Authored poses move rigid parts. Test limb centres in the rest space of the head and torso.
     const collisions: { shell: ReturnType<typeof surface>; joint: Joint; centres: { key: string; at: Vector3 }[] }[] =
@@ -194,7 +217,10 @@ export function rig(meshes: Mesh[]) {
           issues.push({ frame, at, text: label + ' 떨어짐' })
       }
       if (!coat || (first && issues.length)) continue
-      const shell = custom || w.links[coat.key] !== 'Hem' ? coat : surface(meshes.find((m) => m.name === coat.key)!)
+      const follow = authored ? hemFollow : w.hemFollow
+      if (authored && follow) dress(w, follow, authored.Body, authored.KneeL, authored.KneeR)
+      const worldSpace = !follow && !custom && w.links[coat.key] === 'Hem'
+      const shell = follow || worldSpace ? transformedSurface(meshes.find(m => m.name === coat.key)!, identity) : coat
       const inv = matrix('Body').clone().invert()
       const warned = new Set<string>()
       for (const { mesh, rest, covered, attached } of probes) {
@@ -206,11 +232,11 @@ export function rig(meshes: Mesh[]) {
         let tip: Vector3 | undefined
         for (const [i, p] of rest.entries()) {
           const below = p.y < coat.box.min.y
-          if (leg ? !below && !covered[i] : attached ? !covered[i] : below) continue
+          if (!leg && (attached ? !covered[i] : below)) continue
           point.copy(p).applyMatrix4(matrix(joint))
           body.copy(point).applyMatrix4(inv)
           if (body.y < coat.box.min.y + margin || (leg && body.y > coat.box.max.y)) continue
-          if (inside(shell === coat ? body : point, shell) === (leg || attached)) continue
+          if (inside(worldSpace ? point : body, shell) === (leg || attached)) continue
           if (!leg) {
             issues.push({ frame, at: point.clone(), text: '옷 뚫림', key: mesh.name })
             break
@@ -253,7 +279,7 @@ export function rig(meshes: Mesh[]) {
     }
     return low
   }
-  return { pose, check, ground, lowest }
+  return { pose, dress, check, ground, lowest, coat: (w: Walk) => probing(w).coat?.key }
 }
 export type Issue = { frame: number; at: Vector3; text: string; key?: string; jump?: boolean }
 type Probe = { mesh: Mesh; rest: Vector3[]; covered: boolean[]; attached: boolean }
@@ -288,7 +314,8 @@ export function fitPreset(
         w,
         false,
         (n) => solve(w, ends, poseAt(w, c, n, ends)).matrices,
-        basis === '옆뷰 점프'
+        basis === '옆뷰 점프',
+        c.hemFollow
       )
       .filter((i) => !i.jump)
     if (power === 1 || alarms.length < issues.length) {

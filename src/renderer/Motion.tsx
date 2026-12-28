@@ -117,7 +117,8 @@ async function prepare(
     view.scene,
     objects.map((o) => o.mesh),
     model.parts,
-    model.draft.walk ?? initial
+    model.draft.walk ?? initial,
+    skeleton.dress
   )
   const grid = new GridHelper(32, 32, 0x555555, 0x404040)
   grid.material.transparent = true
@@ -348,7 +349,9 @@ export function Motion({
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<HTMLCanvasElement>(null)
   const strip = useRef<HTMLDivElement>(null)
-  const flare = useRef<HTMLLabelElement>(null)
+  const coatDialog = useRef<HTMLDialogElement>(null)
+  const [hasCoat, setHasCoat] = useState(false)
+  const [amount, setAmount] = useState<number>()
   const [ready, setReady] = useState<Awaited<ReturnType<typeof prepare>>>()
   const [error, setError] = useState('')
   const [setup, setSetup] = useState(!initial.hop && (focusJoint || !model.draft.walk))
@@ -500,6 +503,7 @@ export function Motion({
       return ready.view.fitMotion(bounds)
     }
     if (!clip || setup) return ready.view.fitMotion()
+    ready.pose(w)
     const bounds = new Box3()
     for (let n = 0; n < frames; n++) {
       ready.stage.act(w, clip, n, false, model.draft.face)
@@ -536,11 +540,13 @@ export function Motion({
           initial,
           false,
           (n) => solve(initial, ready.stage.ends, poseAt(initial, authored, n, ready.stage.ends)).matrices,
-          authored.basis === '옆뷰 점프'
+          authored.basis === '옆뷰 점프',
+          authored.hemFollow
         )
       : editing || initial.hop
         ? []
         : ready.check(initial)
+    setHasCoat(!initial.hop && !initial.quadruped && !!ready.coat(initial))
     setJumps(checked.filter((i) => i.jump).map((i) => i.frame))
     setIssues(checked.filter((i) => !i.jump))
     showIssue(undefined)
@@ -782,7 +788,7 @@ export function Motion({
     stopAt((frame + delta + frames) % frames)
   }
   useEffect(() => {
-    if (setup || creating) return
+    if (setup || creating || amount !== undefined) return
     function shortcut(e: KeyboardEvent) {
       if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing || dragging()) return
       if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],[inert]'))
@@ -825,6 +831,32 @@ export function Motion({
     },
     w
   }
+  const savedAmount = (clip ?? w).hemFollow ?? 0
+  const coatButton = (hasCoat || savedAmount > 0) && (
+    <button className="coatButton" onClick={() => {
+      const hit = issue?.text === '옷 뚫림' ? issue : issues.find(i => i.text === '옷 뚫림')
+      stopAt(hit?.frame ?? frame)
+      if (hit) ready?.view.rotate(Math.atan2(hit.at.x, hit.at.z))
+      setAmount(savedAmount || 1)
+      coatDialog.current?.showModal()
+    }}>
+      옷자락 벌림{savedAmount > 0 && ' ' + Math.round(savedAmount * 100) + '%'}
+    </button>
+  )
+  useEffect(() => {
+    const source = canvas.current
+    if (!source || amount === undefined || !ready) return
+    const side = Math.min(source.width, source.height)
+    coatDialog.current?.querySelectorAll('canvas').forEach((c, i) => {
+      const hemFollow = i ? amount || undefined : undefined
+      const action = clip && { ...clip, hemFollow }
+      ready.paint(clip ? w : { ...w, hemFollow }, frame / frames, action, model.draft.face, carrying)
+      const ctx = c.getContext('2d')!
+      ctx.clearRect(0, 0, c.width, c.height)
+      ctx.drawImage(source, (source.width - side) / 2, (source.height - side) / 2, side, side, 0, 0, c.width, c.height)
+    })
+    ready.paint(w, frame / frames, clip, model.draft.face, carrying)
+  }, [amount, ready, w, clip, frame, model.draft.face, carrying])
   const warnings = g && !clip ? [] : [...new Set(issues.map((i) => i.frame))]
   return (
     <main className="editor motion" inert={checking}>
@@ -1278,11 +1310,11 @@ export function Motion({
                 )}
                 {walkControls
                   .filter(
-                    ([k]) => (k !== 'flare' || links.includes('Hem')) && (k !== 'swing' || !w.quadruped)
+                    ([k]) => (k !== 'flare' || (links.includes('Hem') && !w.hemFollow)) && (k !== 'swing' || !w.quadruped)
                   )
                   .map(([k, label, min, max]) => (
-                    <label key={k} className="knob" ref={k === 'flare' ? flare : undefined}>
-                      {label}
+                    <label key={k} className="knob">
+                      {k === 'flare' ? '고정 벌림' : label}
                       <input
                         type="range"
                         autoFocus={focusSway && k === 'sway'}
@@ -1312,9 +1344,7 @@ export function Motion({
                   ))}
                 <small>{links.includes('Tail') ? '머리와 꼬리가' : '머리가'} 몸을 따라옵니다.</small>
                 <hr />
-                {links.includes('Hem') && (
-                  <small>옷 뚫림은 다리와 발의 꼭짓점, 팔과 손의 중심만 검사해요.</small>
-                )}
+                {hasCoat && <small>밑단 위로 다리나 장화가 튀어나오는지 확인해요.</small>}
                 {issues.length ? (
                   <button
                     className="warning"
@@ -1323,15 +1353,6 @@ export function Motion({
                       play(false)
                       seek(next.frame)
                       showIssue(next)
-                      if (next.text === '옷 뚫림') {
-                        flare.current?.animate(
-                          [
-                            { background: 'var(--selected)', offset: 0.6 },
-                            { background: 'transparent', boxShadow: '0 0 0 4px transparent' }
-                          ],
-                          1600
-                        )
-                      }
                       ready?.view.rotate(Math.atan2(next.at.x, next.at.z))
                     }}
                   >
@@ -1343,11 +1364,12 @@ export function Motion({
                   <b>
                     {!ready
                       ? '검사하는 중…'
-                      : links.includes('Hem')
+                      : hasCoat
                         ? '24컷 검사 · 걸린 곳 없음'
                         : '24컷 발 닿음 검사 · 걸린 곳 없음'}
                   </b>
                 )}
+                {coatButton}
                 <button className="remove" onClick={() => save(null)}>
                   {clips.length
                     ? '걷기와 모든 동작 빼기'
@@ -1725,6 +1747,7 @@ export function Motion({
                   {issue ? issue.frame + 1 + '컷 · ' + issue.text : '확인할 컷 ' + warnings.length + '개'} ›
                 </button>
               )}
+              {coatButton}
               <small>
                 {jumps.length ? jumpRanges(jumps) + '컷 · 뛰는 중' : '◆ 정한 자세 · 좌우로 끌어 때를 바꿔요'}
               </small>
@@ -1732,6 +1755,29 @@ export function Motion({
           )}
         </div>
       )}
+      <dialog className="coatDialog" ref={coatDialog} onClose={() => setAmount(undefined)}>
+        <b>옷자락 벌림 · {activeMotion} · {frame + 1}컷</b>
+        <div className="coatShots">
+          <div>보정 전<canvas width="620" height="620" /></div>
+          <div>보정 후<canvas width="620" height="620" /></div>
+        </div>
+        <label>발 따라 벌리기
+          <input type="range" min="0" max="100" value={Math.round((amount ?? 0) * 100)}
+            onChange={e => setAmount(+e.target.value / 100)} />
+          {Math.round((amount ?? 0) * 100)}%
+        </label>
+        <div>
+          <small>{!clip && links.includes('Hem') && w.flare ? '0%로 내리면 걷기의 고정 벌림을 다시 써요.' : '0%로 내리면 보정이 꺼져요.'}</small>
+          <button onClick={() => coatDialog.current?.close()}>취소</button>
+          <button className="primary" disabled={amount === savedAmount} onClick={() => {
+            const next = { ...(clip ?? w), hemFollow: amount }
+            if (!amount) delete next.hemFollow
+            coatDialog.current?.close()
+            if ('keys' in next) applyGesture(next, true)
+            else commit(next)
+          }}>이 동작에 적용</button>
+        </div>
+      </dialog>
       <Status view={ready?.view}>
         <b>드래그</b> {setup ? '관절 이동' : '시점 회전'} <b>휠</b> 확대
         {!setup && !creating && (

@@ -1109,3 +1109,37 @@
     flex: none;
   }
 }
+.motion .coatDialog {
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+}
+.coatDialog::backdrop {
+  background: #0009;
+}
+.coatDialog label, .coatDialog > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.motion .coatDialog .coatShots {
+  text-align: center;
+  color: var(--subtle);
+}
+.motion .coatDialog canvas {
+  display: block;
+  background: var(--canvas);
+  margin-top: 6px;
+  width: min(43vw, 49vh, 380px);
+  height: auto;
+}
+.coatDialog input, .coatDialog small {
+  flex: 1;
+}
+.motion .coatButton {
+  color: var(--accent);
+  white-space: nowrap;
+}

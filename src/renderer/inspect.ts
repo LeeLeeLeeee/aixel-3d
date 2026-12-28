@@ -3,9 +3,12 @@ import { endpoints } from '../shared/solve'
 import type { Part } from '../shared/studio'
 
 export function surface(mesh: Mesh) {
+  return transformedSurface(mesh, mesh.matrixWorld)
+}
+export function transformedSurface(mesh: Mesh, matrix: Mesh['matrixWorld']) {
   const { index, attributes } = mesh.geometry
   const vertices = Array.from({ length: attributes.position.count }, (_, i) =>
-    new Vector3().fromBufferAttribute(attributes.position, i).applyMatrix4(mesh.matrixWorld)
+    new Vector3().fromBufferAttribute(attributes.position, i).applyMatrix4(matrix)
   )
   const point = (i: number) => vertices[index ? index.getX(i) : i]
   const faces = []

@@ -1,4 +1,5 @@
 import { Box3, Matrix3, Matrix4, Quaternion, Vector3 } from 'three'
+import { coatMotion, coatWeights } from '../shared/coat'
 import { endpoints, poseAt, solve } from '../shared/solve'
 import { gestureCuts, type Clip } from '../shared/gesture'
 import { readGlb } from './glb'
@@ -28,6 +29,10 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
   // Only a clip with actual squash needs a separate, scaled child of the rigid torso.
   const stretch = clips.some((c) => c.keys.some((k) => (k.stretch ?? 1) !== 1))
   const bones = stretch ? [...joints, 'Body' as const] : joints
+  // Split only the lower torso and hem weights between two children of each.
+  // Identity child tracks keep the original walk flare on clips without the correction.
+  const extra = w.hemFollow || clips.some((c) => c.hemFollow) ? (['Body', 'Body', 'Hem', 'Hem'] as const) : []
+  const skin = [...bones, ...extra]
   const shape = stretch ? joints.length : 0
   const nodes = json.nodes as object[]
   // Every clip moves toward +Z. Turn the chosen front there, as the game pictures do.
@@ -67,6 +72,20 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
           if (weight !== 1) ids[v * 4 + 1] = shape
           weights[v * 4] = weight
           weights[v * 4 + 1] = 1 - weight
+          if (extra.length && (w.links[name] === 'Body' || w.links[name] === 'Hem')) {
+            const [l, r] = coatWeights(w, p)
+            const child = bones.length + (w.links[name] === 'Hem' ? 2 : 0)
+            const shares = [
+              [index || shape, hem - l - r],
+              [shape, 1 - hem],
+              [child, l],
+              [child + 1, r]
+            ].filter(([, f]) => f > 0)
+            for (let k = 0; k < 4; k++) {
+              ids[v * 4 + k] = shares[k]?.[0] ?? 0
+              weights[v * 4 + k] = shares[k]?.[1] ?? 0
+            }
+          }
         } else p.applyNormalMatrix(normal)
         p.toArray().forEach((x, i) => bin.writeFloatLE(x, at + i * 4))
         bounds.expandByPoint(p)
@@ -88,6 +107,8 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
   for (const [i, j] of joints.entries()) {
     const children = joints.filter((k) => parent[k] === j).map((k) => start + joints.indexOf(k))
     if (stretch && j === 'Body') children.push(start + shape)
+    if (extra.length && j === 'Hem') children.push(start + bones.length + 2, start + bones.length + 3)
+    if (extra.length && j === 'Body' && !stretch) children.push(start + bones.length, start + bones.length + 1)
     nodes.push({ name: j, translation: offset(w, j).toArray(), children: children.length ? children : undefined })
     for (const path of ['translation', 'rotation', 'scale'] as const) {
       if (path === 'scale' && j !== 'Hem' && !(w.hop && j === 'Body')) continue
@@ -98,7 +119,10 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
     }
   }
   if (stretch) {
-    nodes.push({ name: 'BodyShape' })
+    nodes.push({
+      name: 'BodyShape',
+      children: extra.length ? [start + bones.length, start + bones.length + 1] : undefined
+    })
     for (const path of ['translation', 'scale']) {
       const output = add(
         'VEC3',
@@ -109,14 +133,49 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
       channels.push({ sampler, target: { node: start + shape, path } })
     }
   }
+  for (const [i, j] of extra.entries()) nodes.push({ name: j + 'Cloth' + (i % 2 ? 'R' : 'L') })
+  type Change = ReturnType<typeof coatMotion> | undefined
+  function clothTracks(
+    changes: Change[],
+    time: number,
+    samplers: object[],
+    channels: object[],
+    interpolation: string
+  ) {
+    for (const [i, j] of extra.entries()) {
+      for (const path of ['scale', 'translation']) {
+        const data = changes.flatMap((m) => {
+          if (path === 'scale') return m ? m.scale.clone().addScalar(1).toArray() : [1, 1, 1]
+          if (!m) return [0, 0, 0]
+          return new Vector3(...w.rest[j])
+            .sub(m.centre)
+            .multiply(m.scale)
+            .add(m.shift[i % 2])
+            .toArray()
+        })
+        const sampler = samplers.push({ input: time, output: add('VEC3', 3, data), interpolation }) - 1
+        channels.push({ sampler, target: { node: start + bones.length + i, path } })
+      }
+    }
+  }
+  if (extra.length)
+    clothTracks(
+      tracks.map((t) =>
+        w.hemFollow ? coatMotion(w, w.hemFollow, t.Body.matrix, t.KneeL.matrix, t.KneeR.matrix) : undefined
+      ),
+      input,
+      samplers,
+      channels,
+      'LINEAR'
+    )
   const inverseBindMatrices = add(
     'MAT4',
     16,
-    bones.flatMap((j) => new Matrix4().makeTranslation(...w.rest[j]).invert().elements)
+    skin.flatMap((j) => new Matrix4().makeTranslation(...w.rest[j]).invert().elements)
   )
   const scene = (json.scenes as { nodes: number[] }[])[0]
   scene.nodes.push(start)
-  json.skins = [{ joints: bones.map((_, i) => start + i), inverseBindMatrices, skeleton: start }]
+  json.skins = [{ joints: skin.map((_, i) => start + i), inverseBindMatrices, skeleton: start }]
   const animations = [{ name: 'Walk-loop', samplers, channels }]
   const ends = endpoints(parts)
   // Godot drops '-loop' on import, so a clip called Walk would take the walk's name.
@@ -129,9 +188,16 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
   }
   for (const clip of clips) {
     const times = [0]
+    const changes: Change[] = []
     const tracks = gestureCuts(clip).map(({ ms, frame: i }, cut) => {
       times.push(times[cut] + ms / 1000)
       const { matrices, body, scale } = solve(w, ends, poseAt(w, clip, i, ends))
+      if (extra.length)
+        changes.push(
+          clip.hemFollow
+            ? coatMotion(w, clip.hemFollow, matrices.Body, matrices.KneeL, matrices.KneeR)
+            : undefined
+        )
       // Undo inverse bind, then express each joint relative to its animated parent.
       const world = (j: (typeof joints)[number]) =>
         (j === 'Body' ? body : matrices[j]).clone().multiply(new Matrix4().makeTranslation(...w.rest[j]))
@@ -174,6 +240,8 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
     const sampler = samplers.push({ input, output: scale, interpolation: 'STEP' }) - 1
     channels.push({ sampler, target: { node: start + joints.indexOf('Hem'), path: 'scale' } })
     if (stretch) channels.push({ sampler, target: { node: start + shape, path: 'scale' } })
+    if (extra.length)
+      clothTracks([...changes, changes[changes.length - 1]], input, samplers, channels, 'STEP')
     animations.push({ name: title(clip.name), samplers, channels })
   }
   json.animations = animations

@@ -114,7 +114,7 @@ export async function photograph(
     )
     const covers = () =>
       eyes.flatMap((key) => eyeBlockers(visible, [key], camera, true).filter((hit) => !above.get(key)!.includes(hit)))
-    const { pose, ground: footprint } = rig(meshes)
+    const { pose, dress, ground: footprint } = rig(meshes)
     const origin = footprint(w)
     const directions = views[view].directions
     const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000)
@@ -168,7 +168,7 @@ export async function photograph(
     const priority = (c: (typeof clips)[number]) => Number(c.basis === '옆뷰 점프')
     const ordered = view === 'side' ? [...clips].sort((a, b) => priority(b) - priority(a)) : clips
     for (const clip of ordered) add(clip.name, clip)
-    const action = acts.size ? performancePose(scene, meshes, model.parts, w) : undefined
+    const action = acts.size ? performancePose(scene, meshes, model.parts, w, dress) : undefined
     const actor = action ? [...meshes, action.oval] : meshes
     const props = new Map<Gesture, { object: T.Object3D; meshes: T.Mesh[] }>()
     for (const gesture of acts.values()) {
