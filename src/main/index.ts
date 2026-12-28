@@ -66,8 +66,8 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
 function message(error: unknown) {
   if (!(error instanceof Error)) return '다시 시도해 주세요.'
   if ('code' in error && error.code === 'EEXIST') return '이미 보관함이 있습니다. 보관함 열기를 선택해 주세요.'
-  if (/EACCES|EPERM|EROFS/.test(error.message)) return '이 폴더에 쓸 권한이 없습니다.'
-  if (/ENOSPC/.test(error.message)) return '디스크 공간이 부족합니다.'
+  if (/EACCES|EPERM|EROFS|readonly database/.test(error.message)) return '이 폴더에 쓸 권한이 없습니다.'
+  if (/ENOSPC|disk is full/.test(error.message)) return '디스크 공간이 부족합니다.'
   return error.message
 }
 

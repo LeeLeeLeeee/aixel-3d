@@ -203,6 +203,8 @@ function Editor({ model, run, pending, saved }: EditorProps) {
     const edits = preview ? { ...draft.edits, [key]: { ...draft.edits[key], ...preview } } : draft.edits
     view?.update(edits, key)
   }, [view, draft, key, preview])
+  // Dragging back to the starting value fires no change event.
+  useEffect(() => setPreview(undefined), [key])
   function edit(value: Change) {
     void run({ op: 'edit', id, key, value }).finally(() => setPreview(undefined))
   }

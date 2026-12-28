@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, test } from 'vitest'
@@ -30,6 +30,28 @@ test('이름과 재질을 함께 복원하고, 되돌린 뒤 새로 편집해도
     const output = join(path, 'copy.glb')
     lib.save(id, output)
     expect(readFileSync(output).equals(readFileSync(file))).toBe(true)
+  } finally {
+    lib.close()
+    rmSync(path, { recursive: true })
+  }
+})
+
+test('만들다 멈춘 빈 보관함을 다시 만들고, 이름 표기가 달라도 원본을 지키며, 지워진 보관함에는 저장하지 않는다', () => {
+  const path = mkdtempSync(join(tmpdir(), 'studio-'))
+  writeFileSync(join(path, 'aixel-3d.sqlite'), '')
+  const lib = new Library(path, true)
+  try {
+    const file = join(path, '등.glb'.normalize('NFD'))
+    copyFileSync('tests/fixtures/lantern.glb', file)
+    const { id } = lib.import(file)
+    const edit = { id, op: 'edit', key: '10:0', value: { roughness: 0 } } as const
+    lib.change(edit)
+    // Only macOS treats both spellings as one file.
+    if (process.platform === 'darwin') {
+      expect(() => lib.save(id, join(path, '등.glb'.normalize('NFC')))).toThrow(/원본/)
+    }
+    rmSync(join(path, 'aixel-3d.sqlite'))
+    expect(() => lib.change(edit)).toThrow(/지워져/)
   } finally {
     lib.close()
     rmSync(path, { recursive: true })

@@ -21,7 +21,9 @@ function placeLabel(marker: HTMLDivElement, mesh: T.Mesh, camera: T.Camera, widt
   const point = new T.Vector3()
   const left = new T.Vector3(Infinity)
   const right = new T.Vector3(-Infinity)
-  for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+  const { count } = mesh.geometry.attributes.position
+  // This runs on every drag. Sampling is enough to place the label on a dense part.
+  for (let i = 0; i < count; i += Math.ceil(count / 5000)) {
     mesh.getVertexPosition(i, point).applyMatrix4(projection)
     if (point.x < left.x) left.copy(point)
     if (point.x > right.x) right.copy(point)

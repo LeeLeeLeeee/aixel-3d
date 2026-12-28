@@ -15,6 +15,15 @@ interface Document {
   materials?: Material[]
 }
 
+// Three.js cannot decode Draco here. The other two hold colors that an edit would not reach.
+const BLOCKED = ['KHR_draco_mesh_compression', 'KHR_materials_pbrSpecularGlossiness', 'KHR_materials_variants']
+
+export function checkEditable(bytes: Buffer) {
+  const used = readGlb(bytes).json.extensionsUsed
+  const found = Array.isArray(used) && BLOCKED.find((ext) => used.includes(ext))
+  if (found) throw new Error('아직 고칠 수 없는 GLB 확장입니다: ' + found + '.')
+}
+
 export function describe(bytes: Buffer) {
   const info = inspectGlb(bytes, { decodeTextures: true })
   const doc = readGlb(bytes).json as unknown as Document

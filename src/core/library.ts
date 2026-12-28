@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { edits, type Command, type Draft, type Edits, type LibraryView, type Model } from '../shared/studio'
-import { describe, exportModel } from './materials'
+import { checkEditable, describe, exportModel } from './materials'
 import { design, type Design } from '../shared/shapes'
 import { inspectGlb, MAX_GLB_BYTES } from './glb'
 
@@ -33,6 +33,8 @@ function append(h: History, next: Edits) {
 
 export class Library {
   private db: DatabaseSync
+  private file: string
+  private inode: number
   private active?: { model: Model; source: Buffer; history: History }
 
   constructor(
@@ -40,15 +42,19 @@ export class Library {
     create: boolean
   ) {
     const file = join(path, 'aixel-3d.sqlite')
-    if (create) closeSync(openSync(file, 'wx'))
-    if (!statSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error('3D 보관함을 찾을 수 없습니다.')
+    // An interrupted create leaves an empty file. Reuse it.
+    if (create && statSync(file, { throwIfNoEntry: false })?.size !== 0) closeSync(openSync(file, 'wx'))
+    const stat = statSync(file, { throwIfNoEntry: false })
+    if (!stat?.isFile()) throw new Error('3D 보관함을 찾을 수 없습니다.')
+    this.file = file
+    this.inode = stat.ino
     this.db = new DatabaseSync(file)
     try {
       // SQLite keeps the OS lock between commits, and releases it on process death.
       this.db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')
       if (create)
         this.db.exec(
-          'CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=1'
+          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=1; COMMIT'
         )
       if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 1)
         throw new Error('열 수 없는 보관함 형식입니다.')
@@ -68,6 +74,12 @@ export class Library {
     this.db.close()
   }
 
+  // SQLite keeps writing to a deleted file without an error.
+  private checkFile() {
+    if (statSync(this.file, { throwIfNoEntry: false })?.ino !== this.inode)
+      throw new Error('보관함이 옮겨지거나 지워져 저장하지 못했습니다. 앱을 다시 켜고 보관함을 열어 주세요.')
+  }
+
   list(): LibraryView {
     const rows = this.db
       .prepare("SELECT id,name,json_array_length(history,'$.versions') AS versions FROM models ORDER BY id DESC")
@@ -79,8 +91,10 @@ export class Library {
   }
 
   import(file: string) {
+    this.checkFile()
     if (statSync(file).size > MAX_GLB_BYTES) throw new Error('GLB 크기는 64 MiB까지입니다.')
     const source = readFileSync(file)
+    checkEditable(source)
     const info = describe(source)
     const name = basename(file, extname(file))
     const h: History = { steps: [{}], cursor: 0, versions: [] }
@@ -163,6 +177,7 @@ export class Library {
       else delete next[part.key]
       append(h, next)
     }
+    this.checkFile()
     this.db.prepare('UPDATE models SET history=? WHERE id=?').run(JSON.stringify(h), cmd.id)
     this.active.history = h
     return draft(h)
@@ -172,7 +187,12 @@ export class Library {
     if (!this.active || this.active.model.id !== id) throw new Error('모델을 다시 열어 주세요.')
     if (extname(file).toLowerCase() !== '.glb') throw new Error('파일 이름 끝에 .glb를 붙여 주세요.')
     const previous = statSync(file, { throwIfNoEntry: false })
-    if (previous && this.db.prepare('SELECT id FROM models WHERE source=?').get(realpathSync(file))) {
+    // Compare files, not paths: macOS ignores case and Unicode composition in names.
+    const original = this.db.prepare('SELECT source FROM models').all().some((row) => {
+      const stat = statSync(String(row.source), { throwIfNoEntry: false })
+      return previous && stat?.ino === previous.ino && stat.dev === previous.dev
+    })
+    if (original) {
       throw new Error('가져온 원본입니다. 다른 이름으로 저장해 주세요.')
     }
     const { source, history } = this.active

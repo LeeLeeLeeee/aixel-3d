@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import { readGlb } from '../src/core/glb'
 import { asArray, asRecord } from '../src/core/json'
-import { describe, exportModel, writeGlb } from '../src/core/materials'
+import { checkEditable, describe, exportModel, writeGlb } from '../src/core/materials'
 import { command } from '../src/shared/studio'
 
 const lantern = readFileSync('tests/fixtures/lantern.glb')
@@ -58,4 +58,11 @@ test('외부 파일을 요구하는 GLB와 범위를 벗어난 재질 입력을 
   for (const value of [{ roughness: 1.1 }, { color: 'red' }, { label: '  ' }]) {
     expect(command.safeParse({ op: 'edit', id: 1, key: '1:0', value }).success).toBe(false)
   }
+})
+
+test('화면에 못 띄우거나 고친 색이 닿지 않는 확장을 거부한다', () => {
+  const { json, bin } = readGlb(lantern)
+  json.extensionsUsed = ['KHR_materials_variants']
+  expect(() => checkEditable(writeGlb(json, bin))).toThrow(/KHR_materials_variants/)
+  expect(() => checkEditable(lantern)).not.toThrow()
 })
