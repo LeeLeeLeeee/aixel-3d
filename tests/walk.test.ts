@@ -204,8 +204,8 @@ test('고친 부위의 새 자식은 부모를 따르고 판별 관절과 동작
   }
 })
 
-test.each([2, 3, 4, 5, 6, 7, 8, 9, 10])(
-  '형식 %i 보관함은 읽을 때 그대로 두고 첫 수정 때 11로 올려 관절과 걷기를 따로 저장한다',
+test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])(
+  '형식 %i 보관함은 읽을 때 그대로 두고 첫 수정 때 12로 올려 관절과 걷기를 따로 저장한다',
   (version) => {
     const dir = mkdtempSync(join(tmpdir(), 'upgrade-'))
     const file = join(dir, 'aixel-3d.sqlite')
@@ -230,7 +230,7 @@ test.each([2, 3, 4, 5, 6, 7, 8, 9, 10])(
       next.change({ op: 'version', id })
       next.close()
       const db = new DatabaseSync(file)
-      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(11)
+      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(12)
       const h = JSON.parse(String(db.prepare('SELECT history FROM models').get()?.history))
       const step = h.versions[1]
       expect(step.rig).toMatchObject({ rest: proposal().rest, links: { Part_1: 'Head' } })
@@ -418,4 +418,38 @@ test('다리 없는 몸만 통째로 뛰며 착지·도약 때 부피와 한 번
   expect(sample(adjusted, 0.5).Body.position.y).toBeCloseTo(0.4 * w.hop!.size)
   expect(stepSize(adjusted)).toBe(stepSize(w))
   for (let i = 0; i < frames; i++) expect(sample(w, i / frames).Body.matrix.determinant()).toBeCloseTo(1)
+})
+
+test('누운 부위는 돌린 뒤의 높이로 몸 높이를 잰다', () => {
+  const [part] = mannequin()
+  const shape = { ...part.shape!, at: [0, 0.5, 0], size: [1, 4, 1], turn: [0, 0, 90] } as typeof part.shape
+  expect(suggestHop([{ ...part, name: '몸통', shape }], {})!.hop!.size).toBeCloseTo(1)
+})
+
+test('GLB의 앞도 게임 그림처럼 고른 앞 방향을 따른다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'front-'))
+  const lib = new Library(dir, true)
+  try {
+    const { id, parts, draft } = lib.create(created().first)
+    const w = suggestHop(parts, draft.edits)!
+    const centre = (front: number) => {
+      lib.change({ op: 'walk', id, walk: { ...w, hop: { ...w.hop!, front } } })
+      const file = join(dir, front + '.glb')
+      lib.save(id, file)
+      const { json } = readGlb(readFileSync(file))
+      return (json.accessors as { min?: number[]; max?: number[]; type: string }[])
+        .filter((a) => a.type === 'VEC3' && a.min)
+        .map((a) => new Vector3().fromArray(a.min!).add(new Vector3().fromArray(a.max!)).divideScalar(2))
+    }
+    const plain = centre(0)
+    expect(plain.some((p) => Math.abs(p.x) + Math.abs(p.z) > 0.01)).toBe(true)
+    // The side picked as front, +X at 90 degrees, ends up at +Z.
+    for (const [i, p] of centre(1).entries()) {
+      expect(p.z).toBeCloseTo(plain[i].x)
+      expect(p.x).toBeCloseTo(-plain[i].z)
+    }
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

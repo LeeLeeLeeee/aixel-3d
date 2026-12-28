@@ -125,10 +125,10 @@ export class Library {
       this.db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')
       if (create)
         this.db.exec(
-          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=11; COMMIT'
+          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=12; COMMIT'
         )
       const format = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (typeof format !== 'number' || format < 2 || format > 11)
+      if (typeof format !== 'number' || format < 2 || format > 12)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
@@ -153,10 +153,10 @@ export class Library {
       throw new Error('보관함이 옮겨지거나 지워져 저장하지 못했습니다. 앱을 다시 켜고 보관함을 열어 주세요.')
   }
 
-  // Older apps discard item and expression settings. Keep browsing existing libraries read-only.
+  // Older apps discard item, expression and hop settings. Keep browsing existing libraries read-only.
   private prepareWrite() {
     this.checkFile()
-    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 11) this.db.exec('PRAGMA user_version=11')
+    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 12) this.db.exec('PRAGMA user_version=12')
   }
 
   list(): LibraryView {

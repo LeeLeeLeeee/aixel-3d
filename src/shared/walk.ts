@@ -59,8 +59,15 @@ const paw = /발(?!톱|가락)|다리/
 export function suggestHop(parts: Part[], edits: Edits): Walk | undefined {
   if (!parts.length || parts.some((p) => !p.shape || /다리|장화|신발|구두|부츠|[왼오앞뒷뒤].*발$/.test(p.shape.group || p.name))) return
   const poses = parts.map((p) => edits[p.key]?.pose ?? p.shape!)
-  const top = Math.max(...poses.map((p) => p.at[1] + p.size[1] / 2))
-  const bottom = Math.min(...poses.map((p) => p.at[1] - p.size[1] / 2))
+  // A toe or a ring often lies on its side, so take the height it has after turning.
+  const spans = poses.map(({ at, size, turn = [0, 0, 0] }) => {
+    const [x, y, z] = turn.map((a) => (a * Math.PI) / 180)
+    const m = new Matrix4().makeRotationFromEuler(new Euler(x, y, z)).elements
+    const half = (Math.abs(m[1]) * size[0] + Math.abs(m[5]) * size[1] + Math.abs(m[9]) * size[2]) / 2
+    return [at[1] - half, at[1] + half]
+  })
+  const bottom = Math.min(...spans.map((s) => s[0]))
+  const top = Math.max(...spans.map((s) => s[1]))
   return walk.parse({
     hop: { size: top - bottom, height: 0.25, squash: 0.16, front: 0 },
     rest: Object.fromEntries(joints.map((j) => [j, [0, 0, 0]])),

@@ -30,6 +30,8 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
   const bones = stretch ? [...joints, 'Body' as const] : joints
   const shape = stretch ? joints.length : 0
   const nodes = json.nodes as object[]
+  // Every clip moves toward +Z. Turn the chosen front there, as the game pictures do.
+  const front = new Matrix4().makeRotationY((-(w.hop?.front ?? 0) * Math.PI) / 2)
   for (const [n, node] of doc.nodes.entries()) {
     const index = joints.indexOf(w.links[node.name])
     if (index < 0) throw new Error('관절이 연결되지 않은 부위가 있습니다.')
@@ -42,7 +44,7 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
       new Vector3().fromArray(translation),
       new Quaternion().fromArray(rotation),
       new Vector3().fromArray(scale)
-    )
+    ).premultiply(front)
     const normal = new Matrix3().getNormalMatrix(world)
     const attributes = doc.meshes[mesh].primitives[0].attributes
     const count = doc.accessors[attributes.POSITION].count
