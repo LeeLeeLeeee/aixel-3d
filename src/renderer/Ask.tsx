@@ -8,11 +8,12 @@ export function Ask({
   initial = ''
 }: {
   busy: boolean
-  submit: (request: string) => void
+  submit: (request: string, smooth: boolean) => void
   part?: string
   stop: () => void
   initial?: string
 }) {
+  const [smooth, setSmooth] = useState(true)
   const [request, setRequest] = useState(initial)
   const [elapsed, setElapsed] = useState(0)
   useEffect(() => {
@@ -27,9 +28,20 @@ export function Ask({
       className="ask"
       onSubmit={(e) => {
         e.preventDefault()
-        if (!busy && request.trim()) submit(request.trim())
+        if (!busy && request.trim()) submit(request.trim(), smooth)
       }}
     >
+      {!part && (
+        <select
+          aria-label="표면"
+          disabled={busy}
+          value={smooth ? 'smooth' : 'flat'}
+          onChange={(e) => setSmooth(e.target.value === 'smooth')}
+        >
+          <option value="smooth">매끈하게</option>
+          <option value="flat">각지게</option>
+        </select>
+      )}
       <input
         aria-label="만들 모습"
         disabled={busy}

@@ -1,3 +1,6 @@
+import { TransformControls } from 'three/addons/controls/TransformControls.js'
+import { inspect } from './inspect'
+import type { Pose } from '../shared/shapes'
 import { createOutline } from './outline'
 import * as T from 'three'
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
@@ -69,12 +72,21 @@ function dispose(scene: T.Object3D) {
   })
 }
 
+export type Mode = 'translate' | 'rotate' | 'scale'
+export interface CameraState {
+  angle: number
+  elevation: number
+  zoom: number
+  focus?: T.Vector3
+  frame?: { center: T.Vector3; span: number }
+}
 export async function createView(
   bytes: Uint8Array,
   generated: boolean,
   canvas: HTMLCanvasElement,
   game: HTMLCanvasElement,
   marker: HTMLDivElement,
+  state: CameraState,
   pick: (key: string) => void
 ) {
   const gltf = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
@@ -82,7 +94,13 @@ export async function createView(
   scene.add(gltf.scene)
   const objects = new Map<
     string,
-    { mesh: T.Mesh; material: T.MeshBasicMaterial | T.MeshStandardMaterial; color: T.Color; roughness: number }
+    {
+      matrix: T.Matrix4
+      mesh: T.Mesh
+      material: T.MeshBasicMaterial | T.MeshStandardMaterial
+      color: T.Color
+      roughness: number
+    }
   >()
   gltf.scene.traverse((mesh) => {
     if (!(mesh instanceof T.Mesh)) return
@@ -91,7 +109,9 @@ export async function createView(
       return
     const material = mesh.material.clone()
     mesh.material = material
+    mesh.updateMatrix()
     objects.set(key, {
+      matrix: mesh.matrix.clone(),
       mesh,
       material,
       color: material.color.clone(),
@@ -100,9 +120,12 @@ export async function createView(
   })
   if (!objects.size) throw new Error('이 모델에서 재질을 고를 수 없습니다.')
   const box = new T.Box3().setFromObject(gltf.scene, true)
-  const center = box.getCenter(new T.Vector3())
+
   const size = box.getSize(new T.Vector3())
-  const span = Math.max(size.x, size.y, size.z, 0.001)
+  const { span, center } = (state.frame ??= {
+    center: box.getCenter(new T.Vector3()),
+    span: Math.max(size.x, size.y, size.z, 0.001)
+  })
   const floor = shadow(Math.max(size.x, size.z, span * 0.3) * 1.55)
   floor.position.set(center.x, box.min.y, center.z)
   const sun = new T.DirectionalLight(0xfff3db, 2.25)
@@ -123,19 +146,49 @@ export async function createView(
     return c
   }
   const fixed = camera(0.68, 0.55, span * 2.1, 16 / 9)
-  let angle = 0.48,
-    elevation = 0.23,
-    zoom = 1
+  const handles = generated ? new TransformControls(fixed, canvas) : undefined
+  const overlay = new T.Scene()
+  if (handles) overlay.add(handles.getHelper())
+  handles?.setSize(0.74)
+  let commit: ((pose: Pose) => void) | undefined
+  let moved = false
+  handles?.addEventListener('objectChange', () => {
+    const obj = handles.object!
+    obj.position.clampScalar(-20, 20)
+    obj.scale.clampScalar(0.001, 20)
+    moved = true
+    draw()
+    preview.render(scene, fixed)
+  })
+  handles?.addEventListener('mouseUp', () => {
+    const obj = handles.object!
+    if (!moved) return
+    moved = false
+    const { x, y, z } = obj.rotation
+    const deg = T.MathUtils.radToDeg
+    commit?.({ at: obj.position.toArray(), size: obj.scale.toArray(), turn: [deg(x), deg(y), deg(z)] })
+  })
+  let { angle, elevation, zoom, focus } = state
+  let highlighted = new Set<T.Mesh>()
   let active: string | null = null
   let free: T.OrthographicCamera
   function draw() {
+    Object.assign(state, { angle, elevation, zoom, focus })
     const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1)
     free = camera(angle, elevation, (span * 1.33) / zoom / Math.min(1, aspect), aspect)
+    if (focus) free.position.add(focus).sub(center)
     renderer.render(scene, free)
     const selected = active && objects.get(active)
     marker.hidden = !selected
     if (!selected) return
-    outline.draw(scene, free, selected.mesh)
+    outline.draw(scene, free, highlighted)
+    if (handles?.object) {
+      handles.camera = free
+      renderer.autoClear = false
+      renderer.clearDepth()
+      renderer.render(overlay, free)
+      renderer.autoClear = true
+    }
     placeLabel(marker, selected.mesh, free, canvas.clientWidth, canvas.clientHeight)
   }
   const resize = new ResizeObserver(() => {
@@ -146,6 +199,7 @@ export async function createView(
   resize.observe(canvas)
   let drag: { x: number; y: number; angle: number; elevation: number; moved: boolean } | undefined
   canvas.onpointerdown = (e) => {
+    if (handles?.dragging) return
     canvas.setPointerCapture(e.pointerId)
     drag = { x: e.clientX, y: e.clientY, angle, elevation, moved: false }
   }
@@ -185,16 +239,48 @@ export async function createView(
     draw()
   }
   return {
+    inspect(eyes: string[]) {
+      return inspect(
+        Array.from(objects.values(), (o) => o.mesh),
+        eyes,
+        fixed
+      )
+    },
+    focus(key: string, gameAngle: boolean) {
+      const box = new T.Box3().setFromObject(objects.get(key)!.mesh, true)
+      focus = box.getCenter(new T.Vector3())
+      const offset = focus.clone().sub(center)
+      angle = gameAngle ? 0.68 : Math.atan2(offset.x, offset.z)
+      elevation = gameAngle ? 0.55 : T.MathUtils.clamp(Math.atan2(offset.y, Math.hypot(offset.x, offset.z)), -0.9, 0.9)
+      zoom = T.MathUtils.clamp(span / (box.getSize(new T.Vector3()).length() * 3), 1.4, 5)
+      draw()
+    },
     rotate(yaw?: number) {
+      focus = undefined
       angle = yaw ?? 0.48
       elevation = yaw === undefined ? 0.23 : 0
       zoom = 1
       draw()
     },
-    update(edits: Edits, selected: string | null) {
+    update(edits: Edits, selected: string, group: string[], mode: Mode | null, save: (pose: Pose) => void) {
+      commit = save
+      const target = objects.get(selected)
+      if (handles && target && mode) {
+        handles.setMode(mode)
+        handles.attach(target.mesh)
+      } else handles?.detach()
+      highlighted = new Set(group.map((k) => objects.get(k)!.mesh))
       active = selected
       for (const [key, obj] of objects) {
         const edit = edits[key]
+        if (generated) obj.matrix.decompose(obj.mesh.position, obj.mesh.quaternion, obj.mesh.scale)
+        if (edit?.pose) {
+          const { at, size, turn } = edit.pose
+          obj.mesh.position.fromArray(at)
+          obj.mesh.scale.fromArray(size)
+          const [x, y, z] = turn.map(T.MathUtils.degToRad)
+          obj.mesh.rotation.set(x, y, z)
+        }
         obj.material.color.copy(obj.color)
         if (edit?.color) obj.material.color.set(edit.color)
         if ('roughness' in obj.material) obj.material.roughness = edit?.roughness ?? obj.roughness
@@ -205,6 +291,7 @@ export async function createView(
     close() {
       resize.disconnect()
       canvas.onpointerdown = canvas.onpointermove = canvas.onpointerup = canvas.onpointercancel = canvas.onwheel = null
+      handles?.dispose()
       dispose(scene)
       outline.dispose()
       renderer.dispose()

@@ -35,7 +35,7 @@ export function createOutline(renderer: T.WebGLRenderer) {
   const quad = new FullScreenQuad(edge)
 
   return {
-    draw(scene: T.Scene, camera: T.Camera, selected: T.Mesh) {
+    draw(scene: T.Scene, camera: T.Camera, selected: Set<T.Mesh>) {
       const { width, height } = renderer.domElement
       mask.setSize(width, height)
       pixel.set(renderer.getPixelRatio() / width, renderer.getPixelRatio() / height)
@@ -43,7 +43,7 @@ export function createOutline(renderer: T.WebGLRenderer) {
       scene.traverse((mesh) => {
         if (!(mesh instanceof T.Mesh)) return
         originals.set(mesh, mesh.material)
-        mesh.material = mesh === selected ? white : material
+        mesh.material = selected.has(mesh) ? white : material
       })
       renderer.setRenderTarget(mask)
       renderer.render(scene, camera)

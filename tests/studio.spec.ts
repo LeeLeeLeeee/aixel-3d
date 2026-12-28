@@ -1,3 +1,5 @@
+import { Library } from '../src/core/library'
+import { created } from './created'
 import { test, expect } from '@playwright/test'
 import { _electron as electron, type ElectronApplication } from 'playwright'
 import { PNG } from 'pngjs'
@@ -150,6 +152,55 @@ test('등과 걷는 여울 · 판, 자동 저장, 두 창 잠금과 GLB 저장',
     for (const file of ['lantern.glb', 'walk.glb']) {
       expect(readFileSync(join(files, file)).equals(readFileSync(resolve('tests/fixtures', file)))).toBe(true)
     }
+  } finally {
+    await app.close()
+  }
+})
+
+test('만든 모델 · 묶음과 부위 선택, 표면 바꾸기, 다시 연 제안의 비교와 적용', async ({}, info) => {
+  const root = info.outputPath('created')
+  mkdirSync(root, { recursive: true })
+  const lib = new Library(root, true)
+  try {
+    const { first, next } = created()
+    lib.create(first)
+    const { id } = lib.create(first)
+    lib.propose(id, 1, next)
+  } finally {
+    lib.close()
+  }
+  const app = await electron.launch({ args: ['.', '--user-data-dir=' + info.outputPath('profile')] })
+  try {
+    const w = await app.firstWindow()
+    const btn = (name: string) => w.getByRole('button', { name, exact: true })
+    await choose(app, root)
+    await btn('보관함 열기').click()
+    await expect(w.getByLabel('표면', { exact: true })).toHaveValue('smooth')
+    await w.locator('.asset').last().click()
+    await expect(w.locator('.checks')).toBeVisible()
+    const pick = () => w.locator('section canvas').click({ position: { x: 480, y: 218 } })
+    await pick()
+    await expect(w.getByLabel('묶음', { exact: true })).toHaveValue('Part_1')
+    await expect(btn('이 부위만 고치기')).toBeVisible()
+    await pick()
+    await expect(w.getByLabel('부위', { exact: true })).toHaveValue('Part_1')
+    await btn('이동').click()
+    await expect(btn('이동')).toHaveAttribute('aria-pressed', 'true')
+    await w.getByLabel('전체 표면').selectOption('flat')
+    await expect(w.getByLabel('전체 표면')).toHaveValue('flat')
+    await btn('되돌리기').click()
+    await expect(w.getByLabel('전체 표면')).toHaveValue('smooth')
+    await btn('보관함').click()
+    await w.locator('.asset').first().click()
+    await expect(w.locator('footer')).toContainText('다른 부위 1개 그대로')
+    await btn('고치기 전').click()
+    await expect(w.getByLabel('부위', { exact: true }).locator('option')).toContainText(['묶음 전체', '얼굴', '눈'])
+    await btn('고친 뒤').click()
+    await btn('적용').click()
+    await w.getByLabel('묶음', { exact: true }).selectOption('Part_1')
+    await expect(w.getByLabel('부위', { exact: true }).locator('option')).toContainText(['묶음 전체', '얼굴', '코'])
+    await btn('되돌리기').click()
+    await expect(w.getByLabel('부위', { exact: true }).locator('option')).toContainText(['묶음 전체', '얼굴', '눈'])
   } finally {
     await app.close()
   }
