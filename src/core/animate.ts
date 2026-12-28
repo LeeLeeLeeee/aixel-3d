@@ -1,0 +1,96 @@
+import { Box3, Matrix3, Matrix4, Quaternion, Vector3 } from 'three'
+import { readGlb } from './glb'
+import { writeGlb } from './materials'
+import type { Generated } from './compare'
+import { joints, hemWeight, parent, offset, frames, sample, type Walk } from '../shared/walk'
+
+// Only our generated meshes reach here. Each has its own packed POSITION and NORMAL.
+export function animate(bytes: Buffer, w: Walk) {
+  const { json, bin } = readGlb(Buffer.from(bytes))
+  const doc = json as unknown as Generated
+  const chunks = [bin]
+  let length = bin.length
+  const views = json.bufferViews as object[],
+    accessors = json.accessors as object[]
+  function add(type: string, width: number, values: number[], extra: object = {}, byte = false) {
+    const data = byte ? Buffer.from(values) : Buffer.from(new Float32Array(values).buffer)
+    const bufferView = views.push({ buffer: 0, byteLength: data.length, byteOffset: length }) - 1
+    chunks.push(data)
+    length += data.length
+    return (
+      accessors.push({ bufferView, componentType: byte ? 5121 : 5126, count: values.length / width, type, ...extra }) -
+      1
+    )
+  }
+  const nodes = json.nodes as object[]
+  for (const [n, node] of doc.nodes.entries()) {
+    const index = joints.indexOf(w.links[node.name])
+    if (index < 0) throw new Error('관절이 연결되지 않은 부위가 있습니다.')
+    const { translation, rotation, scale, name, mesh } = node as typeof node & {
+      translation: number[]
+      rotation: number[]
+      scale: number[]
+    }
+    const world = new Matrix4().compose(
+      new Vector3().fromArray(translation),
+      new Quaternion().fromArray(rotation),
+      new Vector3().fromArray(scale)
+    )
+    const normal = new Matrix3().getNormalMatrix(world)
+    const attributes = doc.meshes[mesh].primitives[0].attributes
+    const count = doc.accessors[attributes.POSITION].count
+    const weights = Array(count * 4).fill(0),
+      ids = Array(count * 4).fill(0)
+    for (const key of ['POSITION', 'NORMAL']) {
+      const acc = doc.accessors[attributes[key]],
+        view = doc.bufferViews[acc.bufferView]
+      const start = (acc.byteOffset ?? 0) + (view.byteOffset ?? 0)
+      const bounds = new Box3()
+      for (let v = 0; v < acc.count; v++) {
+        const at = start + v * (view.byteStride ?? 12)
+        const p = new Vector3(bin.readFloatLE(at), bin.readFloatLE(at + 4), bin.readFloatLE(at + 8))
+        if (key === 'POSITION') {
+          p.applyMatrix4(world)
+          ids[v * 4] = index
+          const weight = w.links[name] === 'Hem' ? hemWeight(w, p.y) : 1
+          weights[v * 4] = weight
+          weights[v * 4 + 1] = 1 - weight // joint 0 is Body
+        } else p.applyNormalMatrix(normal)
+        p.toArray().forEach((x, i) => bin.writeFloatLE(x, at + i * 4))
+        bounds.expandByPoint(p)
+      }
+      if (key === 'POSITION') Object.assign(acc, { min: bounds.min.toArray(), max: bounds.max.toArray() })
+    }
+    attributes.WEIGHTS_0 = add('VEC4', 4, weights)
+    attributes.JOINTS_0 = add('VEC4', 4, ids, {}, true)
+    nodes[n] = { name, mesh, skin: 0 }
+  }
+  const start = doc.nodes.length
+  const tracks = Array.from({ length: frames + 1 }, (_, i) => sample(w, i / frames))
+  const times = tracks.map((_, i) => (2 * i) / (frames * w.rate))
+  const input = add('SCALAR', 1, times, { min: [0], max: [2 / w.rate] })
+  const samplers: object[] = [],
+    channels: object[] = []
+  for (const [i, j] of joints.entries()) {
+    const children = joints.filter((k) => parent[k] === j).map((k) => start + joints.indexOf(k))
+    nodes.push({ name: j, translation: offset(w, j).toArray(), children: children.length ? children : undefined })
+    for (const path of ['translation', 'rotation', 'scale'] as const) {
+      if (path === 'scale' && j !== 'Hem') continue
+      const data = tracks.flatMap((t) => t[j][path === 'translation' ? 'position' : path].toArray())
+      const output = path === 'rotation' ? add('VEC4', 4, data) : add('VEC3', 3, data)
+      const sampler = samplers.push({ input, output, interpolation: 'LINEAR' }) - 1
+      channels.push({ sampler, target: { node: start + i, path } })
+    }
+  }
+  const inverseBindMatrices = add(
+    'MAT4',
+    16,
+    joints.flatMap((j) => new Matrix4().makeTranslation(...w.rest[j]).invert().elements)
+  )
+  const scene = (json.scenes as { nodes: number[] }[])[0]
+  scene.nodes.push(start)
+  json.skins = [{ joints: joints.map((_, i) => start + i), inverseBindMatrices, skeleton: start }]
+  json.animations = [{ name: 'Walk-loop', samplers, channels }]
+  json.buffers = [{ byteLength: length }]
+  return writeGlb(json, Buffer.concat(chunks))
+}

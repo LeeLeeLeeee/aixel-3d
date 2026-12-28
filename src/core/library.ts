@@ -1,3 +1,5 @@
+import { animate } from './animate'
+import { bind, walk } from '../shared/walk'
 import { shade } from './shading'
 import { DatabaseSync } from 'node:sqlite'
 import { closeSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -12,7 +14,12 @@ import type { Target } from './design'
 import { design, family, type Design } from '../shared/shapes'
 import { inspectGlb, MAX_GLB_BYTES } from './glb'
 
-const snapshot = z.object({ build: z.int().nonnegative(), smooth: z.boolean().nullable(), edits })
+const snapshot = z.object({
+  build: z.int().nonnegative(),
+  smooth: z.boolean().nullable(),
+  walk: walk.optional(),
+  edits
+})
 const history = z.object({
   original: z.int().nonnegative(),
   steps: z.array(snapshot).min(1),
@@ -179,6 +186,7 @@ export class Library {
       const state = initial(Number(pending.id))
       state.steps[0].smooth = model.draft.smooth
       const next = this.built(id, model.name, state)
+      if (model.draft.walk) next.draft.walk = bind(model.draft.walk, next.parts)
       const changed = family(
         next.parts.map((p) => p.shape!),
         target
@@ -255,7 +263,7 @@ export class Library {
     try {
       if (apply) {
         const h = structuredClone(this.active.history)
-        append(h, { build, smooth, edits })
+        append(h, { build, smooth, edits, ...(proposal.model.draft.walk ? { walk: proposal.model.draft.walk } : {}) })
         this.writeHistory(id, h)
         this.db.prepare('UPDATE builds SET pending=0 WHERE id=?').run(build)
       } else this.db.prepare('DELETE FROM builds WHERE id=?').run(build)
@@ -277,6 +285,13 @@ export class Library {
     if (cmd.op === 'restore') {
       const next = cmd.version === 0 ? { build: h.original, smooth: null, edits: {} } : h.versions[cmd.version - 1]
       if (!next) throw new Error('해당 판을 찾을 수 없습니다.')
+      append(h, next)
+    }
+    if (cmd.op === 'walk') {
+      if (!this.active.model.creation) throw new Error('앱에서 만든 두 발 모델을 고르세요.')
+      const next = { ...h.steps[h.cursor] }
+      if (cmd.walk) next.walk = bind(cmd.walk, this.active.model.parts)
+      else delete next.walk
       append(h, next)
     }
     if (cmd.op === 'shade' && this.active.model.creation) append(h, { ...h.steps[h.cursor], smooth: cmd.smooth })
@@ -321,7 +336,9 @@ export class Library {
       throw new Error('가져온 원본입니다. 다른 이름으로 저장해 주세요.')
     }
     const { source, history } = this.active
-    const bytes = exportModel(source, history.steps[history.cursor].edits)
+    const step = history.steps[history.cursor]
+    const edited = exportModel(source, step.edits)
+    const bytes = step.walk ? animate(edited, step.walk) : edited
     const temp = file + '.' + randomUUID() + '.tmp'
     try {
       writeFileSync(temp, bytes, { flag: 'wx', flush: true })

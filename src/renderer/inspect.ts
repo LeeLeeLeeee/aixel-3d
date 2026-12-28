@@ -1,6 +1,6 @@
 import { Box3, Mesh, Ray, Raycaster, Triangle, Vector2, Vector3, type Camera } from 'three'
 
-function surface(mesh: Mesh) {
+export function surface(mesh: Mesh) {
   const { index, attributes } = mesh.geometry
   const vertices = Array.from({ length: attributes.position.count }, (_, i) =>
     new Vector3().fromBufferAttribute(attributes.position, i).applyMatrix4(mesh.matrixWorld)
@@ -11,7 +11,7 @@ function surface(mesh: Mesh) {
     const tri = new Triangle(point(i), point(i + 1), point(i + 2))
     faces.push({ tri, box: new Box3().setFromPoints([tri.a, tri.b, tri.c]) })
   }
-  return { key: mesh.name, faces, box: new Box3().setFromPoints(vertices) }
+  return { key: mesh.name, vertices, faces, box: new Box3().setFromPoints(vertices) }
 }
 type Surface = ReturnType<typeof surface>
 const ray = new Ray()
@@ -27,7 +27,7 @@ function crosses(a: Vector3, b: Vector3, t: Triangle) {
 function intersects(a: Triangle, b: Triangle) {
   return crosses(a.a, a.b, b) || crosses(a.b, a.c, b) || crosses(a.c, a.a, b)
 }
-function inside(point: Vector3, s: Surface) {
+export function inside(point: Vector3, s: Surface) {
   if (!s.box.containsPoint(point)) return false
   ray.origin.copy(point)
   ray.direction.set(1, 0.387, 0.647).normalize()

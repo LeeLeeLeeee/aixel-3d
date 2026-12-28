@@ -1,3 +1,4 @@
+import { walk, type Walk } from './walk'
 import { pose, type Shape } from './shapes'
 import { z } from 'zod'
 
@@ -28,6 +29,7 @@ export interface Asset {
   versions: number
 }
 export interface Draft {
+  walk?: Walk
   build: number
   smooth: boolean | null
   edits: Edits
@@ -68,6 +70,7 @@ export const command = z.union([
   z.object({ op: z.literal('save'), id: z.int().positive() }),
   z.object({ op: z.enum(['undo', 'redo', 'version']), id: z.int().positive() }),
   z.object({ op: z.literal('restore'), id: z.int().positive(), version: z.int().nonnegative() }),
+  z.object({ op: z.literal('walk'), id: z.int().positive(), walk: walk.nullable() }),
   z.object({ op: z.literal('shade'), id: z.int().positive(), smooth: z.boolean() }),
   z.object({ op: z.literal('edit'), id: z.int().positive(), key: z.string(), value: change })
 ])
