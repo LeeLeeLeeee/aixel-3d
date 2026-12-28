@@ -774,3 +774,202 @@
 .timeline:has(.strike) .ticks i {
   top: -96px;
 }
+.poseName {
+  display: flex;
+  align-items: center;
+}
+.poseName button,
+.timeline .row .cycle {
+  border: 0;
+  background: transparent;
+  color: var(--subtle);
+  padding: 0 5px;
+  height: 21px;
+  font-size: 12px;
+}
+.poseName button:first-child {
+  font-size: 18px;
+  width: 24px;
+}
+.poseName button:hover,
+.timeline .row .cycle:hover {
+  background: var(--panel);
+}
+.poseName button[aria-pressed='true'],
+.timeline .row .cycle[aria-pressed='true'] {
+  color: var(--accent);
+}
+.timeline:has(.diamonds) .row small:first-of-type {
+  margin-left: 0;
+}
+.diamonds button {
+  grid-row: 1;
+}
+.diamonds i.hollow {
+  background: none;
+  border: 1px solid var(--subtle);
+}
+.diamonds i.dim {
+  width: 5px;
+  height: 5px;
+  background: #6b6b6b;
+}
+.diamonds .ghost {
+  grid-row: 1;
+  place-self: center;
+  background: none;
+  border: 1px dashed var(--accent);
+  pointer-events: none;
+}
+.timeline:has(.diamonds) {
+  position: relative;
+}
+.timeline.expanded:has(.diamonds) {
+  grid-template-columns: 84px 1fr;
+  grid-template-rows: 30px 24px;
+  grid-auto-rows: 20px;
+  gap: 1px 8px;
+  padding-block: 4px 7px;
+}
+.timeline.expanded .ticks {
+  grid-row: 2;
+}
+.timeline.expanded .ticks button {
+  padding: 0 0 3px;
+}
+.timeline.expanded .ticks button::before {
+  top: auto;
+  bottom: 0;
+}
+.timeline.expanded .ticks i {
+  top: 100%;
+  bottom: -210px;
+  width: 1px;
+  z-index: 1;
+  opacity: 0.9;
+}
+.timeline.expanded:has(.strike) .ticks i {
+  bottom: -231px;
+}
+.timeline.expanded .ticks i:before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -4px;
+  background: var(--accent);
+  height: 6px;
+  width: 9px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.timeline.expanded .track,
+.timeline.expanded .trackName,
+.timeline.expanded .track button {
+  height: 20px;
+  border-radius: 2px;
+}
+.timeline.expanded .track {
+  background-color: #141414;
+  background-image: linear-gradient(to right, #292929 1px, transparent 1px);
+  background-size: 16.66666667% 100%;
+}
+.timeline.expanded .diamonds button {
+  border: none;
+  background: transparent;
+}
+.timeline.expanded .diamonds button:hover {
+  background: var(--selected);
+}
+.timeline.expanded .trackName {
+  justify-content: start;
+  padding-left: 10px;
+  gap: 4px;
+}
+.timeline.expanded .trackName.part {
+  padding-left: 15px;
+  color: var(--muted);
+}
+.timeline.expanded .trackName.part b {
+  color: var(--accent);
+  font-size: 11px;
+}
+.timeline.expanded .trackName[aria-pressed='true'],
+.timeline.expanded .track.active {
+  background-color: #30231f;
+  color: var(--accent);
+}
+.timeline.expanded .trackName[aria-pressed='true'] {
+  box-shadow: inset 2px 0 var(--accent);
+}
+.timeline.expanded .diamonds i:not(.dim) {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+}
+.timeline.expanded .diamonds [aria-pressed='true'] i {
+  position: relative;
+  z-index: 2;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px #30231f;
+}
+.timeline.expanded .insert {
+  position: absolute;
+  left: 345px;
+  top: 6px;
+  gap: 10px;
+}
+.timeline.expanded .insert small {
+  display: none;
+}
+.timeline .dragTime {
+  position: absolute;
+  top: 6px;
+  right: 14px;
+  background: var(--canvas);
+  padding: 6px;
+  color: var(--accent);
+  font-size: 12px;
+}
+.motion .delay .split button {
+  height: 25px;
+}
+.motion .delay small {
+  font-size: 11px;
+  display: block;
+  margin-top: 4px;
+}
+.motion .delay b {
+  color: var(--accent);
+}
+.motion:has(.expanded) aside .follow {
+  min-height: 26px;
+}
+.motion:has(.expanded) .rail {
+  gap: 0;
+}
+.timeline.expanded .row .dragNote {
+  margin-left: auto;
+}
+.timeline.expanded .insert .warning {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.poseActions .repeatPair {
+  flex: 1;
+  padding-inline: 4px;
+}
+.motion .delay small span {
+  display: block;
+  color: var(--accent);
+}
+@media (max-height: 820px) {
+  .motion:has(.expanded) aside:has(.delay) {
+    gap: 2px;
+    padding-block: 6px;
+  }
+  .motion:has(.expanded) aside:has(.delay) :is(.easing > button, .poseActions button, .split > button) {
+    min-height: 26px;
+    height: 26px;
+  }
+}

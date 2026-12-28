@@ -1,0 +1,112 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, test } from 'vitest'
+import { Library } from '../src/core/library'
+import { between, clip, newClip, standingKey, type Clip } from '../src/shared/gesture'
+import { delay, delayChanges, deletePose, easePose, putPose, rowKeys, samplePose } from '../src/shared/tracks'
+import { created, proposal } from './created'
+
+function swing(): Clip {
+  return {
+    ...newClip('공격'),
+    strike: 11,
+    keys: [0, 7, 9, 11, 13, 16, 19, 23].map((frame) => ({
+      ...standingKey(frame),
+      tailTurn: frame,
+      turn: { Head: [0, frame / 100, 0] },
+      move: { ElbowR: [0, frame / 20, 0] }
+    }))
+  }
+}
+
+test('손과 타격은 그대로, 머리와 꼬리는 다른 컷에 멈춘다', () => {
+  const c = swing()
+  const shifted = clip.parse(delay(delay(c, 'Head', 1), 'Tail', 2))
+  expect(shifted.strike).toBe(11)
+  expect(samplePose(shifted, 11).move.ElbowR).toEqual(c.keys[3].move.ElbowR)
+  expect(samplePose(shifted, 12).turn.Head).toEqual(c.keys[3].turn.Head)
+  expect(samplePose(shifted, 13).tailTurn).toBe(11)
+  for (let i = 0; i < 24; i++) {
+    expect(samplePose(c, i)).toEqual(between(c.keys, i))
+    expect(samplePose(shifted, i).move).toEqual(between(c.keys, i).move)
+  }
+  expect(delay(delay(shifted, 'Head', 0), 'Tail', 0)).toEqual(c)
+})
+
+test('꼬리 점을 옮기고 잇는 방법을 바꿔도 다른 줄은 유지한다', () => {
+  const c = delay(swing(), 'Head', 1)
+  const key = rowKeys(c, 'Tail')[3]
+  const moved = putPose(c, 'Tail', { ...key, frame: 12 }, 11)
+  const changed = clip.parse(easePose(moved, 'Tail', rowKeys(moved, 'Tail')[3], 'quick'))
+  expect(changed.delays).toEqual({ Head: 1 })
+  expect(changed.keys.find((k) => k.frame === 12)?.parts).toEqual({ Tail: 'quick' })
+  expect(samplePose(changed, 12).tailTurn).toBe(11)
+  expect(samplePose(changed, 12.5).tailTurn).toBe(12.5)
+  expect(deletePose(changed, 'Tail', 12).keys.some((k) => k.frame === 12)).toBe(false)
+  for (let n = 0; n < 24; n++) {
+    expect(samplePose(changed, n).turn).toEqual(samplePose(c, n).turn)
+    expect(samplePose(changed, n).move).toEqual(samplePose(c, n).move)
+  }
+})
+
+test('끝을 넘는 점을 합쳐도 0으로 복구되고, 반복이면 24컷 전체가 돈다', () => {
+  const c = swing()
+  c.keys.splice(-1, 0, { ...standingKey(22), tailTurn: 42 })
+  const once = delay(c, 'Tail', 4)
+  expect(rowKeys(once, 'Tail').map((k) => k.frame)).toEqual([0, 11, 13, 15, 17, 20, 23])
+  expect(samplePose(once, 23).tailTurn).toBe(23)
+  expect(delay(once, 'Tail', 0)).toEqual(c)
+  for (let cuts = 1; cuts <= 4; cuts++) {
+    const loop = delay({ ...c, loop: true }, 'Tail', cuts)
+    for (let i = 0; i < 24; i++)
+      expect(samplePose(loop, i).tailTurn).toBe(samplePose(c, (i + 24 - cuts) % 24).tailTurn)
+  }
+})
+
+test('부위 편집과 형식 변경은 함께 저장하고, 되돌려도 기록을 새 형식에 남긴다', () => {
+  const root = mkdtempSync(join(tmpdir(), 'track-'))
+  let lib = new Library(root, true)
+  const db = lib['db']
+  const version = () => db.prepare('PRAGMA user_version').get()?.user_version
+  try {
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'Head', Part_2: 'Head', Part_3: 'Body' }
+    lib.change({ op: 'walk', id, walk })
+    const basic = { op: 'clips' as const, id, clips: [swing()] }
+    lib.change(basic)
+    expect(version()).toBe(12)
+    const changed = { ...basic, clips: [delay(swing(), 'Tail', 2)] }
+    expect(lib.needsTrackFormat(changed.clips)).toBe(true)
+    db.exec("CREATE TRIGGER fail BEFORE UPDATE ON models BEGIN SELECT RAISE(ABORT,'stop'); END")
+    expect(() => lib.change(changed)).toThrow(/stop/)
+    expect(version()).toBe(12)
+    db.exec('DROP TRIGGER fail')
+    lib.change(changed)
+    expect(version()).toBe(13)
+    expect(lib.change({ op: 'undo', id }).clips).toEqual(basic.clips)
+    expect(version()).toBe(13)
+    lib.close()
+    lib = new Library(root, false)
+    lib.load(id)
+    expect(lib.change({ op: 'redo', id }).clips).toEqual(changed.clips)
+  } finally {
+    lib.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('같은 자세를 옮기면 알리고, 실제 회전이나 반복 경계가 달라지면 알리지 않는다', () => {
+  const c = swing()
+  for (const k of c.keys) {
+    delete k.tailTurn
+    if (k.frame && k.frame < 23) k.tailBehind = true
+  }
+  expect(delayChanges(c, 'Tail', 2)).toBe(false)
+  expect(delayChanges(c, 'KneeR', 4)).toBe(false)
+  expect(delayChanges(c, 'Head', 1)).toBe(true)
+  expect(delayChanges({ ...c, loop: true }, 'Tail', 2)).toBe(true)
+  c.keys[2].tailTurn = 20
+  expect(delayChanges(c, 'Tail', 2)).toBe(true)
+})

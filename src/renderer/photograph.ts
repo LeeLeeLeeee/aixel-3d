@@ -1,3 +1,4 @@
+import { samplePose } from '../shared/tracks'
 import * as T from 'three'
 import {
   angle,
@@ -15,7 +16,6 @@ import { itemModel } from './heldModel'
 import {
   type Gesture,
   custom,
-  between,
   gestureTimes,
   gestureName,
   pairTitle,
@@ -139,6 +139,7 @@ export async function photograph(
           view === 'side' && custom(gesture) && gesture.basis === '옆뷰 점프'
             ? Array.from({ length: 24 }, (_, i) => i === 0 || i === 23)
             : undefined,
+        ...(custom(gesture) && gesture.loop && { loop: true }),
         strike: custom(gesture) ? gesture.strike : undefined,
         directions: []
       }
@@ -183,7 +184,7 @@ export async function photograph(
     function turn(dir: Direction, motion: MotionPictures, i: number) {
       const { yaw, elevation } = angle(view, dir)
       const gesture = acts.get(motion)
-      const side = view === 'quarter' && custom(gesture) ? (between(gesture.keys, i).quarterTurn ?? 0) : 0
+      const side = view === 'quarter' && custom(gesture) ? (samplePose(gesture, i).quarterTurn ?? 0) : 0
       const swing = Math.sign(Math.sin(2 * yaw)) * T.MathUtils.degToRad(side)
       camera.position.setFromSphericalCoords(100, Math.PI / 2 - elevation, front - yaw - swing)
       camera.position.add(origin)

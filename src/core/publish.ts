@@ -153,6 +153,7 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
       count: frameCount,
       directions,
       durations,
+      loop,
       strike,
       grounded
     } of p.motions) {
@@ -181,7 +182,7 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
             ? frameCount > 1 || undefined
             : ofName === '기준그림'
               ? undefined
-              : false,
+              : loop ?? false,
         ...(i ? { of: ofName, dir } : {})
       }
       const saved = findMotion.get(id, source, source)

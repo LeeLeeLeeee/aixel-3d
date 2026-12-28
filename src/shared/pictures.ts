@@ -49,6 +49,7 @@ const motion = z
     cycle: z.enum(['대기', '걷기']).optional(),
     count: z.literal([1, ...counts]),
     grounded: z.array(z.boolean()).optional(),
+    loop: z.literal(true).optional(),
     strike: z.int().min(0).max(23).optional(),
     durations: z.array(z.int().min(20).max(60000)),
     directions: z.array(z.object({ png: z.instanceof(Uint8Array), strides: z.array(z.number().min(1)).optional() }))

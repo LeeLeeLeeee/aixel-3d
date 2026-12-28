@@ -30,11 +30,12 @@ import {
   conflictsWithPair,
   renameClip,
   newClip,
-  setKey,
+  type Track,
   type Clip
 } from '../shared/gesture'
 import { performancePose } from './gesture'
-import { PosePins, PosePanel, KeyTrack, type Controls } from './KeyPose'
+import { rowKeys, putPose } from '../shared/tracks'
+import { label, PosePins, PosePanel, KeyTrack, type Controls } from './KeyPose'
 import './motion.css'
 
 const humanNames: Record<Joint, string> = {
@@ -383,6 +384,8 @@ export function Motion({
   // Text pasted from a file name can hold decomposed Hangul.
   const typed = nameInput.trim().normalize('NFC')
   const [controls, update] = useState<Controls>({ id: 'ElbowR', rotate: false, jump: false })
+  const [expanded, expand] = useState(false)
+  const [row, selectRow] = useState<Track>()
   const [sample, sampleAt] = useState<{ clip: Clip; frame: number }>()
   const clips = model.draft.clips ?? []
   const selected = clips.find((c) => c.name === clipName)
@@ -600,10 +603,15 @@ export function Motion({
     const start = performance.now()
     let timer = 0
     const times = g && gestureTimes(g)
+    const cycle = clip?.loop && times && times.reduce((a, b) => a + b, 0)
     function tick(now: number) {
       if (times) {
         let elapsed = now - start
         let current = frame
+        if (cycle) {
+          elapsed = (elapsed + times.slice(0, frame).reduce((a, b) => a + b, 0)) % cycle
+          current = 0
+        }
         while (current < frames && elapsed >= times[current]) elapsed -= times[current++]
         seek(Math.min(frames - 1, current))
         if (current === frames) {
@@ -662,7 +670,7 @@ export function Motion({
   }
   // An older gesture keeps its letter and smile implicit. Spelling them out is not an edit.
   const chosen = (v: Gesture) => JSON.stringify([attached(v, w.quadruped), expressionOf(v, w.quadruped)])
-  function applyGesture(next: Gesture, finished: boolean) {
+  function applyGesture(next: Gesture | Clip, finished: boolean) {
     const saved = model.draft.gesture
     if (finished && custom(next) && JSON.stringify(selected) === JSON.stringify(next))
       return adjust(undefined)
@@ -681,6 +689,7 @@ export function Motion({
   }
   const drag = useRef<{ x: number; y: number; start: Vector3 } | undefined>(undefined)
   function switchMotion(name: string) {
+    selectRow(undefined)
     notify('')
     choose(name)
     edit(name !== '걷기')
@@ -716,8 +725,20 @@ export function Motion({
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
   })
-  const poseProps = clip && { c: clip, frame, seek: stopAt, change: applyGesture }
-  const selection = { controls, update, w }
+  function chooseRow(id?: Track) {
+    openPanel('pose')
+    selectRow(id)
+    if (id && id !== 'Tail') update({ ...controls, id })
+  }
+  const poseProps = clip && { c: clip, frame, row, seek: stopAt, change: applyGesture }
+  const selection = {
+    controls,
+    update: (next: Controls) => {
+      if (expanded) selectRow(next.id)
+      update(next)
+    },
+    w
+  }
   const warnings = g && !clip ? [] : [...new Set(issues.map((i) => i.frame))]
   return (
     <main className="editor motion">
@@ -1273,7 +1294,7 @@ export function Motion({
           />
         )}
         {ready && poseProps && panel === 'pose' && !playing && !sample && (
-          <PosePins {...poseProps} {...selection} camera={ready.view.camera} ends={ready.stage.ends} />
+          <PosePins {...poseProps} {...selection} view={ready.view} ends={ready.stage.ends} />
         )}
         {ready && item && panel === 'item' && !playing && (
           <Grip
@@ -1361,7 +1382,7 @@ export function Motion({
         )}
       </section>
       {!setup && creating !== 'new' && (
-        <div className="timeline">
+        <div className={'timeline' + (clip && expanded ? ' expanded' : '')}>
           <div className="row">
             <button className="icon" aria-label="이전 컷" title="이전 컷 (←)" onClick={() => step(-1)}>
               <Icon name="cut_prev" />
@@ -1379,27 +1400,62 @@ export function Motion({
             </button>
             <b>{frame + 1} / 24컷</b>
             {g ? (
-              <small>{((g.prepare + g.peak + g.recover) / 1000).toFixed(2)}초　·　한 번</small>
+              <small>
+                {((g.prepare + g.peak + g.recover) / 1000).toFixed(2)}초{!clip && '　·　한 번'}
+              </small>
             ) : (
               <small>
                 {w.hop ? '한 번 뛰기' : w.quadruped ? '한 바퀴' : '두 걸음'} {(2 / w.rate).toFixed(2)}
                 초　·　반복
               </small>
             )}
-            {g && <small className="dragNote">구간 양끝을 끌어 때를 맞춰요</small>}
+            {clip && (
+              <button
+                className="cycle"
+                aria-pressed={!!clip.loop}
+                title="한 번 재생 / 반복 재생"
+                onClick={() => {
+                  const { loop, ...rest } = clip
+                  applyGesture(loop ? rest : { ...clip, loop: true }, true)
+                }}
+              >
+                {clip.loop ? '반복 ↻' : '한 번 ↻'}
+              </button>
+            )}
+            {g && (
+              <small className="dragNote">
+                {clip && expanded ? '◆ 전체 자세　◇ 일부 부위' : '구간 양끝을 끌어 때를 맞춰요'}
+              </small>
+            )}
           </div>
           {g && (
             <>
               {poseProps && (
                 <>
-                  <button
-                    className="trackName"
-                    aria-pressed={panel === 'pose'}
-                    onClick={() => openPanel('pose')}
-                  >
-                    자세
-                  </button>
-                  <KeyTrack {...poseProps} />
+                  {expanded && <span style={{ gridArea: '2 / 1' }} />}
+                  <div className="poseName">
+                    <button
+                      aria-label="부위별 자세"
+                      aria-expanded={expanded}
+                      title="부위별 자세 펼치기 / 접기"
+                      onClick={() => {
+                        expand(!expanded)
+                        chooseRow()
+                      }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d={expanded ? 'M3 6l5 5 5-5' : 'M6 3l5 5-5 5'} fill="none" stroke="currentColor" strokeWidth="2" />
+                      </svg>
+                    </button>
+                    <button
+                      className="trackName"
+                      aria-pressed={panel === 'pose' && !row}
+                      onClick={() => chooseRow()}
+                    >
+                      자세
+                    </button>
+                  </div>
+                  <KeyTrack {...poseProps} w={w} expanded={expanded} select={chooseRow} />
                 </>
               )}
               <button className="trackName" aria-pressed={panel === 'item'} onClick={() => openPanel('item')}>
@@ -1497,10 +1553,10 @@ export function Motion({
           {clip && (
             <div className="insert">
               <button
-                disabled={clip.keys.some((k) => k.frame === frame)}
-                onClick={() => applyGesture(setKey(clip, editable(w, clip, frame)), true)}
+                disabled={rowKeys(clip, row).some((k) => k.frame === frame)}
+                onClick={() => applyGesture(putPose(clip, row, editable(w, clip, frame)), true)}
               >
-                ＋ 이 컷에 자세 넣기
+                ＋ {row ? label(w, row) : '이 컷에'} 자세 넣기
               </button>
               {warnings.length > 0 && (
                 <button

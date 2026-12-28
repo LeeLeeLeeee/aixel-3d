@@ -1,6 +1,7 @@
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three'
 import { stretchScale, type Joint, type Walk } from './walk'
-import { authored, between, type Clip, type Handle, type Keyframe } from './gesture'
+import { ownPose, samplePose } from './tracks'
+import type { Clip, Handle, Keyframe } from './gesture'
 
 const limbs = [
   ['ArmL', 'ElbowL'],
@@ -25,17 +26,18 @@ export function endpoints(parts: { name: string; box: Box3 }[]) {
 }
 // Keep the delayed response separate from the authored poses, including copy and paste.
 export function poseAt(w: Walk, c: Clip, frame: number) {
-  const key = between(c.keys, frame)
+  const key = samplePose(c, frame)
   if (!c.follow || w.quadruped) return key
   const turn = { ...key.turn }
   const height = Math.max(0.01, Math.abs(w.rest.Body[1]))
   function raised(at: number) {
-    const { move } = between(c.keys, at)
+    const { move } = samplePose(c, at)
     const lift = (h: Handle) => Math.min(1, Math.max(0, (move[h]?.[1] ?? 0) / height))
     return ((lift('ElbowR') - lift('ElbowL')) * c.follow) / 100
   }
   // Catch up with the hands by the last cut, wherever they end.
   function lean(delay: number) {
+    if (c.loop) return raised((frame + 24 - delay) % 24)
     const lag = Math.min(1, (23 - frame) / delay)
     return raised(Math.max(0, frame - delay)) * lag + raised(23) * (1 - lag)
   }
@@ -44,7 +46,7 @@ export function poseAt(w: Walk, c: Clip, frame: number) {
     ['Head', 2, -0.31]
   ] as const) {
     // An authored pose wins at its own cut. Fade towards it instead of dropping the lean in one cut.
-    const own = authored(c.keys, frame, id)
+    const own = ownPose(c, frame, id)
     if (own === 1) continue
     const [x, y, z] = turn[id] ?? [0, 0, 0]
     turn[id] = [x, y, z + amount * lean(delay) * (1 - own)]
@@ -53,7 +55,7 @@ export function poseAt(w: Walk, c: Clip, frame: number) {
 }
 // The pose to edit or copy at this cut. Between two poses it keeps the lean that is on screen.
 export function editable(w: Walk, c: Clip, frame: number, grabbed?: Handle) {
-  const key = between(c.keys, frame)
+  const key = samplePose(c, frame)
   const shown = poseAt(w, c, frame).turn
   const turn = { ...key.turn }
   for (const id of ['Body', 'Head'] as const)

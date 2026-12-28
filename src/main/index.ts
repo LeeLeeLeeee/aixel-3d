@@ -100,6 +100,17 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
     }
   }
   if ('id' in cmd) {
+    if (cmd.op === 'clips' && library.needsTrackFormat(cmd.clips)) {
+      const result = dialog.showMessageBoxSync(win, {
+        type: 'warning',
+        message: '이 보관함을 새 형식으로 저장할까요?',
+        detail: '부위별 박자와 반복 설정을 저장하면 이전 버전에서는 이 보관함 전체를 열 수 없어요. 되돌려도 형식은 유지돼요.',
+        buttons: ['새 형식으로 저장', '취소'],
+        defaultId: 1,
+        cancelId: 1
+      })
+      if (result !== 0) return { error: '새 형식으로 저장하지 않았어요.' }
+    }
     const before = library.model?.draft
     const draft = library.change(cmd)
     return before?.build === draft.build && before.smooth === draft.smooth ? { draft } : { model: library.model }

@@ -489,7 +489,7 @@ function Character({
   useEffect(() => {
     if (!playing || !current) return
     const timer = setTimeout(() => {
-      if (cut === current.count - 1 && !current.cycle && !isWalk(motion) && !isIdle(motion)) play(false)
+      if (cut === current.count - 1 && !current.loop && !current.cycle && !isWalk(motion) && !isIdle(motion)) play(false)
       else select((cut + 1) % current.count)
     }, current.durations[cut])
     return () => clearTimeout(timer)

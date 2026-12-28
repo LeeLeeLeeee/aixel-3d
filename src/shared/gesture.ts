@@ -127,6 +127,9 @@ export const handles = ['Body', 'Head', 'ElbowL', 'ElbowR', 'KneeL', 'KneeR'] as
 export type Handle = (typeof handles)[number]
 const offsets = z.partialRecord(z.enum(handles), vector)
 export const eases = { smooth: '부드럽게', quick: '빠르게 시작', even: '일정하게', slow: '천천히 시작' }
+export const tracks = [...handles, 'Tail'] as const
+export type Track = (typeof tracks)[number]
+const ease = z.enum(['smooth', 'quick', 'even', 'slow'])
 const keyframe = z.object({
   frame,
   tailBehind: z.literal(true).optional(),
@@ -136,7 +139,8 @@ const keyframe = z.object({
   stretch: z.number().min(0.75).max(1.25).optional(),
   move: offsets,
   turn: offsets,
-  ease: z.enum(['smooth', 'quick', 'even', 'slow'])
+  ease,
+  parts: z.partialRecord(z.enum(tracks), ease).optional()
 })
 export type Keyframe = z.infer<typeof keyframe>
 export const extraName = actionName.refine(
@@ -163,13 +167,20 @@ export const clip = gesture.extend({
   strike: frame.optional(),
   origin: extraName.or(z.uuid()).optional(),
   follow: z.int().min(0).max(100).default(0),
+  loop: z.literal(true).optional(),
+  delays: z.partialRecord(z.enum(tracks), z.int().min(1).max(4)).optional(),
   keys: z
     .array(keyframe)
     .min(2)
     .max(24)
     .refine(
       (keys) =>
-        keys[0]?.frame === 0 && keys.at(-1)?.frame === 23 && keys.every((k, i) => !i || keys[i - 1].frame < k.frame)
+        keys[0]?.frame === 0 && keys.at(-1)?.frame === 23 && keys.every((k, i) => {
+          if (i && keys[i - 1].frame >= k.frame) return false
+          if (!k.parts) return true
+          const count = Object.keys(k.parts).length
+          return k.frame === 0 || k.frame === 23 ? count === tracks.length : count > 0
+        })
     ),
   item: item.nullable(),
   expression: expression.nullable()

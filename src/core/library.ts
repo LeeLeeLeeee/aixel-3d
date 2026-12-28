@@ -129,7 +129,7 @@ export class Library {
           'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=12; COMMIT'
         )
       const format = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (typeof format !== 'number' || format < 2 || format > 12)
+      if (typeof format !== 'number' || format < 2 || format > 13)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
@@ -155,9 +155,17 @@ export class Library {
   }
 
   // Older apps discard item, expression and hop settings. Keep browsing existing libraries read-only.
+  private get format() {
+    return Number(this.db.prepare('PRAGMA user_version').get()?.user_version)
+  }
+
+  needsTrackFormat(actions: Clip[]) {
+    return this.format < 13 && actions.some(c => c.loop || c.delays || c.keys.some(k => k.parts))
+  }
+
   private prepareWrite() {
     this.checkFile()
-    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 12) this.db.exec('PRAGMA user_version=12')
+    if (this.format < 12) this.db.exec('PRAGMA user_version=12')
   }
 
   list(): LibraryView {
@@ -215,7 +223,16 @@ export class Library {
 
   private writeHistory(id: number, h: History) {
     this.prepareWrite()
-    this.db.prepare('UPDATE models SET history=? WHERE id=?').run(JSON.stringify(h), id)
+    const upgrade = this.needsTrackFormat(h.steps[h.cursor].motions?.clips ?? [])
+    if (upgrade) this.db.exec('SAVEPOINT tracks')
+    try {
+      if (upgrade) this.db.exec('PRAGMA user_version=13')
+      this.db.prepare('UPDATE models SET history=? WHERE id=?').run(JSON.stringify(h), id)
+      if (upgrade) this.db.exec('RELEASE tracks')
+    } catch (error) {
+      if (upgrade) this.db.exec('ROLLBACK TO tracks; RELEASE tracks')
+      throw error
+    }
   }
 
   private built(id: number, name: string, h: History): Model {
