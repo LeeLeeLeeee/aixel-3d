@@ -470,7 +470,29 @@ small[role='alert'] {
   padding: 0 8px;
   border-radius: 4px;
 }
-.parts button[aria-current='true'] {
+.partRow {
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+}
+.partRow button:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.parts .partSwitch {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+}
+.partRow .partSwitch[aria-pressed='true'] svg {
+  color: var(--accent);
+}
+.inspector .resetParts {
+  font-size: 11px;
+  height: 24px;
+  padding: 0 6px;
+}
+.partRow:has([aria-current='true']) {
   background: var(--selected);
 }
 .parts button > svg {
@@ -482,7 +504,7 @@ small[role='alert'] {
   color: var(--accent);
   gap: 4px;
 }
-.children button {
+.children button:first-child {
   padding-left: 32px;
 }
 .inspector i {

@@ -85,6 +85,7 @@ export function ancestors(parts: Part[], key: string) {
 
 export function eyeBlockers(meshes: Mesh[], eyes: string[], camera: Camera, checkUpper = false) {
   const caster = new Raycaster()
+  caster.layers.enableAll() // Inspect every supplied part, including ones hidden only while editing.
   return eyes.flatMap((key) => {
     const eye = meshes.find((mesh) => mesh.name === key)!
     const center = new Box3().setFromObject(eye, true).getCenter(new Vector3()).project(camera)

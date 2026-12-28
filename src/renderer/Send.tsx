@@ -33,6 +33,7 @@ function Frame({ sheet, index, width }: { sheet: HTMLCanvasElement; index: numbe
 
 const cutName = (n: number) => n + 1 + '컷'
 type SendProps = {
+  hidden: number
   onSideGame: (side: boolean) => void
   chooseKind: boolean
   onFront: (front: number) => void
@@ -198,7 +199,7 @@ function edited(area?: Area) {
   return start?.some(Boolean) || cells?.join() !== measured?.join() ? area : undefined
 }
 type Panel = SendProps & { game: Game; picker: React.ReactNode }
-function Prop({ game, model, picker, send, saved }: Panel) {
+function Prop({ hidden, game, model, picker, send, saved }: Panel) {
   const [scale, rebase] = useState(game.scale ?? 64)
   const [manual, adjustCells] = useState(edited(game.area))
   const [sentArea, placed] = useState(game.area)
@@ -348,6 +349,11 @@ function Prop({ game, model, picker, send, saved }: Panel) {
           </>
         )}
         <div className="stats">
+          {hidden > 0 && (
+            <small className="occluded" role="note">
+              숨긴 부위 {hidden}개도 게임에 함께 보내요.
+            </small>
+          )}
           {message && p && <small>{message}</small>}
           <small>
             {done && saved.includes('보냄') && (
@@ -417,6 +423,7 @@ function Prop({ game, model, picker, send, saved }: Panel) {
 }
 
 function Character({
+  hidden,
   onFront,
   onSideGame,
   game,
@@ -642,6 +649,11 @@ function Character({
           </>
         )}
         <div className="stats">
+          {hidden > 0 && (
+            <small className="occluded" role="note">
+              숨긴 부위 {hidden}개도 게임에 함께 보내요.
+            </small>
+          )}
           <small>
             {done && saved.includes('보냄') ? (
               <b>

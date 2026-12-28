@@ -154,6 +154,7 @@ export async function createView(
     const c = new T.OrthographicCamera(-r * aspect, r * aspect, r, -r, span * 0.01, span * 10)
     c.position.setFromSphericalCoords(4 * span, Math.PI / 2 - elevation, angle).add(center)
     c.lookAt(center)
+    c.layers.enable(2) // Hidden in the editor, still present in game previews.
     return c
   }
   const fixed = camera(0.68, 0.55, span * 2.1, 16 / 9)
@@ -198,6 +199,7 @@ export async function createView(
     free = camera(angle, elevation, (span * (editing ? 1.23 : 1.33)) / zoom / Math.min(1, aspect), aspect)
     if (focus) free.position.add(focus).sub(center)
     free.layers.enable(1)
+    free.layers.disable(2)
     zoomChanged?.(Math.round(zoom * 100))
     renderer.render(scene, free)
     const selected = active && objects.get(active)
@@ -361,7 +363,15 @@ export async function createView(
       zoom = motionFrame?.zoom ?? 1
       draw()
     },
-    update(edits: Edits, selected: string, group: string[], mode: Mode | null, save: (pose: Pose, done: boolean) => void) {
+    update(
+      edits: Edits,
+      selected: string,
+      group: string[],
+      mode: Mode | null,
+      save: (pose: Pose, done: boolean) => void,
+      flags?: Record<string, { hidden?: boolean }>
+    ) {
+      if (flags) for (const [key, obj] of objects) obj.mesh.layers.set(flags[key]?.hidden ? 2 : 0)
       transform = save
       const target = objects.get(selected)
       if (handles && target && mode) {

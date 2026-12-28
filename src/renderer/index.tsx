@@ -275,11 +275,13 @@ type EditorProps = {
   saved: string
 }
 
+type Flags = Record<string, { hidden?: boolean }>
 type Selection = { key: string; group: boolean }
 function Workspace(props: EditorProps) {
   const { model } = props
   const proposal = model.proposal
   const [before, setBefore] = useState(false)
+  const [flags, setFlags] = useState<Flags>({})
   const [selection, select] = useState<Selection>({ key: '', group: false })
   const camera = useRef<CameraState>({ angle: 0.42, elevation: 0.125, zoom: 1 })
   const shown = proposal && !before ? proposal.model : model
@@ -295,6 +297,8 @@ function Workspace(props: EditorProps) {
       {...props}
       model={shown}
       camera={camera.current}
+      flags={proposal ? {} : flags}
+      setFlags={setFlags}
       selection={selected}
       select={select}
       proposal={proposal}
@@ -305,6 +309,8 @@ function Workspace(props: EditorProps) {
 }
 type PanelProps = EditorProps & {
   camera: CameraState
+  flags: Flags
+  setFlags: (flags: Flags) => void
   selection: Selection
   select: (s: Selection) => void
   proposal: Model['proposal']
@@ -319,6 +325,8 @@ function Editor({
   pending,
   saved,
   camera,
+  flags,
+  setFlags,
   selection,
   select,
   proposal,
@@ -363,20 +371,28 @@ function Editor({
   const [asking, setAsking] = useState(false)
   const busy = pending === 'revise'
   const locked = busy || !!proposal
-  const groups = parts.filter((p) => p.shape?.parent === 0)
+  const groups = useMemo(
+    () =>
+      parts
+        .filter((p) => p.shape?.parent === 0)
+        .map((root) => {
+          const members = family(
+            parts.map((p) => p.shape!),
+            root.shape!.id
+          )
+          const children = parts.filter((p) => members.has(p.shape!.id))
+          return { root, children, keys: children.map((p) => p.key) }
+        }),
+    [parts]
+  )
   function rootOf(key: string) {
-    let p = parts.find((p) => p.key === key)
-    while (p?.shape?.parent) p = parts.find((x) => x.shape?.id === p?.shape?.parent)
-    return p
+    return groups.find((g) => g.keys.includes(key))?.root
   }
+  const hidden = parts.filter((p) => flags[p.key]?.hidden).length
+  const blocked = !!flags[key]?.hidden
   const root = rootOf(key)
-  const members = root?.shape
-    ? family(
-        parts.map((p) => p.shape!),
-        root.shape.id
-      )
-    : null
-  const choices = members ? parts.filter((p) => members.has(p.shape!.id)) : parts
+  const choices = groups.find((g) => g.root === root)?.children ?? parts
+  const canAsk = !locked && !!key && !blocked && !choices.some((p) => group && flags[p.key]?.hidden)
   const groupName = root?.shape?.group || root?.name
   function choose(key: string, group = false) {
     if (locked) return
@@ -425,13 +441,14 @@ function Editor({
       edits,
       key,
       group ? choices.map((p) => p.key) : part ? [key] : [],
-      locked || group || asking ? null : mode,
+      locked || blocked || group || asking ? null : mode,
       (pose, done) => {
         setDragged(done ? undefined : pose)
         if (done) edit({ pose })
-      }
+      },
+      flags
     )
-  }, [view, draft, key, group, preview, mode, locked, asking, pending])
+  }, [view, draft, key, group, preview, mode, locked, asking, pending, flags])
   useEffect(() => {
     if (view && model.creation) setReport(view.inspect(parts.filter((p) => p.shape?.eye).map((p) => p.key)))
   }, [view, draft])
@@ -476,7 +493,7 @@ function Editor({
     if (writing.current && !(await writing.current)) return
     await run({ op: 'save', id })
   }
-  const editable = !locked && !group && !!part?.shape
+  const editable = !locked && !blocked && !group && !!part?.shape
   const pose = !group && (value?.pose ?? part?.shape)
   const transforms = [
     ['translate', '이동', 'move', 'w'],
@@ -500,28 +517,49 @@ function Editor({
     return () => window.removeEventListener('keydown', shortcut)
   }, [editable, motion, sending, pending])
   const creation = proposal?.model.creation ?? model.creation
+  function switches(name: string, keys: string[]) {
+    if (proposal) return
+    const hide = keys.every((k) => flags[k]?.hidden)
+    const title = name + (hide ? ' 보이기' : ' 숨기기')
+    return (
+      <button
+        className="partSwitch"
+        disabled={locked}
+        aria-pressed={hide}
+        aria-label={title}
+        title={title + ' · 모델 편집 화면에서만'}
+        onClick={() => {
+          const next = { ...flags }
+          for (const k of keys) next[k] = { ...next[k], hidden: !hide }
+          setFlags(next)
+          setMode(null)
+          setAsking(false)
+        }}
+      >
+        <Icon name={hide ? 'eye_off' : 'eye'} size={16} />
+      </button>
+    )
+  }
   function row(p: Model['parts'][number]) {
     const change = draft.edits[p.key]
     return (
-      <button
-        key={p.key}
-        aria-current={!group && key === p.key}
-        disabled={locked}
-        onClick={() => choose(p.key)}
-      >
-        <i style={{ background: change?.color ?? p.color }} />
-        <span>{change?.label || p.name}</span>
-        {detached.includes(p.key) && (
-          <small title="떠 있는 부위">
-            <Icon name="alert" />
-          </small>
-        )}
-        {report?.blockers.includes(p.key) && (
-          <small title="눈 중심 가림">
-            <Icon name="eye_off" />
-          </small>
-        )}
-      </button>
+      <div className="partRow" key={p.key}>
+        <button aria-current={!group && key === p.key} disabled={locked} onClick={() => choose(p.key)}>
+          <i style={{ background: change?.color ?? p.color }} />
+          <span>{change?.label || p.name}</span>
+          {detached.includes(p.key) && (
+            <small title="떠 있는 부위">
+              <Icon name="alert" />
+            </small>
+          )}
+          {report?.blockers.includes(p.key) && (
+            <small title="눈 중심 가림">
+              <Icon name="eye_off" />
+            </small>
+          )}
+        </button>
+        {switches(change?.label || p.name, [p.key])}
+      </div>
     )
   }
   const saving = pending === 'save'
@@ -659,6 +697,7 @@ function Editor({
       )}
       {sending ? (
         <Send
+          hidden={hidden}
           onSideGame={setSideGame}
           chooseKind={canProp && !!walking}
           onFront={(front) => {
@@ -756,7 +795,7 @@ function Editor({
                   active={asking}
                   title={part ? '선택한 부위 수정 요청' : '고칠 부위를 먼저 고르세요'}
                   onClick={
-                    part && !locked
+                    part && canAsk
                       ? () => {
                           setMode(null)
                           setAsking(!asking)
@@ -800,33 +839,41 @@ function Editor({
           <aside className="inspector">
             <h2>
               부위 <small>{parts.length}</small>
+              {!proposal && hidden > 0 && (
+                <button className="resetParts push" onClick={() => setFlags({})}>
+                  모두 보이기 · {hidden}
+                </button>
+              )}
             </h2>
             <div className="parts" ref={list}>
               {!groups.length && parts.map(row)}
-              {groups.map((p) => {
+              {groups.map(({ root: p, keys }) => {
                 const expanded = root === p && !collapsed
-                const issues = detached.filter((k) => rootOf(k) === p).length
+                const issues = detached.filter((k) => keys.includes(k)).length
                 return (
                   <div key={p.key}>
-                    <button
-                      aria-expanded={expanded}
-                      aria-current={root === p && group}
-                      disabled={locked}
-                      onClick={() => {
-                        choose(p.key, true)
-                        collapse(expanded && group)
-                      }}
-                    >
-                      <Icon name={expanded ? 'fold_open' : 'fold_shut'} size={14} />
-                      <Icon name="blocks" size={16} />
-                      <span>{p.shape?.group || p.name}</span>
-                      {issues > 0 && (
-                        <small title="떠 있는 부위">
-                          <Icon name="alert" size={14} />
-                          {issues}
-                        </small>
-                      )}
-                    </button>
+                    <div className="partRow">
+                      <button
+                        aria-expanded={expanded}
+                        aria-current={root === p && group}
+                        disabled={locked}
+                        onClick={() => {
+                          choose(p.key, true)
+                          collapse(expanded && group)
+                        }}
+                      >
+                        <Icon name={expanded ? 'fold_open' : 'fold_shut'} size={14} />
+                        <Icon name="blocks" size={16} />
+                        <span>{p.shape?.group || p.name}</span>
+                        {issues > 0 && (
+                          <small title="떠 있는 부위">
+                            <Icon name="alert" size={14} />
+                            {issues}
+                          </small>
+                        )}
+                      </button>
+                      {switches(p.shape?.group || p.name, keys)}
+                    </div>
                     {expanded && <div className="children">{choices.map(row)}</div>}
                   </div>
                 )
@@ -837,7 +884,7 @@ function Editor({
                 <div className="row">
                   <b>{group ? '묶음' : '이름'}</b>
                   {value &&
-                    (locked || group ? (
+                    (locked || blocked || group ? (
                       <input
                         aria-label="선택"
                         readOnly
@@ -871,7 +918,7 @@ function Editor({
                 )}
               </div>
             )}
-            {!locked && !group && value && part && !asking && (
+            {!locked && !blocked && !group && value && part && !asking && (
               <div className="material">
                 <h2>
                   재질 <i style={{ background: value.color }} />
@@ -929,7 +976,7 @@ function Editor({
                 <div className="row">
                   {!proposal && (
                     <button
-                      disabled={!value || busy}
+                      disabled={!value || !canAsk}
                       aria-expanded={asking}
                       onClick={() => {
                         setMode(null)
@@ -945,7 +992,7 @@ function Editor({
                     요청 기록 <Icon name="history" size={16} />
                   </button>
                 </div>
-                {asking && value && !proposal && (
+                {asking && canAsk && value && !proposal && (
                   <Ask
                     key={key}
                     part={(group ? groupName : value.label) || value.name}

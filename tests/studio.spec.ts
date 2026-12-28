@@ -398,7 +398,16 @@ test('보내기 · 첫 방향 대기부터 네 방향 모두 배경이 투명하
     expect(idle.durations.reduce((a: number, b: number) => a + b, 0)).toBe(3000)
     const files = readdirSync(dir).filter((f) => f.endsWith('.png'))
     expect(files).toHaveLength(12)
-    for (const file of files) {
+    const original = files.map((file) => readFileSync(join(dir, file)))
+    await btn('모델').click()
+    await btn('머리 숨기기').click()
+    await expect(btn('머리 보이기')).toBeVisible()
+    await btn('게임 보기').click()
+    await expect(w.getByRole('note')).toContainText('숨긴 부위 2개')
+    await btn('게임에 보내기').click()
+    await expect(w.locator('.stats')).toContainText('2판 보냄')
+    for (const [index, file] of files.entries()) {
+      expect(readFileSync(join(dir, file)).equals(original[index]), file).toBe(true)
       const { data } = PNG.sync.read(readFileSync(join(dir, file)))
       // Nearest-neighbour reduction of a multisampled render leaves at most five alpha levels.
       expect(new Set(data.filter((_, i) => i % 4 === 3)).size, file).toBeGreaterThan(5)
