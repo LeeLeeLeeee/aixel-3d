@@ -29,10 +29,10 @@ def build(part):
     shape = part["shape"]
     ops = bpy.ops.mesh
     if shape == "gable":
-        end = [(-.5,-.5),(.5,-.5),(.5,.2),(0,.5),(-.5,.2)]
+        end = [(-.5,-.5),(.5,-.5),(0,.5)]
         return mesh([(x,y,z) for y in (-.5,.5) for x,z in end],
-                    [tuple(range(5)), tuple(range(9,4,-1))] +
-                    [(i,i+5,(i+1)%5+5,(i+1)%5) for i in range(5)])
+                    [tuple(range(3)), tuple(range(5,2,-1))] +
+                    [(i,i+3,(i+1)%3+3,(i+1)%3) for i in range(3)])
     if shape == "lathe":
         return lathe(part["profile"])
     if shape == "ball":

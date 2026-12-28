@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { z } from 'zod'
 import { prompt, readDesign, type Target } from './design'
+import { family } from '../shared/shapes'
 import { finish } from './materials'
 
 function execute(program: string, args: string[], cwd: string, signal: AbortSignal, input?: string) {
@@ -111,7 +112,7 @@ const event = z.object({
   item: z.object({ type: z.literal('agent_message'), text: z.string() })
 })
 
-export async function make(request: string, script: string, signal: AbortSignal, target?: Target) {
+export async function make(request: string, script: string, signal: AbortSignal, target?: Target, smooth = true) {
   const blender = [
     '/Applications/Blender.app/Contents/MacOS/Blender',
     '/opt/homebrew/bin/blender',
@@ -124,7 +125,7 @@ export async function make(request: string, script: string, signal: AbortSignal,
     throw new Error('Blender를 설치한 뒤 다시 만들어 주세요. 기존 모델은 그대로 편집하고 저장할 수 있습니다.')
   const cwd = mkdtempSync(process.platform === 'win32' ? join(process.env.TEMP!, 'model-') : '/tmp/model-')
   try {
-    const output = await execute('codex', args, cwd, signal, privateText(prompt(request, target)))
+    const output = await execute('codex', args, cwd, signal, privateText(prompt(request, target, smooth)))
     let answer = ''
     for (const line of output.split('\n')) {
       if (!line.startsWith('{')) continue
@@ -133,9 +134,12 @@ export async function make(request: string, script: string, signal: AbortSignal,
     }
     if (!answer) throw new Error('Codex가 도형 목록을 보내지 않았습니다.')
     const design = readDesign(answer, target)
+    const changed = target && family(design.parts, target.id)
+    const built = { ...design, parts: design.parts.filter((p) => !changed || changed.has(p.id)) }
+    for (const p of built.parts) p.smooth = smooth && (p.smooth ?? true)
     writeFileSync(
       join(cwd, 'parts.json'),
-      JSON.stringify(design.parts.map(({ id, shape, profile }) => ({ id, shape, profile })))
+      JSON.stringify(built.parts.map(({ id, shape, profile }) => ({ id, shape, profile })))
     )
     await execute(
       blender,
@@ -143,7 +147,7 @@ export async function make(request: string, script: string, signal: AbortSignal,
       cwd,
       signal
     )
-    const glb = finish(readFileSync(join(cwd, 'model.glb')), design)
+    const glb = finish(readFileSync(join(cwd, 'model.glb')), built)
     return { design, glb, request }
   } finally {
     rmSync(cwd, { recursive: true, force: true })

@@ -29,6 +29,7 @@ export interface Asset {
 }
 export interface Draft {
   build: number
+  smooth: boolean | null
   edits: Edits
   undo: boolean
   redo: boolean
@@ -52,7 +53,7 @@ export interface LibraryView {
 }
 
 export const command = z.union([
-  z.object({ op: z.literal('make'), request: z.string().trim().min(1).max(500) }),
+  z.object({ op: z.literal('make'), smooth: z.boolean(), request: z.string().trim().min(1).max(500) }),
   z.object({
     op: z.literal('revise'),
     id: z.int().positive(),
@@ -67,6 +68,7 @@ export const command = z.union([
   z.object({ op: z.literal('save'), id: z.int().positive() }),
   z.object({ op: z.enum(['undo', 'redo', 'version']), id: z.int().positive() }),
   z.object({ op: z.literal('restore'), id: z.int().positive(), version: z.int().nonnegative() }),
+  z.object({ op: z.literal('shade'), id: z.int().positive(), smooth: z.boolean() }),
   z.object({ op: z.literal('edit'), id: z.int().positive(), key: z.string(), value: change })
 ])
 

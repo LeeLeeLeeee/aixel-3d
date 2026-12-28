@@ -1,3 +1,4 @@
+import { shade } from './shading'
 import { DatabaseSync } from 'node:sqlite'
 import { closeSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
@@ -6,10 +7,12 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { edits, type Command, type Draft, type LibraryView, type Model } from '../shared/studio'
 import { checkEditable, describe, exportModel } from './materials'
-import { design, type Design } from '../shared/shapes'
+import { compare, replaceParts } from './compare'
+import type { Target } from './design'
+import { design, family, type Design } from '../shared/shapes'
 import { inspectGlb, MAX_GLB_BYTES } from './glb'
 
-const snapshot = z.object({ build: z.int().nonnegative(), edits })
+const snapshot = z.object({ build: z.int().nonnegative(), smooth: z.boolean().nullable(), edits })
 const history = z.object({
   original: z.int().nonnegative(),
   steps: z.array(snapshot).min(1),
@@ -17,7 +20,7 @@ const history = z.object({
   versions: z.array(snapshot)
 })
 function initial(build: number): History {
-  return { original: build, steps: [{ build, edits: {} }], cursor: 0, versions: [] }
+  return { original: build, steps: [{ build, smooth: null, edits: {} }], cursor: 0, versions: [] }
 }
 type History = z.infer<typeof history>
 type Mutation = Exclude<Extract<Command, { id: number }>, { op: 'load' | 'save' | 'revise' | 'apply' | 'discard' }>
@@ -40,6 +43,7 @@ function append(h: History, next: z.infer<typeof snapshot>) {
   h.cursor = h.steps.length - 1
 }
 
+type Build = { design: Design; glb: Buffer; request: string }
 export class Library {
   private db: DatabaseSync
   private file: string
@@ -113,7 +117,7 @@ export class Library {
     return this.activate(Number(result.lastInsertRowid), name, source, h, info)
   }
 
-  create({ design, glb, request }: { design: Design; glb: Buffer; request: string }) {
+  create({ design, glb, request }: Build) {
     this.checkFile()
     this.db.exec('BEGIN')
     try {
@@ -140,7 +144,7 @@ export class Library {
     const build = this.db.prepare('SELECT * FROM builds WHERE model=? AND id=?').get(id, state.build)
     if (!build || !(build.glb instanceof Uint8Array)) throw new Error('만든 모델을 찾을 수 없습니다.')
     const plan = design.parse(JSON.parse(String(build.design)))
-    const bytes = Buffer.from(build.glb)
+    const bytes = shade(Buffer.from(build.glb), plan, state.smooth)
     const info = describe(bytes)
     for (const part of info.parts) {
       const shape = plan.parts.find((p) => part.name === 'Part_' + p.id)
@@ -169,6 +173,25 @@ export class Library {
       return this.activate(id, String(row.name), source, h, describe(source))
     }
     const model = this.built(id, String(row.name), h)
+    const pending = this.db.prepare('SELECT id,pending FROM builds WHERE model=? AND pending>0').get(id)
+    if (pending) {
+      const target = Number(pending.pending)
+      const state = initial(Number(pending.id))
+      state.steps[0].smooth = model.draft.smooth
+      const next = this.built(id, model.name, state)
+      const changed = family(
+        next.parts.map((p) => p.shape!),
+        target
+      )
+      for (const p of next.parts) {
+        const edit = model.draft.edits[p.key]
+        if (!edit) continue
+        const copy = { ...edit }
+        if (changed.has(p.shape!.id)) delete copy.pose
+        if (Object.keys(copy).length) next.draft.edits[p.key] = copy
+      }
+      model.proposal = { target, model: next, untouched: compare(model, next, target) }
+    }
     this.active = { model, history: h, source: Buffer.from(model.bytes) }
     return model
   }
@@ -183,17 +206,80 @@ export class Library {
     return this.active?.model
   }
 
+  target(id: number, key: string): Target {
+    const model = this.model
+    const root = model?.parts.find((p) => p.key === key)?.shape
+    if (!model || model.id !== id || model.proposal || !root) throw new Error('고칠 부위를 다시 골라 주세요.')
+    const current = { name: model.name, parts: model.parts.map((p) => p.shape!) }
+    const context = model.parts.map((p) => {
+      const edit = model.draft.edits[p.key]
+      const shape = p.shape!
+      return {
+        ...shape,
+        ...edit?.pose,
+        color: edit?.color ?? shape.color,
+        roughness: edit?.roughness ?? shape.roughness
+      }
+    })
+    return { id: root.id, current, context }
+  }
+
+  propose(id: number, target: number, { design, glb, request }: Build) {
+    const { current } = this.target(id, 'Part_' + target)
+    const original = this.db.prepare('SELECT glb FROM builds WHERE id=?').get(this.model!.draft.build)!
+      .glb as Uint8Array
+    glb = replaceParts(Buffer.from(original), glb, family(current.parts, target))
+    this.checkFile()
+    const previous = this.active
+    this.db.exec('BEGIN')
+    try {
+      this.db
+        .prepare('INSERT INTO builds(model,request,design,glb,pending) VALUES(?,?,?,?,?)')
+        .run(id, request, JSON.stringify(design), glb, target)
+      const model = this.load(id)
+      this.db.exec('COMMIT')
+      return model
+    } catch (error) {
+      this.active = previous
+      if (this.db.isTransaction) this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  resolve(id: number, apply: boolean) {
+    const proposal = this.model?.proposal
+    if (!this.active || this.active.model.id !== id || !proposal) throw new Error('고친 모습이 없습니다.')
+    this.checkFile()
+    const { build, smooth, edits } = proposal.model.draft
+    this.db.exec('BEGIN')
+    try {
+      if (apply) {
+        const h = structuredClone(this.active.history)
+        append(h, { build, smooth, edits })
+        this.writeHistory(id, h)
+        this.db.prepare('UPDATE builds SET pending=0 WHERE id=?').run(build)
+      } else this.db.prepare('DELETE FROM builds WHERE id=?').run(build)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      if (this.db.isTransaction) this.db.exec('ROLLBACK')
+      throw error
+    }
+    return this.load(id)
+  }
+
   change(cmd: Mutation) {
+    if (this.model?.proposal) throw new Error('먼저 고친 모습을 적용하거나 버려 주세요.')
     if (!this.active || this.active.model.id !== cmd.id) throw new Error('모델을 다시 열어 주세요.')
     const h = structuredClone(this.active.history)
     if (cmd.op === 'undo' && h.cursor > 0) h.cursor--
     if (cmd.op === 'redo' && h.cursor + 1 < h.steps.length) h.cursor++
     if (cmd.op === 'version') h.versions.push(h.steps[h.cursor])
     if (cmd.op === 'restore') {
-      const next = cmd.version === 0 ? { build: h.original, edits: {} } : h.versions[cmd.version - 1]
+      const next = cmd.version === 0 ? { build: h.original, smooth: null, edits: {} } : h.versions[cmd.version - 1]
       if (!next) throw new Error('해당 판을 찾을 수 없습니다.')
       append(h, next)
     }
+    if (cmd.op === 'shade' && this.active.model.creation) append(h, { ...h.steps[h.cursor], smooth: cmd.smooth })
     if (cmd.op === 'edit') {
       const part = this.active.model.parts.find((p) => p.key === cmd.key)
       if (!part) throw new Error('해당 부위를 찾을 수 없습니다.')
@@ -206,10 +292,14 @@ export class Library {
       if (part.unlit || value.roughness === part.roughness) delete value.roughness
       if (Object.keys(value).length) next[part.key] = value
       else delete next[part.key]
-      append(h, { build: step.build, edits: next })
+      append(h, { ...step, edits: next })
     }
     this.writeHistory(cmd.id, h)
-    if (h.steps[h.cursor].build !== this.active.model.draft.build) return this.load(cmd.id).draft
+    if (
+      h.steps[h.cursor].build !== this.active.model.draft.build ||
+      h.steps[h.cursor].smooth !== this.active.model.draft.smooth
+    )
+      return this.load(cmd.id).draft
     this.active.history = h
     this.active.model.draft = draft(h)
     return this.active.model.draft

@@ -1,0 +1,94 @@
+import { expect, test } from 'vitest'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Library } from '../src/core/library'
+import { compare, type Generated } from '../src/core/compare'
+import { prompt } from '../src/core/design'
+import { readGlb } from '../src/core/glb'
+import { created } from './created'
+
+test('부위의 순서와 구성이 바뀌어도 다른 부위의 이름·재질·위치와 판별 모양이 남는다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shape-'))
+  let lib = new Library(dir, true)
+  try {
+    const { first, next } = created()
+    const { id } = lib.create(first)
+    const pose = { ...first.design.parts[2], at: [0.12, 0.25, 0] as [number, number, number] }
+    const value = { label: '이름표', color: '#81a334', pose: { at: pose.at, size: pose.size, turn: pose.turn } }
+    lib.change({ op: 'edit', id, key: 'Part_3', value })
+    lib.change({ op: 'edit', id, key: 'Part_1', value: { label: '새 얼굴' } })
+    lib.change({ op: 'edit', id, key: 'Part_2', value: { label: '눈동자', color: '#556644' } })
+    const target = lib.target(id, 'Part_1')
+    expect(target.context?.find((p) => p.id === 3)?.at).toEqual(pose.at)
+    expect(prompt(next.request, target)).not.toContain('이름표')
+    const original = lib.change({ op: 'version', id })
+    lib.propose(id, 1, next)
+    expect(lib.resolve(id, false).draft).toEqual(original)
+    lib.propose(id, 1, next)
+    lib.close()
+    lib = new Library(dir, false)
+    const before = lib.load(id)
+    const proposal = before.proposal!
+    expect(proposal.untouched).toBe(1)
+    expect(proposal.model.parts.map((p) => p.key)).toEqual(['Part_3', 'Part_1', 'Part_4'])
+    const after = structuredClone(proposal.model)
+    after.draft.edits.Part_3.color = '#abcdef'
+    expect(() => compare(before, after, 1)).toThrow(/받침/)
+    expect(() => lib.change({ op: 'undo', id })).toThrow(/적용/)
+    const applied = lib.resolve(id, true).draft
+    expect(applied.edits).toEqual({ Part_3: value, Part_1: { label: '새 얼굴' } })
+    expect(applied.build).not.toBe(original.build)
+    expect(lib.change({ op: 'undo', id }).edits).toEqual(original.edits)
+    expect(lib.change({ op: 'redo', id }).build).toBe(applied.build)
+    lib.change({ op: 'version', id })
+    for (const [version, expected] of [
+      [1, original],
+      [2, applied]
+    ] as const) {
+      const restored = lib.change({ op: 'restore', id, version })
+      expect(restored.build).toBe(expected.build)
+      expect(restored.edits).toEqual(expected.edits)
+    }
+    expect(lib.change({ op: 'restore', id, version: 0 }).edits).toEqual({})
+    expect(lib.model?.creation?.original).toBe(true)
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('전체 표면을 바꾸면 저장한 GLB의 법선만 달라지고 원본으로 돌아갈 수 있다', () => {
+  expect(prompt('모형')).not.toContain('로우폴리')
+  expect(prompt('모형', undefined, false)).toContain('로우폴리')
+  const dir = mkdtempSync(join(tmpdir(), 'surface-'))
+  const lib = new Library(dir, true)
+  try {
+    const { first } = created()
+    const { id } = lib.create(first)
+    function save(smooth: boolean) {
+      lib.change({ op: 'shade', id, smooth })
+      const file = join(dir, 'model.glb')
+      lib.save(id, file)
+      return readGlb(readFileSync(file))
+    }
+    const flat = save(false),
+      smooth = save(true)
+    expect(flat.json).toEqual(smooth.json)
+    expect(flat.bin.equals(smooth.bin)).toBe(false)
+    const { meshes, accessors, bufferViews } = flat.json as unknown as Generated
+    for (const mesh of meshes) {
+      const attr = accessors[mesh.primitives[0].attributes.NORMAL]
+      const v = bufferViews[attr.bufferView],
+        start = v.byteOffset ?? 0
+      smooth.bin.fill(0, start, start + v.byteLength)
+      flat.bin.fill(0, start, start + v.byteLength)
+    }
+    expect(flat.bin.equals(smooth.bin)).toBe(true)
+    expect(lib.change({ op: 'undo', id }).smooth).toBe(false)
+    expect(Buffer.from(lib.model!.bytes).equals(first.glb)).toBe(true)
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true })
+  }
+})

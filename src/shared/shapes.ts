@@ -26,6 +26,8 @@ const shape = pose.extend({
     .optional(),
   color: z.string().regex(/^#[a-fA-F0-9]{6}$/),
   roughness: z.number().min(0).max(1).default(0.55),
+  group: name.optional(),
+  smooth: z.boolean().optional(),
   eye: z.boolean().optional()
 })
 export const design = z.strictObject({

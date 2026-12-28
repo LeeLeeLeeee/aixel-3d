@@ -25,11 +25,22 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
     return { library: library.list() }
   }
   if (!library) throw new Error('보관함을 먼저 열어 주세요.')
-  if (cmd.op === 'make') {
+  if (cmd.op === 'apply' || cmd.op === 'discard') return { model: library.resolve(cmd.id, cmd.op === 'apply') }
+  if (cmd.op === 'make' || cmd.op === 'revise') {
+    const target = cmd.op === 'revise' ? library.target(cmd.id, cmd.key) : undefined
     task = new AbortController()
     try {
-      const result = await make(cmd.request, join(app.getAppPath(), 'resources/model.py'), task.signal)
+      const result = await make(
+        cmd.request,
+        join(app.getAppPath(), 'resources/model.py'),
+        task.signal,
+        target,
+        cmd.op === 'make'
+          ? cmd.smooth
+          : (library.model?.draft.smooth ?? target?.current.parts.some((p) => p.smooth) ?? true)
+      )
       task.signal.throwIfAborted()
+      if (cmd.op === 'revise') return { model: library.propose(cmd.id, target!.id, result) }
       return { model: library.create(result), library: library.list() }
     } catch (error) {
       if (task.signal.aborted) return {}
@@ -59,10 +70,10 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
       return { error: basename(choice.filePath) + ' · ' + message(e) }
     }
   }
-  if ('id' in cmd && cmd.op !== 'revise' && cmd.op !== 'apply' && cmd.op !== 'discard') {
-    const build = library.model?.draft.build
+  if ('id' in cmd) {
+    const before = library.model?.draft
     const draft = library.change(cmd)
-    return build === draft.build ? { draft } : { model: library.model }
+    return before?.build === draft.build && before.smooth === draft.smooth ? { draft } : { model: library.model }
   }
   return {}
 }
