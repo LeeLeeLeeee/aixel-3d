@@ -73,15 +73,21 @@ test('등과 걷는 여울 · 판, 자동 저장, 두 창 잠금과 GLB 저장',
       return PNG.sync.read(image).data
     }
     const camera = await preview('before')
+    // Compositing the scaled canvas can round even static background channels by one.
+    const cameraChanged = async (name: string) => {
+      const next = await preview(name)
+      expect(next.length).toBe(camera.length)
+      return next.some((v, i) => Math.abs(v - camera[i]) > 1)
+    }
     await w.mouse.move(500, 450)
     await w.mouse.down()
     await w.mouse.move(810, 420, { steps: 5 })
     await w.mouse.up()
-    expect((await preview('rotated')).equals(camera)).toBe(true)
+    expect(await cameraChanged('rotated')).toBe(false)
     await button('시점 초기화').click()
     await button('#e35037').click()
     await expect(button('#e35037')).toHaveAttribute('aria-pressed', 'true')
-    expect((await preview('painted')).equals(camera)).toBe(false)
+    expect(await cameraChanged('painted')).toBe(true)
     const bounds = (await roughness().boundingBox())!
     await w.mouse.move(bounds.x + bounds.width * 0.52, bounds.y + 8)
     await w.mouse.down()
