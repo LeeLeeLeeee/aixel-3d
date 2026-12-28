@@ -139,7 +139,7 @@ export async function photograph(
       camera.position.add(origin)
       camera.lookAt(origin)
       camera.updateMatrixWorld()
-      pose(w, motion === walking ? i / count : undefined)
+      const tracks = pose(w, motion === walking ? i / count : undefined)
       blink(false)
       if (motion === resting) breathe((i * 2900) / ((idle - 1) * 3000))
       action?.act(
@@ -148,7 +148,8 @@ export async function photograph(
         i,
         dir === 'se' || dir === 'nw',
         model.draft.face,
-        held?.carry ? g : undefined
+        held?.carry ? g : undefined,
+        tracks?.Body.matrix
       )
       if (motion === resting) blink(i === idle - 1)
       scene.updateMatrixWorld(true)
@@ -159,21 +160,26 @@ export async function photograph(
       transform = new T.Matrix4()
     let scale = 0,
       standingHeight = 0
+    function measure(list: T.Mesh[]) {
+      for (const mesh of list) {
+        if (!mesh.visible) continue
+        transform.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld)
+        const vertices = mesh.geometry.attributes.position
+        for (let j = 0; j < vertices.count; j++)
+          box.expandByPoint(point.fromBufferAttribute(vertices, j).applyMatrix4(transform))
+      }
+    }
     for (const dir of directions)
       for (const motion of motions)
         for (let i = 0; i < motion.count; i++) {
           turn(dir, motion, i)
-          for (const mesh of action?.holder.visible ? [...actor, ...props] : actor) {
-            if (!mesh.visible) continue
-            transform.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld)
-            const vertices = mesh.geometry.attributes.position
-            for (let j = 0; j < vertices.count; j++)
-              box.expandByPoint(point.fromBufferAttribute(vertices, j).applyMatrix4(transform))
-          }
+          measure(actor)
+          // The game scale comes from the body. A tall held item must not shrink the character.
           if (!scale) {
             standingHeight = box.max.y - box.min.y
             scale = pixels === undefined ? (fixed ?? 192 / standingHeight) * (percent / 100) : pixels / standingHeight
           }
+          if (action?.holder.visible) measure(props)
         }
     const width = 2 * (Math.ceil(Math.max(-box.min.x, box.max.x) * scale) + 2)
     const ground = Math.ceil(Math.max(box.max.y, 0) * scale) + 2

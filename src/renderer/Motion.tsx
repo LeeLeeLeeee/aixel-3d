@@ -90,8 +90,8 @@ async function prepare(
   grid.material.opacity = 0.45
   view.scene.add(grid)
   function paint(w: Walk, phase?: number, g?: Gesture, face?: Face, carrying?: Gesture) {
-    skeleton.pose(w, g ? undefined : phase)
-    stage.act(w, g, (phase ?? 0) * frames, false, face, carrying)
+    const tracks = skeleton.pose(w, g ? undefined : phase)
+    stage.act(w, g, (phase ?? 0) * frames, false, face, carrying, tracks?.Body.matrix)
     const size = stepSize(w)
     grid.scale.setScalar(size)
     grid.position.z = g ? 0 : -(((phase ?? 0) * 2) % 1) * size
@@ -219,7 +219,7 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
     }
   }, [initial])
   useEffect(() => {
-    if (!ready || setup) return
+    if (!ready || setup || mapping) return
     setIssues(editing ? [] : ready.check(initial))
     ready.show(initial, false)
     const source = canvas.current!
@@ -236,7 +236,7 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
       ctx.clearRect(0, 0, c.width, c.height)
       ctx.drawImage(source, (source.width - size) / 2, (source.height - size) / 2, size, size, 0, 0, c.width, c.height)
     })
-  }, [ready, initial, setup, editing, model.draft.gesture, model.draft.face, loaded])
+  }, [ready, initial, setup, editing, model.draft.gesture, model.draft.face, loaded, mapping])
   useEffect(() => {
     if (!ready) return
     ready.show(w, setup)
@@ -317,7 +317,11 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
     play(false)
     applyGesture({ ...g, item: value }, finished)
   }
+  // An older gesture keeps its letter and smile implicit. Spelling them out is not an edit.
+  const chosen = (v: Gesture) => JSON.stringify([attached(v, w.quadruped), expressionOf(v, w.quadruped)])
   function applyGesture(next: Gesture, finished: boolean) {
+    const saved = model.draft.gesture
+    if (finished && saved && chosen(saved) === chosen(next)) return adjust(undefined)
     adjust(next)
     if (finished) void saveGesture(next).finally(() => adjust(undefined))
   }
@@ -750,7 +754,7 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
                   last={item.release}
                   tail={item.tail}
                   change={(start, release, tail, finish) =>
-                    changeItem({ ...item, start, release, tail, carry: start ? false : item.carry }, finish)
+                    changeItem({ ...item, start, release, tail, ...(start && item.carry && { carry: false }) }, finish)
                   }
                 />
               ) : (

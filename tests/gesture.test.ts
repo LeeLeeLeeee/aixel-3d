@@ -7,7 +7,7 @@ import { Library } from '../src/core/library'
 import { performancePose } from '../src/renderer/gesture'
 import { rig } from '../src/renderer/pose'
 import { toggle } from '../src/renderer/Face'
-import { firstGesture, gestureTimes, letter, gesture } from '../src/shared/gesture'
+import { expressionOf, firstGesture, gestureTimes, letter, gesture } from '../src/shared/gesture'
 import { created, mannequin, proposal } from './created'
 
 function actor(four = false) {
@@ -155,6 +155,38 @@ test('놀람은 웃음과 눈 감음을 풀고 지정한 입을 타원으로 교
     expect(eye.geometry.getAttribute('position') === open).toBe(expression !== both)
     expect(eye.matrix.determinant() > 1.1).toBe(expression === surprise)
   }
+})
+
+test('얼굴을 짚지 않은 옛 동작은 표정 구간을 옮겨도 웃음이 남는다', () => {
+  const { stage, pose, walk, meshes } = actor()
+  const lips = meshes[0].geometry
+  const rest = lips.getAttribute('position')
+  const old = { ...firstGesture, item: undefined, expression: undefined }
+  for (const [g, smiling] of [
+    [old, true],
+    [{ ...old, expression: { ...expressionOf(old)!, start: 5 } }, true],
+    [{ ...old, expression: null }, false]
+  ] as const) {
+    pose(walk)
+    stage.act(walk, g, 11)
+    expect(lips.getAttribute('position') !== rest).toBe(smiling)
+  }
+})
+
+test.each(['Head', 'Hem'] as const)('몸통이 옷뿐이어도 물건을 든 팔이 걷는 몸을 따라간다 (%s)', (joint) => {
+  const { stage, pose, walk, meshes } = actor()
+  walk.links.Part_1 = joint
+  const g = { ...firstGesture, item: { ...letter, hand: 'left' as const, start: 0, carry: true } }
+  const hand = meshes[1].geometry.boundingSphere?.center ?? new T.Vector3(-0.4, 0.6, 0.2)
+  function at(phase?: number) {
+    const tracks = pose(walk, phase)
+    stage.act(walk, undefined, 0, false, undefined, g, tracks?.Body.matrix)
+    return { point: hand.clone().applyMatrix4(meshes[1].matrix), body: tracks?.Body.matrix }
+  }
+  const { point } = at()
+  const moved = at(0.125)
+  expect(moved.point.distanceTo(point)).toBeGreaterThan(0.01)
+  expect(moved.point.distanceTo(point.applyMatrix4(moved.body!))).toBeLessThan(1e-6)
 })
 
 test('다시 열고 되돌려도 고른 물건과 얼굴 부위는 그 판에 남는다', () => {

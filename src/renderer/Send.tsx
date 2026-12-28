@@ -38,7 +38,9 @@ type SendProps = {
   onPart: (key: string) => void
 }
 export function Send(props: SendProps) {
-  const [prop, asProp] = useState(props.model.prop ?? !props.model.draft.walk)
+  const [chosen, asProp] = useState(false)
+  // Undo can take the walk away while this screen is open.
+  const prop = props.model.prop ?? (chosen || !props.model.draft.walk)
   const [games, load] = useState<Game[]>([])
   const [message, report] = useState('게임 설정을 읽고 있어요…')
   const [index, choose] = useState(0)
@@ -70,6 +72,7 @@ export function Send(props: SendProps) {
           <option value="prop">소품</option>
         </select>
       )}
+      {props.quadruped && props.model.prop === undefined && <small>한 번 보내면 종류를 바꿀 수 없어요.</small>}
       {games.length > 1 && (
         <select aria-label="보낼 게임" value={index} onChange={(e) => void pick(Number(e.target.value))}>
           {games.map((g, i) => (

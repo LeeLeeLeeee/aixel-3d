@@ -20,8 +20,9 @@ export function dragValue<T>(
     node.removeEventListener('pointermove', move)
     node.removeEventListener('pointerup', stop)
     node.removeEventListener('lostpointercapture', stop)
-    if (event.type === 'pointerup') change(value(event.clientX - e.clientX, event.clientY - e.clientY), true)
-    else change(before, false)
+    const x = event.clientX - e.clientX,
+      y = event.clientY - e.clientY
+    change(event.type === 'pointerup' && (x || y) ? value(x, y) : before, true)
   }
   node.addEventListener('pointermove', move)
   node.addEventListener('pointerup', stop)

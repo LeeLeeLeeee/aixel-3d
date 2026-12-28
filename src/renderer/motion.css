@@ -292,6 +292,7 @@ nav.tab [aria-pressed='true'],
   justify-self: start;
   padding: 0 9px;
   background: #ffffff90;
+  white-space: nowrap;
 }
 .ribbon {
   background: var(--fill);

@@ -31,13 +31,21 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
   scene.add(oval)
   let lastFace: Face | undefined
   let apply = expressionPose(oval, meshes, parts, !!walk.quadruped)
-  function act(w: Walk, g?: Gesture, i = 0, cameraRight = false, face?: Face, carrying?: Gesture) {
+  function act(
+    w: Walk,
+    g?: Gesture,
+    i = 0,
+    cameraRight = false,
+    face?: Face,
+    carrying?: Gesture,
+    body?: T.Matrix4
+  ) {
     if (lastFace !== face) {
       apply()
       lastFace = face
       apply = expressionPose(oval, meshes, parts, !!w.quadruped, face)
     }
-    const expression = face || g?.expression === undefined ? expressionOf(g, w.quadruped) : undefined
+    const expression = expressionOf(g, w.quadruped)
     const item = attached(g ?? carrying, w.quadruped)
     const right = item ? (item.hand === 'auto' ? cameraRight : item.hand === 'right') : !!w.quadruped
     holder.visible = false
@@ -50,7 +58,8 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
       const wave = Math.sin((4 * Math.PI * frame) / 23)
       const tilt = (amount * action.tilt * Math.PI) / 180
       const lean = !g
-        ? (meshes.find((m) => w.links[m.name] === 'Body')?.matrix.clone() ?? new T.Matrix4())
+        ? // A coat can be the whole torso. Its walk bends the vertices and leaves the matrix alone.
+          (body ?? meshes.find((m) => /^(Body|Hem)$/.test(w.links[m.name]))?.matrix ?? new T.Matrix4()).clone()
         : w.quadruped
           ? new T.Matrix4()
           : pivot(w.rest.Hem, 0.11 * amount)
