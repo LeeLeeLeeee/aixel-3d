@@ -40,8 +40,39 @@ function defaultItem(source: Source): Item {
     distance: 1.45
   }
 }
+export function useChangedSource(source?: Source) {
+  const [latest, setLatest] = useState<Source>()
+  useEffect(() => {
+    setLatest(undefined)
+    if (!source) return
+    let closed = false
+    void window.studio({ op: 'item', id: source.model }).then((r) => {
+      if (!closed) setLatest(r.item?.source)
+    })
+    return () => {
+      closed = true
+    }
+  }, [source?.model])
+  const changed =
+    source &&
+    latest &&
+    latest.model === source.model &&
+    (latest.build !== source.build ||
+      latest.smooth !== source.smooth ||
+      JSON.stringify(latest.edits) !== JSON.stringify(source.edits))
+  return changed ? latest : undefined
+}
+
 type Panel = { item?: Item; change: Update<Item | null>; rotate: boolean; rotation: (v: boolean) => void }
-export function ItemPanel({ id, item, change, rotation, rotate, four }: { id: number; four: boolean } & Panel) {
+export function ItemPanel({
+  id,
+  item,
+  change,
+  rotation,
+  rotate,
+  four,
+  refresh
+}: { refresh?: () => void; id: number; four: boolean } & Panel) {
   const [assets, setAssets] = useState<Asset[]>([])
   const [error, show] = useState('')
   useEffect(() => {
@@ -64,6 +95,7 @@ export function ItemPanel({ id, item, change, rotation, rotate, four }: { id: nu
     <>
       <div className="head">
         <h2>손에 들 물건</h2>
+        {refresh && <button onClick={refresh}>새 모습으로 바꾸기</button>}
         {item && <button onClick={() => change(null, true)}>빼기</button>}
       </div>
       <select
@@ -150,7 +182,17 @@ export function ItemPanel({ id, item, change, rotation, rotate, four }: { id: nu
                   change({ ...item, carry: e.target.checked, start: e.target.checked ? 0 : item.start }, true)
                 }
               />{' '}
-              걷기와 대기에도 들기
+              기본 걷기와 대기에도 들기
+            </label>
+          )}
+          {!four && (
+            <label>
+              <input
+                type="checkbox"
+                checked={!!item.pair}
+                onChange={(e) => change({ ...item, pair: e.target.checked }, true)}
+              />{' '}
+              {item.carry ? '빈손' : '들고'} 대기·걷기도 함께 보내기
             </label>
           )}
           {item.release === 23 && <small>일찍 놓으면 앞으로 건넬 수 있어요.</small>}
@@ -266,12 +308,14 @@ export function RangeBar({
   start,
   last,
   tail,
+  refresh,
   change
 }: {
   label: string
   start: number
   last: number
   tail?: number
+  refresh?: () => void
   change: (start: number, last: number, tail: number, finished: boolean) => void
 }) {
   const row = useRef<HTMLDivElement>(null)
@@ -298,6 +342,11 @@ export function RangeBar({
           {last - start > 4 ? label + '　' : ''}
           {last - start > 2 ? start + 1 + '–' + (last + 1) + '컷' : ''}
         </b>
+        {refresh && (
+          <button className="refresh" onClick={refresh}>
+            새 모습으로 바꾸기
+          </button>
+        )}
         <button aria-label={end} onPointerDown={(e) => drag(e, 'last')}>
           {tail !== undefined && last > start ? '놓기' : ''}
         </button>

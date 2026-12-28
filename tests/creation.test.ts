@@ -122,3 +122,24 @@ test('고른 부위는 새 답의 색을 쓰고, 볼 수 없는 제안이나 망
     rmSync(dir, { recursive: true })
   }
 })
+
+test('수정으로 눈이 사라지면 적용 전에 알리고 다시 짚거나 되돌릴 수 있다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'face-'))
+  const lib = new Library(dir, true)
+  try {
+    const { first, next } = created()
+    const { id } = lib.create(first)
+    const face = { left: 'Part_1', right: 'Part_2', mouth: ['Part_3'] }
+    lib.change({ op: 'face', id, face })
+    expect(lib.propose(id, 1, next).proposal?.model.draft.faceLost).toBe(true)
+    const changed = lib.resolve(id, true).draft
+    expect(changed.faceLost).toBe(true)
+    expect(changed.face).toBeUndefined()
+    expect(lib.change({ op: 'face', id, face: { ...face, right: 'Part_4' } }).faceLost).toBeUndefined()
+    expect(lib.change({ op: 'undo', id }).faceLost).toBe(true)
+    expect(lib.change({ op: 'undo', id }).face).toEqual(face)
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

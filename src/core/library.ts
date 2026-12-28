@@ -3,7 +3,7 @@ import { floor, type Floor } from '../shared/floor'
 import { createManifest, publish, publishProp, publishFloor } from './publish'
 import type { Pictures, PropPicture } from '../shared/pictures'
 import { animate } from './animate'
-import { face, gesture, type Gesture, type Source } from '../shared/gesture'
+import { clips, type Clip, face, gesture, type Gesture, type Source } from '../shared/gesture'
 import { bind, reposition, walk, type Walk } from '../shared/walk'
 import { shade } from './shading'
 import { DatabaseSync } from 'node:sqlite'
@@ -21,17 +21,21 @@ import { inspectGlb, MAX_GLB_BYTES } from './glb'
 
 const rig = walk.pick({ rest: true, links: true })
 const gait = walk.omit({ rest: true, links: true })
-function split({ rest, links, ...settings }: Walk, action?: Gesture) {
+function split({ rest, links, ...settings }: Walk, action?: Gesture, actions?: Clip[]) {
   // An undefined key would differ from the same step read back from JSON.
-  return { rig: { rest, links }, motions: { walk: settings, ...(action && { gesture: action }) } }
+  return {
+    rig: { rest, links },
+    motions: { walk: settings, ...(action && { gesture: action }), ...(actions && { clips: actions }) }
+  }
 }
 const snapshot = z
   .object({
     face: face.optional(),
+    faceLost: z.literal(true).optional(),
     build: z.int().nonnegative(),
     smooth: z.boolean().nullable(),
     rig: rig.optional(),
-    motions: z.strictObject({ walk: gait.optional(), gesture: gesture.optional() }).optional(),
+    motions: z.strictObject({ walk: gait.optional(), gesture: gesture.optional(), clips: clips.optional() }).optional(),
     edits,
     // A few format-2 test libraries already contain a combined walk.
     walk: walk.optional()
@@ -78,7 +82,9 @@ function draft({ steps, cursor, versions }: History): Draft {
     smooth: step.smooth,
     walk: walking(step),
     face: step.face,
+    faceLost: step.faceLost,
     gesture: step.motions?.gesture,
+    clips: step.motions?.clips,
     undo: cursor > 0,
     redo: cursor < steps.length - 1,
     versions: versions.length,
@@ -118,10 +124,10 @@ export class Library {
       this.db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')
       if (create)
         this.db.exec(
-          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=6; COMMIT'
+          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=7; COMMIT'
         )
       const format = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (format !== 2 && format !== 3 && format !== 4 && format !== 5 && format !== 6)
+      if (format !== 2 && format !== 3 && format !== 4 && format !== 5 && format !== 6 && format !== 7)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
@@ -149,12 +155,14 @@ export class Library {
   // Older apps discard item and expression settings. Keep browsing existing libraries read-only.
   private prepareWrite() {
     this.checkFile()
-    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 6) this.db.exec('PRAGMA user_version=6')
+    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 7) this.db.exec('PRAGMA user_version=7')
   }
 
   list(): LibraryView {
     const rows = this.db
-      .prepare("SELECT id,name,CASE WHEN json_valid(history) THEN json_array_length(history,'$.versions') END AS versions FROM models ORDER BY id DESC")
+      .prepare(
+        "SELECT id,name,CASE WHEN json_valid(history) THEN json_array_length(history,'$.versions') END AS versions FROM models ORDER BY id DESC"
+      )
       .all()
     return {
       path: this.path,
@@ -303,6 +311,10 @@ export class Library {
         const w = bind(model.draft.walk, next.parts)
         next.draft.walk = { ...w, rest: reposition(w, model, next.parts, next.draft.edits) }
       }
+      const face = model.draft.face
+      const keys = new Set(next.parts.map((p) => p.key))
+      if (model.draft.faceLost || (face && ![face.left, face.right, ...face.mouth].every((k) => keys.has(k))))
+        next.draft.faceLost = true
       model.proposal = { target, model: next, untouched: compare(model, next, target) }
     }
     this.active = { model, history: h, source: Buffer.from(model.bytes) }
@@ -369,13 +381,14 @@ export class Library {
       if (apply) {
         const h = structuredClone(this.active.history)
         const face = h.steps[h.cursor].face
-        const keys = new Set(proposal.model.parts.map((p) => p.key))
         append(h, {
-          face: face && [face.left, face.right, ...face.mouth].every((k) => keys.has(k)) ? face : undefined,
+          ...(proposal.model.draft.faceLost ? { faceLost: true } : face ? { face } : {}),
           build,
           smooth,
           edits,
-          ...(proposal.model.draft.walk ? split(proposal.model.draft.walk, h.steps[h.cursor].motions?.gesture) : {})
+          ...(proposal.model.draft.walk
+            ? split(proposal.model.draft.walk, h.steps[h.cursor].motions?.gesture, h.steps[h.cursor].motions?.clips)
+            : {})
         })
         this.writeHistory(id, h)
         this.db.prepare('UPDATE builds SET pending=0 WHERE id=?').run(build)
@@ -403,18 +416,36 @@ export class Library {
     if (cmd.op === 'walk') {
       if (!this.active.model.creation) throw new Error('앱에서 만든 캐릭터를 고르세요.')
       const { rig, motions, ...step } = h.steps[h.cursor]
-      append(h, cmd.walk ? { ...step, ...split(bind(cmd.walk, this.active.model.parts), motions?.gesture) } : step)
+      append(
+        h,
+        cmd.walk
+          ? { ...step, ...split(bind(cmd.walk, this.active.model.parts), motions?.gesture, motions?.clips) }
+          : step
+      )
     }
     if (cmd.op === 'face') {
       const { left, right, mouth } = cmd.face
       const keys = new Set(this.active.model.parts.map((p) => p.key))
       if (![left, right, ...mouth].every((k) => keys.has(k))) throw new Error('얼굴 부위를 다시 짚어 주세요.')
-      append(h, { ...h.steps[h.cursor], face: cmd.face })
+      const { faceLost, ...step } = h.steps[h.cursor]
+      append(h, { ...step, face: cmd.face })
+    }
+    if (cmd.op === 'clips') {
+      const step = h.steps[h.cursor]
+      if (!step.motions?.walk) throw new Error('걷기를 먼저 만들어 주세요.')
+      append(h, { ...step, motions: { ...step.motions, clips: cmd.clips } })
     }
     if (cmd.op === 'gesture') {
       const step = h.steps[h.cursor]
       if (!step.motions?.walk) throw new Error('걷기를 먼저 만들어 주세요.')
-      append(h, { ...step, motions: { walk: step.motions.walk, ...(cmd.gesture && { gesture: cmd.gesture }) } })
+      append(h, {
+        ...step,
+        motions: {
+          walk: step.motions.walk,
+          ...(step.motions.clips && { clips: step.motions.clips }),
+          ...(cmd.gesture && { gesture: cmd.gesture })
+        }
+      })
     }
     if (cmd.op === 'shade' && this.active.model.creation) append(h, { ...h.steps[h.cursor], smooth: cmd.smooth })
     if (cmd.op === 'edit') {
@@ -446,9 +477,11 @@ export class Library {
     return this.active.model.draft
   }
 
-  games(id: number) {
+  games(id: number, character = false) {
     this.checkFile()
-    const choices = games(this.path, this.db, id)
+    // Positive keys belong to the first publication, zero to the floor.
+    // A character made from a published prop gets its own IDs and settings.
+    const choices = games(this.path, this.db, character && this.model?.id === id && this.model.prop ? -id : id)
     if (id !== 0 || !this.db.prepare("SELECT 1 FROM sqlite_master WHERE name='floors'").get()) return choices
     const drafts = this.db.prepare('SELECT * FROM floors ORDER BY rowid DESC').all()
     for (const game of choices) {
@@ -489,11 +522,11 @@ export class Library {
   }
   send(id: number, pictures: Pictures) {
     const model = this.model
-    if (!model?.draft.walk || model.prop || model.id !== id || model.proposal)
+    if (!model?.draft.walk || (model.prop && !model.draft.walk.quadruped) || model.id !== id || model.proposal)
       throw new Error('먼저 걷기를 만들어 주세요.')
     this.prepareWrite()
-    const edition = publish(this.path, this.db, id, model.name, pictures, model.draft.walk.quadruped)
-    model.prop = false
+    const edition = publish(this.path, this.db, model.prop ? -id : id, model.name, pictures, model.draft.walk.quadruped)
+    model.prop ??= false
     return edition
   }
 

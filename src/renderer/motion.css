@@ -59,6 +59,7 @@ nav.tab [aria-pressed='true'],
 }
 .joint,
 .spot {
+  z-index: 2;
   position: absolute;
   width: 18px;
   height: 18px;
@@ -85,6 +86,7 @@ nav.tab [aria-pressed='true'],
   border-radius: 9px;
 }
 .spot {
+  z-index: 2;
   width: 35px;
   height: 35px;
   border-color: #e54d15;
@@ -496,4 +498,160 @@ nav.tab [aria-pressed='true'],
 .motion aside:has(.selectThing) {
   gap: 4px;
   padding-block: 12px;
+}
+.pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pins .joint {
+  pointer-events: auto;
+  background: var(--green);
+  border-width: 2px;
+}
+.pins .joint[aria-pressed='true'] {
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  outline: 3px solid #12836a70;
+}
+.timeline:has(.diamonds) {
+  grid-template-rows: 32px repeat(3, 28px) 30px 34px;
+  row-gap: 8px;
+}
+.diamonds button {
+  touch-action: none;
+  cursor: ew-resize;
+  height: 27px;
+  padding: 0;
+}
+.diamonds button:first-child,
+.diamonds button:last-child {
+  cursor: pointer;
+}
+.diamonds i {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--green);
+  transform: rotate(45deg);
+}
+.diamonds button[aria-pressed='true'] i {
+  background: #e3781d;
+}
+.timeline:has(.diamonds) .ticks {
+  gap: 0;
+}
+.ticks i {
+  position: absolute;
+  top: -112px;
+  bottom: 100%;
+  width: 2px;
+  background: #e3781d;
+  pointer-events: none;
+  z-index: 2;
+}
+.insert {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.insert button {
+  padding: 0;
+  color: var(--green);
+}
+.jump {
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.jump input {
+  accent-color: var(--green);
+}
+.poseActions {
+  display: flex;
+  justify-content: space-between;
+}
+.poseActions button {
+  padding: 0 6px;
+  color: var(--green);
+}
+.easing {
+  position: relative;
+}
+.easing button {
+  width: 100%;
+  background: #f0f4f1;
+  justify-content: space-between;
+  padding: 0 14px;
+}
+.easing > div {
+  position: absolute;
+  bottom: 100%;
+  width: 100%;
+  box-shadow: 0 3px 15px #13533130;
+}
+.easing > div button {
+  background: white;
+}
+.easing > div button:hover {
+  background: #d6ece2;
+}
+.motion:has(.timeline) aside {
+  gap: 5px;
+  padding-block: 12px;
+}
+.repeatPair {
+  background: #e4f3ec;
+  color: var(--green);
+}
+.follow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.follow input {
+  accent-color: var(--green);
+  flex: 1;
+  min-width: 0;
+}
+.follow span:last-child {
+  width: 40px;
+  text-align: right;
+}
+.motion aside .repeatPair {
+  height: 34px;
+  min-height: 34px;
+}
+.motion .insert button.warning {
+  width: auto;
+  padding: 0 8px;
+  height: 30px;
+}
+.motion:has(.timeline) aside:has(.selectThing) {
+  gap: 2px;
+  padding-block: 6px;
+}
+.motion:has(.spot) .pins .joint span {
+  display: none;
+}
+.ticks button.air:not([aria-pressed='true']) {
+  background: #eaf4f7;
+  color: #426571;
+}
+.ribbon .refresh {
+  cursor: pointer;
+  background: white;
+  height: 22px;
+  white-space: nowrap;
+}
+.motion aside:has(.knob):not(:has(.setting)) {
+  gap: 4px;
+  padding-block: 9px;
+}
+.motion aside:not(:has(.setting)) .knob {
+  min-height: 25px;
 }

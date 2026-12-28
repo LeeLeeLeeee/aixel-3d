@@ -1,8 +1,9 @@
+import { solve, poseAt } from './solve'
 import { useEffect, useRef, useState } from 'react'
 import { GridHelper, Vector3, MathUtils } from 'three'
 import { createView, dispose } from './view'
 import { itemModel } from './heldModel'
-import { Grip, ItemPanel, RangeBar } from './Item'
+import { Grip, ItemPanel, RangeBar, useChangedSource } from './Item'
 import { firstWalk, rig, type Issue } from './pose'
 import { frames, joints, paws, parent, stepSize, type Joint, type Walk } from '../shared/walk'
 import type { Model } from '../shared/studio'
@@ -19,6 +20,8 @@ import {
   type Gesture
 } from '../shared/gesture'
 import { performancePose } from './gesture'
+import { custom, extraName, newClip, between, setKey, type Clip } from '../shared/gesture'
+import { PosePins, PosePanel, KeyTrack, type Controls } from './KeyPose'
 import './motion.css'
 
 const humanNames: Record<Joint, string> = {
@@ -49,7 +52,7 @@ const colors: Record<Joint, string> = {
   HipR: '#539133',
   KneeR: '#a4c447'
 }
-const controls = [
+const walkControls = [
   ['stride', '보폭', 0.1, 2],
   ['rate', '빠르기', 1, 4],
   ['swing', '팔 흔들기', 0, 1.2],
@@ -58,6 +61,17 @@ const controls = [
   ['follow', '늦게 따라옴', 0, 1.5],
   ['flare', '옷자락 벌림', 0, 0.6]
 ] as const
+
+function jumpRanges(jumps: number[]) {
+  const ranges: string[] = []
+  for (let i = 0; i < jumps.length; i++) {
+    const start = jumps[i] + 1
+    while (jumps[i + 1] === jumps[i] + 1) i++
+    const end = jumps[i] + 1
+    ranges.push(start === end ? String(start) : start + '~' + end)
+  }
+  return ranges.join(', ')
+}
 
 async function prepare(
   model: Model,
@@ -114,10 +128,11 @@ type Props = {
   initial: Walk
   direct: (request: string) => Promise<boolean>
   saveFace: (face: Face) => Promise<boolean>
+  saveClips: (clips: Clip[]) => Promise<boolean>
   saveGesture: (g: Gesture | null) => Promise<boolean>
   save: (w: Walk | null) => Promise<boolean>
 }
-export function Motion({ model, initial, save, saveFace, saveGesture, direct, focusSway }: Props) {
+export function Motion({ model, initial, save, saveFace, saveClips, saveGesture, direct, focusSway }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<HTMLCanvasElement>(null)
   const strip = useRef<HTMLDivElement>(null)
@@ -129,13 +144,25 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
   const [frame, seek] = useState(0)
   const [part, pick] = useState(model.parts[0].key)
   const [preview, change] = useState<Walk>()
+  const [jumps, setJumps] = useState<number[]>([])
   const [issues, setIssues] = useState<Issue[]>([])
   const [issue, showIssue] = useState<Issue>()
   const [joint, select] = useState<Joint>('Body')
   const [editing, edit] = useState(false)
   const [request, setRequest] = useState('')
   const [temp, adjust] = useState<Gesture>()
-  const g = !setup && editing ? (temp ?? model.draft.gesture ?? firstGesture) : undefined
+  const [clipName, choose] = useState('')
+  const [creating, start] = useState(false)
+  const [nameInput, typeName] = useState('')
+  const [controls, update] = useState<Controls>({ id: 'ElbowR', rotate: false, jump: false })
+  const [sample, sampleAt] = useState<{ clip: Clip; frame: number }>()
+  const clips = model.draft.clips ?? []
+  const selected = clips.find((c) => c.name === clipName)
+  const g = !setup && editing ? (temp ?? selected ?? model.draft.gesture ?? firstGesture) : undefined
+  const clip = custom(g) ? g : undefined
+  const invalid =
+    !extraName.safeParse(nameInput.trim()).success ||
+    clips.some((c) => c.name.toLowerCase() === nameInput.trim().toLowerCase())
   const w = preview ?? initial
   const title = w.quadruped ? '반기기' : '건네기'
   const [panel, setPanel] = useState<'pose' | 'item' | 'face'>('pose')
@@ -146,6 +173,8 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
   const expression = expressionOf(g, w.quadruped)
   const [rotate, rotation] = useState(false)
   const item = attached(g, w.quadruped)
+  const latest = useChangedSource(item?.source)
+  const refresh = item && latest ? () => changeItem({ ...item, source: latest }, true) : undefined
   const carrying =
     !setup && !editing && attached(model.draft.gesture, w.quadruped)?.carry ? model.draft.gesture : undefined
   const held = item ?? attached(carrying, w.quadruped)
@@ -220,10 +249,18 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
   }, [initial])
   useEffect(() => {
     if (!ready || setup || mapping) return
-    setIssues(editing ? [] : ready.check(initial))
+    const authored = editing && selected
+    const checked = authored
+      ? ready.check(initial, false, (n) => solve(initial, ready.stage.ends, poseAt(initial, authored, n)).matrices)
+      : editing
+        ? []
+        : ready.check(initial)
+    setJumps(checked.filter((i) => i.jump).map((i) => i.frame))
+    setIssues(checked.filter((i) => !i.jump))
+    showIssue(undefined)
     ready.show(initial, false)
     const source = canvas.current!
-    strip.current!.querySelectorAll('canvas').forEach((c, i) => {
+    strip.current?.querySelectorAll('canvas').forEach((c, i) => {
       ready.paint(
         initial,
         i / 8,
@@ -236,20 +273,20 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
       ctx.clearRect(0, 0, c.width, c.height)
       ctx.drawImage(source, (source.width - size) / 2, (source.height - size) / 2, size, size, 0, 0, c.width, c.height)
     })
-  }, [ready, initial, setup, editing, model.draft.gesture, model.draft.face, loaded, mapping])
+  }, [ready, initial, setup, editing, selected, model.draft.gesture, model.draft.face, loaded, mapping])
   useEffect(() => {
     if (!ready) return
     ready.show(w, setup)
     const shown = g && hover ? { ...g, expression: { ...hover, start: -7, last: 23 } } : g
     ready.paint(
       w,
-      mapping || setup ? undefined : frame / frames,
-      mapping ? undefined : shown,
+      mapping || setup ? undefined : (sample?.frame ?? frame) / frames,
+      mapping ? undefined : (sample?.clip ?? shown),
       model.draft.face,
       carrying
     )
     ready.view.renderGame()
-  }, [ready, w, setup, frame, g, loaded, model.draft.gesture, model.draft.face, hover, mapping])
+  }, [ready, w, setup, frame, sample, g, loaded, model.draft.gesture, model.draft.face, hover, mapping])
   useEffect(() => {
     if (!ready || !mapping) return
     const head = new Vector3(...w.rest.Head)
@@ -310,7 +347,7 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
   function stopAt(n: number) {
     play(false)
     seek(n)
-    showIssue(g ? undefined : issues.find((i) => i.frame === n))
+    showIssue(g && !clip ? undefined : issues.find((i) => i.frame === n))
   }
   function changeItem(value: Item | null, finished: boolean) {
     if (!g) return
@@ -321,18 +358,35 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
   const chosen = (v: Gesture) => JSON.stringify([attached(v, w.quadruped), expressionOf(v, w.quadruped)])
   function applyGesture(next: Gesture, finished: boolean) {
     const saved = model.draft.gesture
-    if (finished && saved && chosen(saved) === chosen(next)) return adjust(undefined)
+    if (finished && custom(next) && JSON.stringify(selected) === JSON.stringify(next)) return adjust(undefined)
+    if (finished && !custom(next) && saved && chosen(saved) === chosen(next)) return adjust(undefined)
     adjust(next)
-    if (finished) void saveGesture(next).finally(() => adjust(undefined))
+    if (finished)
+      void (custom(next) ? saveClips(clips.map((c) => (c.name === next.name ? next : c))) : saveGesture(next)).finally(
+        () => adjust(undefined)
+      )
   }
   function openPanel(next: typeof panel) {
     previewFace(undefined)
     setRemap(false)
     setPanel(next)
-    stopAt(next === 'item' && item ? MathUtils.clamp(11, item.start, item.release) : 11)
+    stopAt(clip ? frame : next === 'item' && item ? MathUtils.clamp(11, item.start, item.release) : 11)
   }
   const drag = useRef<{ x: number; y: number; start: Vector3 } | undefined>(undefined)
-  const warnings = g ? [] : [...new Set(issues.map((i) => i.frame))]
+  function switchMotion(name: string) {
+    choose(name)
+    edit(name !== '걷기')
+    adjust(undefined)
+    setPanel('pose')
+    previewFace(undefined)
+    setRemap(false)
+    sampleAt(undefined)
+    stopAt(0)
+    ready?.view.rotate(name === '걷기' ? -Math.PI / 2 : 0.48)
+  }
+  const poseProps = clip && { c: clip, frame, seek: stopAt, change: applyGesture }
+  const selection = { controls, update, w }
+  const warnings = g && !clip ? [] : [...new Set(issues.map((i) => i.frame))]
   return (
     <main className="editor motion">
       <aside>
@@ -346,35 +400,87 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
         </div>
         <hr />
         {!setup && (
-          <div className="modes">
-            <button
-              aria-pressed={!g}
-              onClick={() => {
-                edit(false)
-                stopAt(0)
-                ready?.view.rotate(-Math.PI / 2)
-              }}
-            >
-              걷기
-            </button>
-            <button
-              aria-pressed={!!g}
-              onClick={() => {
-                edit(true)
-                stopAt(0)
-                play(true)
-                ready?.view.rotate(0.55)
-              }}
-            >
-              {title}
-            </button>
-          </div>
+          <>
+            <div className="head">
+              <h2>동작</h2>
+              <button
+                onClick={() => {
+                  start(!creating)
+                  typeName('')
+                  play(false)
+                }}
+              >
+                {creating ? '취소' : '＋ 새 동작'}
+              </button>
+            </div>
+            {creating ? (
+              <form
+                className="direction"
+                onSubmit={async (e) => {
+                  e.preventDefault()
+                  const name = nameInput.trim()
+                  if (invalid) return
+                  if (await saveClips([...clips, newClip(name)])) {
+                    start(false)
+                    switchMotion(name)
+                  }
+                }}
+              >
+                <input
+                  aria-label="동작 이름"
+                  maxLength={20}
+                  autoFocus
+                  placeholder="예) 손 흔들기"
+                  value={nameInput}
+                  onChange={(e) => typeName(e.target.value)}
+                />
+                <button className="soft" disabled={invalid}>
+                  만들기
+                </button>
+              </form>
+            ) : clips.length ? (
+              <select
+                aria-label="동작 고르기"
+                value={clip?.name ?? (g ? title : '걷기')}
+                onChange={(e) => switchMotion(e.target.value)}
+              >
+                {['걷기', title, ...clips.map((c) => c.name)].map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            ) : (
+              <div className="modes">
+                <button
+                  aria-pressed={!g}
+                  onClick={() => {
+                    edit(false)
+                    stopAt(0)
+                    ready?.view.rotate(-Math.PI / 2)
+                  }}
+                >
+                  걷기
+                </button>
+                <button
+                  aria-pressed={!!g}
+                  onClick={() => {
+                    edit(true)
+                    stopAt(0)
+                    play(true)
+                    ready?.view.rotate(0.55)
+                  }}
+                >
+                  {title}
+                </button>
+              </div>
+            )}
+            {creating && invalid && nameInput && <small>한글, 영문, 숫자로 다른 이름을 적어 주세요.</small>}
+          </>
         )}
         {g ? (
           <>
             <nav className="setting">
               <button aria-pressed={panel === 'pose'} onClick={() => openPanel('pose')}>
-                자세와 시간
+                {clip ? '자세' : '자세와 시간'}
               </button>
               <button aria-pressed={panel === 'item'} onClick={() => openPanel('item')}>
                 물건
@@ -402,16 +508,27 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
               />
             ) : panel === 'item' ? (
               <ItemPanel
-                four={!!w.quadruped}
+                four={!!w.quadruped || !!clip}
                 id={model.id}
                 item={item}
+                refresh={item && item.release - item.start < 6 ? refresh : undefined}
                 rotate={rotate}
                 rotation={rotation}
                 change={changeItem}
               />
+            ) : poseProps ? (
+              <PosePanel
+                key={poseProps.c.name}
+                {...poseProps}
+                {...selection}
+                preview={(clip, frame) => sampleAt(clip && frame !== undefined ? { clip, frame } : undefined)}
+                remove={async () => {
+                  if (await saveClips(clips.filter((c) => c.name !== clipName))) switchMotion('걷기')
+                }}
+              />
             ) : (
               <>
-                <small>한 번 재생하고 마지막 자세를 유지해요.</small>
+                <small>앱이 자세를 잇는 동작이에요. 직접 잡으려면 ＋ 새 동작을 누르세요.</small>
                 {([...phases, ['reach', w.quadruped ? '앞발 높이' : '내밀기'], ['tilt', '고개 각도']] as const).map(
                   ([key, label]) => {
                     const timing = key !== 'reach' && key !== 'tilt'
@@ -554,7 +671,8 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
               </>
             ) : (
               <>
-                {controls
+                <small>걷기는 자동이에요. 직접 잡으려면 ＋ 새 동작</small>
+                {walkControls
                   .filter(([k]) => (k !== 'flare' || links.includes('Hem')) && (k !== 'swing' || !w.quadruped))
                   .map(([k, label, min, max]) => (
                     <label key={k} className="knob" ref={k === 'flare' ? flare : undefined}>
@@ -621,7 +739,7 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
                   </b>
                 )}
                 <button className="remove" onClick={() => save(null)}>
-                  {model.draft.gesture ? '걷기와 ' + title + ' 빼기' : '걷기 빼기'}
+                  {clips.length ? '걷기와 모든 동작 빼기' : model.draft.gesture ? '걷기와 ' + title + ' 빼기' : '걷기 빼기'}
                 </button>
               </>
             )}
@@ -630,6 +748,9 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
       </aside>
       <section>
         <canvas ref={canvas} aria-label="걷기 무대" />
+        {ready && poseProps && panel === 'pose' && !playing && !sample && (
+          <PosePins {...poseProps} {...selection} camera={ready.view.camera} ends={ready.stage.ends} />
+        )}
         {ready && item && panel === 'item' && !playing && (
           <Grip
             stage={ready.stage}
@@ -706,7 +827,7 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
                 </button>
               )
           )}
-        {issue && spot && (
+        {issue && (!clip || panel === 'pose') && !temp && !sample && issue.frame === frame && spot && (
           <div className="spot" style={{ left: spot[0], top: spot[1] }}>
             <span>
               {issue.frame + 1}컷　{issue.key && name(issue.key)} {issue.text}
@@ -744,11 +865,20 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
           </div>
           {g && (
             <>
+              {poseProps && (
+                <>
+                  <button className="trackName" aria-pressed={panel === 'pose'} onClick={() => openPanel('pose')}>
+                    자세
+                  </button>
+                  <KeyTrack {...poseProps} />
+                </>
+              )}
               <button className="trackName" aria-pressed={panel === 'item'} onClick={() => openPanel('item')}>
                 물건
               </button>
               {item ? (
                 <RangeBar
+                  refresh={item.release - item.start >= 6 ? refresh : undefined}
                   label={item.source?.name ?? '편지 봉투'}
                   start={item.start}
                   last={item.release}
@@ -767,7 +897,13 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
               <button className="trackName f" aria-pressed={panel === 'face'} onClick={() => openPanel('face')}>
                 표정
               </button>
-              {expression ? (
+              {model.draft.faceLost ? (
+                <div className="track f">
+                  <button className="add" onClick={() => openPanel('face')}>
+                    눈과 입 다시 짚기
+                  </button>
+                </div>
+              ) : expression ? (
                 <RangeBar
                   label={description(expression)}
                   start={expression.start}
@@ -786,24 +922,31 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
               )}
             </>
           )}
-          <div className="strip" ref={strip}>
-            {Array.from({ length: 8 }, (_, i) => (
-              <button key={i} aria-label={3 * i + 1 + '컷'} onClick={() => stopAt(3 * i)}>
-                <canvas width="184" height="184" />
-                {g
-                  ? (i === 0 || i === 3 || i === 6) && <b>{phases[i / 3][1]}</b>
-                  : w.quadruped
-                    ? i % 2 === 0 && <b>{paws[i / 2].name} 디딤</b>
-                    : i % 4 === 0 && <b>{i ? '오른발' : '왼발'} 디딤</b>}
-              </button>
-            ))}
-            <i style={{ left: ((frame + 0.5) * 100) / frames + '%' }} />
-          </div>
+          {!clip && (
+            <div className="strip" ref={strip}>
+              {Array.from({ length: 8 }, (_, i) => (
+                <button key={i} aria-label={3 * i + 1 + '컷'} onClick={() => stopAt(3 * i)}>
+                  <canvas width="184" height="184" />
+                  {g
+                    ? (i === 0 || i === 3 || i === 6) && <b>{phases[i / 3][1]}</b>
+                    : w.quadruped
+                      ? i % 2 === 0 && <b>{paws[i / 2].name} 디딤</b>
+                      : i % 4 === 0 && <b>{i ? '오른발' : '왼발'} 디딤</b>}
+                </button>
+              ))}
+              <i style={{ left: ((frame + 0.5) * 100) / frames + '%' }} />
+            </div>
+          )}
           <div className="ticks">
+            {clip && <i style={{ left: ((frame + 0.5) * 100) / frames + '%' }} />}
             {Array.from({ length: frames }, (_, i) => (
               <button
                 key={i}
-                className={warnings.includes(i) ? 'bad' : ''}
+                title={issues
+                  .filter((issue) => issue.frame === i)
+                  .map((issue) => (issue.key ? name(issue.key) + ' ' : '') + issue.text)
+                  .join(' · ')}
+                className={warnings.includes(i) ? 'bad' : jumps.includes(i) ? 'air' : ''}
                 aria-pressed={i === frame}
                 onClick={() => stopAt(i)}
               >
@@ -811,6 +954,31 @@ export function Motion({ model, initial, save, saveFace, saveGesture, direct, fo
               </button>
             ))}
           </div>
+          {clip && (
+            <div className="insert">
+              <button
+                disabled={clip.keys.some((k) => k.frame === frame)}
+                onClick={() => applyGesture(setKey(clip, between(clip.keys, frame)), true)}
+              >
+                ＋ 이 컷에 자세 넣기
+              </button>
+              {warnings.length > 0 && (
+                <button
+                  className="warning"
+                  onClick={() => {
+                    const next = issues[(issues.indexOf(issue!) + 1) % issues.length]
+                    stopAt(next.frame)
+                    showIssue(next)
+                  }}
+                >
+                  {issue ? issue.frame + 1 + '컷 · ' + issue.text : '확인할 컷 ' + warnings.length + '개'} ›
+                </button>
+              )}
+              <small>
+                {jumps.length ? jumpRanges(jumps) + '컷 · 뛰는 중' : '◆ 정한 자세 · 좌우로 끌어 때를 바꿔요'}
+              </small>
+            </div>
+          )}
         </div>
       )}
     </main>

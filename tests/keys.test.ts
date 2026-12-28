@@ -1,0 +1,66 @@
+import { expect, test } from 'vitest'
+import { BoxGeometry, Mesh } from 'three'
+import { between, clip, clips, newClip, repeatPair, setKey, standingKey } from '../src/shared/gesture'
+import { poseAt, solve } from '../src/renderer/solve'
+import { rig } from '../src/renderer/pose'
+import { proposal } from './created'
+
+test('서 있는 두 끝 자세를 지키고, 간격을 유지하며 반복한다', () => {
+  const start = newClip('손 흔들기')
+  expect(start.keys.map((k) => k.frame)).toEqual([0, 23])
+  const a = setKey(start, { ...standingKey(4), move: { ElbowR: [0, 1, 0] }, ease: 'quick' })
+  const b = setKey(a, { ...standingKey(8), move: { ElbowR: [0, 0, 0] }, ease: 'slow' })
+  expect(between(b.keys, 6).move.ElbowR?.[1]).toBe(0.25)
+  const repeated = repeatPair(b, 8)!
+  expect(repeated.keys.map((k) => k.frame)).toEqual([0, 4, 8, 12, 16, 23])
+  expect(between(repeated.keys, 10).move.ElbowR?.[1]).toBe(0.25)
+  expect(repeatPair(repeated, 16)).toBeUndefined()
+  expect(clips.safeParse([a, b]).success).toBe(false)
+  expect(clip.safeParse({ ...a, name: '빈손 걷기' }).success).toBe(false)
+  expect(clip.parse({ ...a, follow: undefined }).follow).toBe(0)
+})
+
+test('머리와 몸이 늦게 기울며 직접 정한 값이 우선이고, 몸을 낮춰도 두 발은 제자리다', () => {
+  const w = proposal()
+  const k = standingKey(7)
+  k.move.ElbowR = [0, 1, 0]
+  const c = setKey(newClip('인사'), k)
+  expect(poseAt(w, c, 7).turn.Body?.[2]).toBeGreaterThan(0)
+  expect(poseAt(w, c, 7).turn.Head?.[2]).toBeLessThan(0)
+  expect(poseAt(w, { ...c, follow: 0 }, 7)).toEqual(k)
+  k.turn.Head = [0, 0.1, 0]
+  k.move.Body = [0, -0.03, 0]
+  expect(poseAt(w, c, 7)).toEqual(k)
+  const before = solve(w, [], standingKey(0)),
+    after = solve(w, [], k)
+  for (const foot of ['KneeL', 'KneeR'] as const)
+    expect(after.points[foot]!.distanceTo(before.points[foot]!)).toBeLessThan(0.00001)
+})
+
+test('5컷에 옷자락 아래서 올라온 앞코를 짚고, 양발이 뜨면 한발 경고와 구별한다', () => {
+  const w = proposal()
+  w.links = { coat: 'Hem', left: 'KneeL', right: 'KneeR' }
+  const coat = new Mesh(new BoxGeometry(1, 1, 0.6))
+  coat.name = 'coat'
+  coat.position.y = 1
+  const boots = ['left', 'right'].map((name) => {
+    const m = new Mesh(new BoxGeometry(0.1, 0.4, 0.1))
+    m.name = name
+    m.position.set(0, 0.2, 0.4)
+    return m
+  })
+  const meshes = [coat, ...boots]
+  for (const m of meshes) m.updateMatrixWorld()
+  const issues = rig(meshes).check(w, false, (f) => {
+    const m = solve(w, [], standingKey(0)).matrices
+    if (f === 4) m.Body.makeTranslation(0, -0.2, 0)
+    if (f === 7 || f === 8) m.KneeL.makeTranslation(0, 0.05, 0)
+    if (f === 7) m.KneeR.makeTranslation(0, 0.05, 0)
+    if (f === 9) m.KneeR.makeTranslation(0, -0.05, 0)
+    return m
+  })
+  expect(issues.filter((i) => i.frame === 4).map((i) => i.text)).toEqual(['옷 뚫림', '옷 뚫림'])
+  expect(issues.filter((i) => i.frame === 7)).toMatchObject([{ jump: true, text: '뛰는 중' }])
+  expect(issues.filter((i) => i.frame === 8)).toMatchObject([{ text: '왼발 뜸' }])
+  expect(issues.filter((i) => i.frame === 9)).toMatchObject([{ text: '오른발 바닥 아래' }])
+})

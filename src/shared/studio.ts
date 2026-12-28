@@ -1,4 +1,4 @@
-import { face, type Face, source, gesture, type Gesture, type Source } from './gesture'
+import { clips, type Clip, face, type Face, source, gesture, type Gesture, type Source } from './gesture'
 import { floor } from './floor'
 import { pictures, propPicture, type Game } from './pictures'
 import { walk, type Walk } from './walk'
@@ -24,7 +24,9 @@ export interface Asset {
 export interface Draft {
   walk?: Walk
   face?: Face
+  faceLost?: boolean
   gesture?: Gesture
+  clips?: Clip[]
   build: number
   smooth: boolean | null
   edits: Edits
@@ -53,7 +55,7 @@ export interface LibraryView {
 
 export const command = z.union([
   z.object({ op: z.literal('item'), id: z.int().positive(), saved: source.optional() }),
-  z.object({ op: z.literal('games'), id: z.int().nonnegative() }),
+  z.object({ op: z.literal('games'), id: z.int().nonnegative(), character: z.boolean().optional() }),
   z.object({ op: z.literal('floor'), floor }),
   z.object({ op: z.literal('paint'), floor }),
   z.object({ op: z.literal('prop'), id: z.int().positive(), picture: propPicture }),
@@ -75,6 +77,7 @@ export const command = z.union([
   z.object({ op: z.literal('restore'), id: z.int().positive(), version: z.int().nonnegative() }),
   z.object({ op: z.literal('direct'), id: z.int().positive(), request: z.string().trim().min(1).max(500) }),
   z.object({ op: z.literal('face'), id: z.int().positive(), face }),
+  z.object({ op: z.literal('clips'), id: z.int().positive(), clips }),
   z.object({ op: z.literal('gesture'), id: z.int().positive(), gesture: gesture.nullable() }),
   z.object({ op: z.literal('walk'), id: z.int().positive(), walk: walk.nullable() }),
   z.object({ op: z.literal('shade'), id: z.int().positive(), smooth: z.boolean() }),

@@ -17,6 +17,7 @@ export const item = z
   .object({
     source: source.optional(),
     carry: z.boolean().optional(),
+    pair: z.boolean().optional(),
     hand: z.enum(['left', 'right', 'auto']),
     grip: vector,
     turn: vector,
@@ -87,4 +88,90 @@ export function gestureTimes(g: Gesture) {
   return phases.flatMap(([key]) =>
     Array.from({ length: 8 }, (_, i) => Math.round((g[key] * (i + 1)) / 8) - Math.round((g[key] * i) / 8))
   )
+}
+
+export const handles = ['Body', 'Head', 'ElbowL', 'ElbowR', 'KneeL', 'KneeR'] as const
+export type Handle = (typeof handles)[number]
+const offsets = z.partialRecord(z.enum(handles), vector)
+export const eases = { smooth: '부드럽게', quick: '빠르게 시작', even: '일정하게', slow: '천천히 시작' }
+const keyframe = z.object({ frame, move: offsets, turn: offsets, ease: z.enum(['smooth', 'quick', 'even', 'slow']) })
+export type Keyframe = z.infer<typeof keyframe>
+export const actionName = z
+  .string()
+  .min(1)
+  .max(20)
+  .regex(/^[가-힣a-zA-Z0-9]+(?: [가-힣a-zA-Z0-9]+)*$/)
+export const extraName = actionName.refine(
+  (n) =>
+    ![
+      '기준그림',
+      '대기',
+      '걷기',
+      '건네기',
+      '편지 내밀기',
+      '반기기',
+      '빈손 대기',
+      '빈손 걷기',
+      '들고 대기',
+      '들고 걷기',
+      'constructor',
+      'prototype'
+    ].includes(n)
+)
+export const clip = gesture.extend({
+  name: extraName,
+  follow: z.int().min(0).max(100).default(0),
+  keys: z
+    .array(keyframe)
+    .min(2)
+    .max(24)
+    .refine(
+      (keys) =>
+        keys[0]?.frame === 0 && keys.at(-1)?.frame === 23 && keys.every((k, i) => !i || keys[i - 1].frame < k.frame)
+    ),
+  item: item.nullable(),
+  expression: expression.nullable()
+})
+export type Clip = z.infer<typeof clip>
+export const clips = z.array(clip).refine((rows) => new Set(rows.map((c) => c.name.toLowerCase())).size === rows.length)
+export function custom(g?: Gesture): g is Clip {
+  return !!g && 'keys' in g
+}
+export function standingKey(frame: number): Keyframe {
+  return { frame, move: {}, turn: {}, ease: 'smooth' }
+}
+export function newClip(name: string): Clip {
+  return { ...firstGesture, name, follow: 65, keys: [standingKey(0), standingKey(23)], item: null, expression: null }
+}
+export function setKey(c: Clip, k: Keyframe, old = k.frame): Clip {
+  return { ...c, keys: [...c.keys.filter((v) => v.frame !== old), k].sort((a, b) => a.frame - b.frame) }
+}
+export function between(keys: Keyframe[], frame: number): Keyframe {
+  const right = keys.findIndex((k) => k.frame >= frame)
+  const b = keys[right]
+  if (!right || b.frame === frame) return b
+  const a = keys[right - 1],
+    t = (frame - a.frame) / (b.frame - a.frame)
+  const f = a.ease === 'smooth' ? t * t * (3 - 2 * t) : a.ease === 'quick' ? t * (2 - t) : a.ease === 'slow' ? t * t : t
+  const result = standingKey(frame)
+  result.ease = a.ease
+  for (const field of ['move', 'turn'] as const)
+    for (const id of handles) {
+      const from = a[field][id],
+        to = b[field][id]
+      if (!from && !to) continue
+      const at = (i: number) => (from?.[i] ?? 0) * (1 - f) + (to?.[i] ?? 0) * f
+      result[field][id] = [at(0), at(1), at(2)]
+    }
+  return result
+}
+
+// Repeat the last two poses at their current spacing without replacing another pose.
+export function repeatPair(c: Clip, frame: number) {
+  const i = c.keys.findIndex((k) => k.frame === frame)
+  if (i < 1 || i >= c.keys.length - 1) return
+  const [a, b, next] = c.keys.slice(i - 1, i + 2)
+  const step = b.frame - a.frame
+  if (frame + 2 * step >= next.frame) return
+  return setKey(setKey(c, { ...a, frame: frame + step }), { ...b, frame: frame + step * 2 })
 }

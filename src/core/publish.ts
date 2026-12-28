@@ -15,7 +15,7 @@ import { basename, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { PNG } from 'pngjs'
 import { z } from 'zod'
-import { views, type Pictures, type PropPicture } from '../shared/pictures'
+import { isWalk, isIdle, views, type Pictures, type PropPicture } from '../shared/pictures'
 import { games, remember } from './targets'
 
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2) + '\n')
@@ -153,7 +153,8 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
         directionGroundY,
         durations,
         strides,
-        loop: ofName === '건네기' || ofName === '편지 내밀기' || ofName === '반기기' ? false : frameCount > 1 || undefined,
+        loop:
+          isWalk(ofName) || isIdle(ofName) ? frameCount > 1 || undefined : ofName === '기준그림' ? undefined : false,
         ...(i ? { of: ofName, dir } : {})
       }
       const saved = findMotion.get(id, key)
@@ -204,7 +205,11 @@ function writeBundle(
         ? { upper: { source: 'words', description: '흙길' }, lower: { source: 'words', description: '잔디' } }
         : undefined,
     motions: refs,
-    rig: { body: kind === 'character' ? (quadruped ? 'quadruped' : 'biped') : null, weaponPart: false, hasPartRig: false },
+    rig: {
+      body: kind === 'character' ? (quadruped ? 'quadruped' : 'biped') : null,
+      weaponPart: false,
+      hasPartRig: false
+    },
     files: hashes
   })
   const temp = mkdtempSync(join(parent, '.tmp-'))

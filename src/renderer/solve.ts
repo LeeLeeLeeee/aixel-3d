@@ -1,0 +1,101 @@
+import { Box3, Euler, Matrix4, Quaternion, Vector3, type Mesh } from 'three'
+import type { Joint, Walk } from '../shared/walk'
+import { between, type Clip, type Handle, type Keyframe } from '../shared/gesture'
+
+const limbs = [
+  ['ArmL', 'ElbowL'],
+  ['ArmR', 'ElbowR'],
+  ['HipL', 'KneeL'],
+  ['HipR', 'KneeR']
+] as const
+export const foot = (w: Walk, j: Handle) => j.startsWith('Knee') || (!!w.quadruped && j.startsWith('Elbow'))
+function transform(origin: Vector3, target: Vector3, rotation: Quaternion) {
+  return new Matrix4()
+    .makeRotationFromQuaternion(rotation)
+    .setPosition(target)
+    .multiply(new Matrix4().makeTranslation(-origin.x, -origin.y, -origin.z))
+}
+export function endpoints(meshes: Mesh[]) {
+  return meshes
+    .map((mesh) => {
+      const box = new Box3().setFromObject(mesh, true)
+      const point = box.getCenter(new Vector3())
+      return { key: mesh.name, point, base: point.clone().setY(box.min.y), top: box.max.y }
+    })
+    .sort((a, b) => a.point.y - b.point.y)
+}
+// Keep the delayed response separate from the authored poses, including copy and paste.
+export function poseAt(w: Walk, c: Clip, frame: number) {
+  const key = between(c.keys, frame)
+  if (!c.follow || w.quadruped) return key
+  const turn = { ...key.turn }
+  function lean(delay: number) {
+    const { move } = between(c.keys, Math.max(0, frame - delay))
+    const height = Math.max(0.01, Math.abs(w.rest.Body[1]))
+    const lift = (h: Handle) => Math.min(1, Math.max(0, (move[h]?.[1] ?? 0) / height))
+    return (((lift('ElbowR') - lift('ElbowL')) * c.follow) / 100) * Math.min(1, (23 - frame) / delay)
+  }
+  if (!key.move.Body && !turn.Body) turn.Body = [0, 0, 0.17 * lean(1)]
+  if (!key.move.Head && !turn.Head) turn.Head = [0, 0, -0.31 * lean(2)]
+  return { ...key, turn }
+}
+export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe) {
+  const rest = (j: Joint) => new Vector3(...w.rest[j])
+  const move = (id: Handle) => new Vector3(...(key.move[id] ?? [0, 0, 0]))
+  const turn = (id: Handle) => new Quaternion().setFromEuler(new Euler(...(key.turn[id] ?? [0, 0, 0])))
+  const body = transform(rest('Body'), rest('Body').add(move('Body')), turn('Body'))
+  const head = body.clone().multiply(transform(rest('Head'), rest('Head').add(move('Head')), turn('Head')))
+  const matrices: Record<Joint, Matrix4> = {
+    ...Object.fromEntries(
+      limbs.flatMap(([a, b]) => [
+        [a, body],
+        [b, body]
+      ])
+    ),
+    Body: body,
+    Tail: body,
+    Hem: body,
+    Head: head
+  } as Record<Joint, Matrix4>
+  const crown = Math.max(rest('Head').y, ...ends.filter((o) => w.links[o.key] === 'Head').map((o) => o.top))
+  const points: Partial<Record<Joint, Vector3>> = {
+    Body: rest('Body').applyMatrix4(body),
+    Head: rest('Head').setY(crown).applyMatrix4(head)
+  }
+  for (const [upper, id] of limbs) {
+    const leg = foot(w, id)
+    const root = rest(upper),
+      elbow = rest(id),
+      base = root.clone().applyMatrix4(body)
+    const tip = ends.find((o) => w.links[o.key] === id)?.point.clone() ?? elbow.clone().lerp(root, -0.6)
+    if (leg) tip.setY(Math.max(0.01, tip.y * 0.5))
+    const target = leg ? tip.clone() : tip.clone().applyMatrix4(body)
+    target.add(move(id))
+    const a = root.distanceTo(elbow),
+      b = elbow.distanceTo(tip)
+    const line = target.clone().sub(base)
+    const d = Math.max(1e-6, Math.abs(a - b), Math.min(a + b, line.length()))
+    if (!line.lengthSq()) line.set(0, -1, 0)
+    line.normalize()
+    const along = (a * a - b * b + d * d) / (2 * d)
+    const bend = Math.sqrt(Math.max(0, a * a - along * along))
+    const side = id.endsWith('L') ? -1 : 1
+    // Bend knees forward and elbows away from the ribs. The boot stays flat on the floor.
+    const pole = new Vector3(leg ? 0 : side * 0.8, 0, id.startsWith('Knee') ? 1 : -1).projectOnPlane(line).normalize()
+    const middle = base.clone().addScaledVector(line, along).addScaledVector(pole, bend)
+    const end = leg ? target : base.clone().addScaledVector(line, d)
+    const align = (a: Vector3, b: Vector3) => new Quaternion().setFromUnitVectors(a.normalize(), b.normalize())
+    const unchanged = tip.clone().applyMatrix4(body).distanceToSquared(target) < 1e-12
+    const rotation = unchanged ? turn('Body') : align(elbow.clone().sub(root), middle.clone().sub(base))
+    matrices[upper] = transform(root, base, rotation)
+    const lower = leg
+      ? new Quaternion()
+      : unchanged
+        ? turn('Body')
+        : align(tip.clone().sub(elbow), end.clone().sub(middle))
+    matrices[id] = transform(tip, end, turn(id).multiply(lower))
+    points[upper] = base
+    points[id] = end
+  }
+  return { matrices, points }
+}

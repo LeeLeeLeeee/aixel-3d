@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Model } from '../shared/studio'
 import {
   counts,
+  isWalk,
+  isIdle,
   fitArea,
   labels,
   pictureShift,
@@ -38,20 +40,27 @@ type SendProps = {
   onPart: (key: string) => void
 }
 export function Send(props: SendProps) {
-  const [chosen, asProp] = useState(false)
+  const [chosen, asProp] = useState(!!props.model.prop)
   // Undo can take the walk away while this screen is open.
-  const prop = props.model.prop ?? (chosen || !props.model.draft.walk)
+  const prop = props.model.prop !== false && (chosen || !props.model.draft.walk)
+  const character = !!props.model.prop && !prop
   const [games, load] = useState<Game[]>([])
   const [message, report] = useState('게임 설정을 읽고 있어요…')
   const [index, choose] = useState(0)
   useEffect(() => {
-    window
-      .studio({ op: 'games', id: props.model.id })
-      .then((r) => (r.games ? load(r.games) : report(r.error || '게임 설정을 읽지 못했습니다.')))
-  }, [props.model.id])
+    let closed = false
+    window.studio({ op: 'games', id: props.model.id, character }).then((r) => {
+      if (closed) return
+      if (!r.games) return report(r.error || '게임 설정을 읽지 못했습니다.')
+      load(r.games)
+    })
+    return () => {
+      closed = true
+    }
+  }, [props.model.id, character])
   // A send changes the saved size of its game. Read it again before showing that game.
   async function pick(i: number) {
-    const { games: fresh } = await window.studio({ op: 'games', id: props.model.id })
+    const { games: fresh } = await window.studio({ op: 'games', id: props.model.id, character })
     if (!fresh) return
     load(games.map((g) => fresh.find((f) => f.gameId === g.gameId) ?? g))
     choose(i)
@@ -60,11 +69,17 @@ export function Send(props: SendProps) {
   if (!game) return <p>{message}</p>
   const picker = (
     <>
-      {props.quadruped && props.model.prop === undefined && (
+      {props.quadruped && props.model.prop !== false && (
         <select
           aria-label="보낼 종류"
           value={prop ? 'prop' : 'character'}
-          onChange={(e) => asProp(e.target.value === 'prop')}
+          onChange={(e) => {
+            if (props.model.prop) {
+              load([])
+              choose(0)
+            }
+            asProp(e.target.value === 'prop')
+          }}
         >
           <option value="character" disabled={!props.model.draft.walk}>
             {props.model.draft.walk ? '캐릭터' : '캐릭터 · 걷기 필요'}
@@ -72,7 +87,11 @@ export function Send(props: SendProps) {
           <option value="prop">소품</option>
         </select>
       )}
-      {props.quadruped && props.model.prop === undefined && <small>한 번 보내면 종류를 바꿀 수 없어요.</small>}
+      {props.quadruped && props.model.prop !== false && (
+        <small>
+          {props.model.prop ? '캐릭터는 소품과 별도 묶음으로 보내요.' : '캐릭터로 먼저 보내면 소품으로 바꿀 수 없어요.'}
+        </small>
+      )}
       {games.length > 1 && (
         <select aria-label="보낼 게임" value={index} onChange={(e) => void pick(Number(e.target.value))}>
           {games.map((g, i) => (
@@ -384,7 +403,6 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
     show(undefined)
     fail('')
     finish(false)
-    if (!model.draft.gesture && motion !== '대기') switchTo('걷기')
     select(0)
     if (pixels !== undefined && (!Number.isInteger(pixels) || pixels < 32 || pixels > 512)) {
       fail('키를 32~512 사이의 정수로 정해 주세요.')
@@ -394,7 +412,9 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
       () =>
         photograph(model, settings, signal).then(
           (result) => {
-            if (!signal.aborted) show(result)
+            if (signal.aborted) return
+            switchTo((name) => (result.pictures.motions.some((m) => m.name === name) ? name : '걷기'))
+            show(result)
           },
           (error) => {
             if (!signal.aborted) fail(error.message)
@@ -410,7 +430,7 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
   useEffect(() => {
     if (!playing || !current) return
     const timer = setTimeout(() => {
-      if (cut === current.count - 1 && motion !== '걷기' && motion !== '대기') play(false)
+      if (cut === current.count - 1 && !isWalk(motion) && !isIdle(motion)) play(false)
       else select((cut + 1) % current.count)
     }, current.durations[cut])
     return () => clearTimeout(timer)
@@ -576,21 +596,37 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
               </div>
             )}
             <div className="cuts">
-              {row.motions
-                .filter((m) => m.name !== '기준그림')
-                .map(({ name }) => (
-                  <button
-                    key={name}
-                    onClick={() => {
-                      switchTo(name)
-                      play(true)
-                      select(0)
-                    }}
-                    aria-pressed={motion === name}
-                  >
-                    {name}
-                  </button>
-                ))}
+              {row.motions.length > 4 ? (
+                <select
+                  aria-label="미리 볼 동작"
+                  value={motion}
+                  onChange={(e) => {
+                    switchTo(e.target.value)
+                    play(true)
+                    select(0)
+                  }}
+                >
+                  {row.motions.slice(1).map(({ name }) => (
+                    <option key={name}>{name}</option>
+                  ))}
+                </select>
+              ) : (
+                row.motions
+                  .filter((m) => m.name !== '기준그림')
+                  .map(({ name }) => (
+                    <button
+                      key={name}
+                      onClick={() => {
+                        switchTo(name)
+                        play(true)
+                        select(0)
+                      }}
+                      aria-pressed={motion === name}
+                    >
+                      {name}
+                    </button>
+                  ))
+              )}
               <button
                 onClick={() => {
                   if (!playing && current && cut === current.count - 1) select(0)

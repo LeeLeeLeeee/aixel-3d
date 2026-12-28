@@ -1,5 +1,5 @@
 import { Box3, Mesh, Vector3, Matrix3, Matrix4 } from 'three'
-import { frames, hemWeight, sample, paws, stance, type Walk } from '../shared/walk'
+import { frames, hemWeight, sample, paws, stance, type Walk, type Joint } from '../shared/walk'
 import { inside, surface } from './inspect'
 
 // Try the widest measured step first, with the least fabric expansion that clears all 24 poses.
@@ -81,8 +81,25 @@ export function rig(meshes: Mesh[]) {
     return known
   }
   // Trying a candidate only needs to know whether anything is wrong. Stop at the first issue.
-  function check(w: Walk, first = false) {
+  function check(w: Walk, first = false, custom?: (frame: number) => Record<Joint, Matrix4>) {
     const { coat, probes } = probing(w)
+    // Authored poses move rigid parts. Test limb centres in the rest space of the head and torso.
+    const collisions: { shell: ReturnType<typeof surface>; joint: Joint; centres: { key: string; at: Vector3 }[] }[] =
+      []
+    if (custom) {
+      pose(w)
+      for (const mesh of meshes) mesh.updateMatrixWorld(true)
+      const centres = parts
+        .filter(({ mesh }) => /^(Arm|Elbow|Hip|Knee)/.test(w.links[mesh.name]))
+        .map(({ mesh, rest }) => ({ key: mesh.name, at: new Box3().setFromPoints(rest).getCenter(new Vector3()) }))
+      for (const joint of ['Body', 'Head'] as const) {
+        const shell = meshes
+          .filter((m) => w.links[m.name] === joint)
+          .map(surface)
+          .sort((a, b) => b.box.getSize(body).length() - a.box.getSize(point).length())[0]
+        if (shell) collisions.push({ shell, joint, centres: centres.filter((p) => !inside(p.at, shell)) })
+      }
+    }
     const margin = Math.abs(w.rest.Body[1]) * 0.005
     const issues: Issue[] = []
     const feet = (w.quadruped ? paws : [paws[0], paws[2]]).map(({ upper, lower, name }, i) => {
@@ -94,33 +111,53 @@ export function rig(meshes: Mesh[]) {
     })
     for (let frame = 0; frame < frames; frame++) {
       if (first && issues.length) break
-      const tracks = pose(w, frame / frames)!
+      const authored = custom?.(frame)
+      const tracks = authored ? undefined : pose(w, frame / frames)
+      const matrix = (j: Joint) => (authored ? authored[j] : tracks![j].matrix)
+      for (const { shell, joint, centres } of collisions) {
+        const inverse = matrix(joint).clone().invert()
+        for (const { key, at } of centres) {
+          point.copy(at).applyMatrix4(matrix(w.links[key]))
+          if (inside(body.copy(point).applyMatrix4(inverse), shell))
+            issues.push({ frame, key, at: point.clone(), text: joint === 'Head' ? '머리 뚫림' : '몸 뚫림' })
+        }
+      }
+      const feetStart = issues.length
       for (const { pieces, label, start } of feet) {
         const low = new Vector3(0, Infinity, 0)
         for (const { mesh, rest } of pieces) {
           const joint = w.links[mesh.name]
           for (const p of rest) {
-            point.copy(p).applyMatrix4(tracks[joint].matrix)
+            point.copy(p).applyMatrix4(matrix(joint))
             if (point.y < low.y) low.copy(point)
           }
         }
-        const planted = (frame + frames - start) % frames <= frames * (w.quadruped ? stance : 0.5)
+        const planted = !!custom || (frame + frames - start) % frames <= frames * (w.quadruped ? stance : 0.5)
         if (low.y < -margin || (planted && low.y > margin && isFinite(low.y)))
           issues.push({ frame, at: low, text: label + (low.y < 0 ? ' 바닥 아래' : ' 뜸') })
       }
+      if (
+        custom &&
+        issues.length - feetStart === feet.length &&
+        issues.slice(feetStart).every((i) => i.text.endsWith(' 뜸'))
+      ) {
+        issues.splice(feetStart, feet.length, { frame, at: issues[feetStart].at, text: '뛰는 중', jump: true })
+      }
       if (!coat || (first && issues.length)) continue
-      const shell = surface(meshes.find((m) => m.name === coat.key)!)
-      const inv = tracks.Body.matrix.clone().invert()
+      const shell = custom ? coat : surface(meshes.find((m) => m.name === coat.key)!)
+      const inv = matrix('Body').clone().invert()
       for (const { mesh, rest, covered, attached } of probes) {
         if (first && issues.length) break
         const joint = w.links[mesh.name]
         // Exclude the open bottom and the seams already present in the rest pose.
         for (const [i, p] of rest.entries()) {
-          if (attached && !covered[i]) continue
-          if (!attached && p.y < coat.box.min.y) continue
-          point.copy(p).applyMatrix4(tracks[joint].matrix)
+          const below = p.y < coat.box.min.y
+          const rising = custom && below && /^(Hip|Knee)/.test(joint)
+          if (!rising && attached && !covered[i]) continue
+          if (!rising && !attached && below) continue
+          point.copy(p).applyMatrix4(matrix(joint))
           if (body.copy(point).applyMatrix4(inv).y < coat.box.min.y + margin) continue
-          if (inside(point, shell) === attached) continue
+          if (inside(custom ? body : point, shell) === (rising || attached)) continue
           issues.push({ frame, at: point.clone(), text: '옷 뚫림', key: mesh.name })
           break
         }
@@ -146,5 +183,5 @@ export function rig(meshes: Mesh[]) {
   }
   return { pose, check, ground }
 }
-export type Issue = { frame: number; at: Vector3; text: string; key?: string }
+export type Issue = { frame: number; at: Vector3; text: string; key?: string; jump?: boolean }
 type Probe = { mesh: Mesh; rest: Vector3[]; covered: boolean[]; attached: boolean }

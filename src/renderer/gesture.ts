@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { expressionPose } from './expression'
-import { attached, expressionOf, type Face, type Gesture } from '../shared/gesture'
+import { endpoints, poseAt, solve } from './solve'
+import { custom, attached, expressionOf, type Face, type Gesture } from '../shared/gesture'
 import type { Part } from '../shared/studio'
 import type { Walk } from '../shared/walk'
 
@@ -19,27 +20,13 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
   const grip = new T.Vector3(),
     releasePoint = new T.Vector3(),
     end = new T.Vector3()
-  const centres = meshes
-    .map((mesh) => {
-      const box = new T.Box3().setFromObject(mesh, true)
-      const point = box.getCenter(new T.Vector3())
-      return { key: mesh.name, point, base: point.clone().setY(box.min.y) }
-    })
-    .sort((a, b) => a.point.y - b.point.y)
+  const ends = endpoints(meshes)
   const oval = new T.Mesh(new T.SphereGeometry(1, 32, 20), meshes[0].material)
   oval.visible = oval.matrixAutoUpdate = false
   scene.add(oval)
   let lastFace: Face | undefined
   let apply = expressionPose(oval, meshes, parts, !!walk.quadruped)
-  function act(
-    w: Walk,
-    g?: Gesture,
-    i = 0,
-    cameraRight = false,
-    face?: Face,
-    carrying?: Gesture,
-    body?: T.Matrix4
-  ) {
+  function act(w: Walk, g?: Gesture, i = 0, cameraRight = false, face?: Face, carrying?: Gesture, body?: T.Matrix4) {
     if (lastFace !== face) {
       apply()
       lastFace = face
@@ -77,13 +64,14 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
           )
       return { lean, head, tail, arm }
     }
+    const pose = custom(g) ? solve(w, ends, poseAt(w, g, i)) : undefined
     const { lean, head, tail, arm } = posture(i, action)
     const elbow = right ? 'ElbowR' : 'ElbowL'
     const shoulder = right ? 'ArmR' : 'ArmL'
     if (item) {
       const hand =
-        centres.find(({ key }) => w.links[key] === elbow)?.point ??
-        centres.find(({ key }) => w.links[key] === shoulder)?.base ??
+        ends.find(({ key }) => w.links[key] === elbow)?.point ??
+        ends.find(({ key }) => w.links[key] === shoulder)?.base ??
         new T.Vector3(...w.rest[elbow])
       const release = posture(item.release, action)
       const autoFlip = item.hand === 'auto' && right ? -1 : 1
@@ -94,8 +82,13 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
       const offset = new T.Vector3(...item.grip)
       offset.x *= autoFlip
       offset.applyEuler(holder.rotation).multiplyScalar(width)
-      grip.copy(hand).applyMatrix4(arm).applyMatrix4(lean)
-      releasePoint.copy(hand).applyMatrix4(release.arm).applyMatrix4(release.lean).sub(offset)
+      if (pose && custom(g)) {
+        grip.copy(pose.points[elbow]!)
+        releasePoint.copy(solve(w, ends, poseAt(w, g, item.release)).points[elbow]!).sub(offset)
+      } else {
+        grip.copy(hand).applyMatrix4(arm).applyMatrix4(lean)
+        releasePoint.copy(hand).applyMatrix4(release.arm).applyMatrix4(release.lean).sub(offset)
+      }
       end.copy(releasePoint)
       end.z += size * item.distance
       const fraction = Math.max(0, (i - item.release) / (item.tail + 1))
@@ -103,6 +96,10 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
       holder.scale.setScalar(width * (1 - Math.min(1, fraction)))
       if (fraction) holder.position.lerpVectors(releasePoint, end, fraction)
       else holder.position.copy(grip).sub(offset)
+    }
+    if (pose) {
+      for (const mesh of meshes) mesh.matrix.copy(pose.matrices[w.links[mesh.name]])
+      return apply(expression, i)
     }
     if (!i && !item?.carry) return apply(expression, i)
     for (const mesh of meshes) {
@@ -118,5 +115,5 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
     }
     apply(expression, i)
   }
-  return { act, oval, holder, grip, releasePoint, end }
+  return { act, ends, oval, holder, grip, releasePoint, end }
 }

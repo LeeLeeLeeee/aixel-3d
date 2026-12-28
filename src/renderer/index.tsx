@@ -88,7 +88,7 @@ function App() {
       if (result.draft && model) setModel({ ...model, draft: result.draft })
       if (result.sent) setSaved(result.sent + '판 보냄')
       if (result.sent && model && (cmd.op === 'send' || cmd.op === 'prop'))
-        setModel({ ...model, prop: cmd.op === 'prop' })
+        setModel({ ...model, prop: model.prop ?? cmd.op === 'prop' })
       if (result.saved) setSaved(result.saved + ' 저장함')
       return !result.error
     } catch {
@@ -294,10 +294,10 @@ function Editor({
   const [tab, open] = useState('model')
   const motion = tab === 'motion' || tab === 'sway'
   const [reason, openReason] = useState(fresh)
-  const walking = useMemo(
-    () => draft.walk ?? (model.prop ? undefined : suggest(parts, draft.edits)),
-    [draft, parts, model.prop]
-  )
+  const walking = useMemo(() => {
+    const candidate = draft.walk ?? suggest(parts, draft.edits)
+    return model.prop && !candidate?.quadruped ? undefined : candidate
+  }, [draft, parts, model.prop])
   const canSend = !!draft.walk || (model.prop !== false && !!model.creation && (!walking || !!walking.quadruped))
   const sending = tab === 'send' && canSend
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -460,13 +460,15 @@ function Editor({
             <Icon name="redo" />
           </button>
           <button
+            aria-label={saving ? '저장 중…' : 'GLB 저장'}
+            title={draft.walk ? 'GLB에는 걷기만 담아요. 다른 동작은 보내기에서 그림으로 보낼 수 있어요.' : undefined}
             className={sending ? 'soft' : 'primary'}
             disabled={(!view && !motion && !sending) || saving || (motion && !draft.walk)}
             onMouseDown={(e) => e.preventDefault()}
             onClick={save}
           >
             <Icon name="save" />
-            {saving ? '저장 중…' : 'GLB 저장'}
+            {saving ? '저장 중…' : draft.walk ? 'GLB 저장 · 걷기만' : 'GLB 저장'}
           </button>
         </div>
       </header>
@@ -495,6 +497,7 @@ function Editor({
           initial={walking}
           direct={(request) => run({ op: 'direct', id, request })}
           saveFace={(face) => run({ op: 'face', id, face })}
+          saveClips={(clips) => run({ op: 'clips', id, clips })}
           saveGesture={(gesture) => run({ op: 'gesture', id, gesture })}
           save={(walk) => run({ op: 'walk', id, walk })}
         />
@@ -744,6 +747,9 @@ function Editor({
                   </button>
                 </div>
                 <b>다른 부위 {proposal.untouched}개 그대로</b>
+                {proposal.model.draft.faceLost && (
+                  <small role="alert">적용하면 표정에 쓸 눈과 입을 다시 짚어야 해요.</small>
+                )}
                 <div className="row">
                   {(['discard', 'apply'] as const).map((op) => (
                     <button

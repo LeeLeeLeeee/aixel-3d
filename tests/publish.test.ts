@@ -16,7 +16,17 @@ import { tmpdir } from 'node:os'
 import { PNG } from 'pngjs'
 import { expect, test } from 'vitest'
 import { Library } from '../src/core/library'
-import { fitArea, pictureShift, propPicture, pictures, timing, views, type Area, type Count, type Pictures } from '../src/shared/pictures'
+import {
+  fitArea,
+  pictureShift,
+  propPicture,
+  pictures,
+  timing,
+  views,
+  type Area,
+  type Count,
+  type Pictures
+} from '../src/shared/pictures'
 import { firstGesture, gestureTimes, gestureName, letter } from '../src/shared/gesture'
 import { created, proposal } from './created'
 
@@ -294,6 +304,69 @@ test('걷기를 고쳐도 한 번 동작을 유지하고 네 방향으로 반복
     lib.send(id, pictures.parse(p))
     expect(JSON.parse(readFileSync(file, 'utf8')).motions).toEqual(motions)
     expect(refs()).toEqual(ids)
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('소품으로 보낸 네발 모델을 별도 캐릭터로 보내 두 벌의 ID와 되풀이를 지킨다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'two-'))
+  const lib = new Library(dir, true)
+  try {
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'Head', Part_2: 'ArmL', Part_3: 'Tail' }
+    walk.quadruped = true
+    lib.change({ op: 'walk', id, walk })
+    const p = sheets('quarter', 12)
+    const image = p.motions[0].directions[0].png
+    lib.prop(
+      id,
+      propPicture.parse({
+        gameId: '',
+        scale: 100,
+        percent: 100,
+        width: 8,
+        height: 8,
+        tileSize: 32,
+        footprint: [1, 1],
+        anchor: [4, 8],
+        collision: { x: 1, y: 6, width: 6, height: 2 },
+        bakedShadow: true,
+        image
+      })
+    )
+    const out = join(dir, 'exports')
+    const [old] = readdirSync(out)
+    const manifest = join(out, old, 'export.json')
+    const bytes = readFileSync(manifest)
+    expect(lib.load(id).prop).toBe(true)
+    expect(lib.send(id, p)).toBe(1)
+    const dirs = readdirSync(out)
+    expect(dirs).toHaveLength(2)
+    const dest = join(
+      out,
+      dirs.find((d) => d !== old)!
+    )
+    const read = (file: string) => JSON.parse(readFileSync(join(dest, file), 'utf8'))
+    const first = read('export.json')
+    expect(first.kind).toBe('character')
+    expect(first.assetId).not.toBe(old)
+    p.motions.push(
+      { ...p.motions[1], name: '빈손 대기' },
+      { ...p.motions[2], name: '빈손 걷기' },
+      { ...p.motions[1], name: '인사' }
+    )
+    expect(lib.load(id).prop).toBe(true)
+    expect(lib.send(id, pictures.parse(p))).toBe(2)
+    expect(read('export.json').motions).toMatchObject(first.motions)
+    const motions = read('asset.json').motions
+    expect(motions['빈손 걷기-sw']).toMatchObject({ loop: true, strides: Array(12).fill(4) })
+    expect(motions['빈손 대기-ne'].loop).toBe(true)
+    expect(motions['인사'].loop).toBe(false)
+    expect(readFileSync(manifest)).toEqual(bytes)
+    expect(readFileSync(join(out, old, 'prop.png'))).toEqual(Buffer.from(image))
   } finally {
     lib.close()
     rmSync(dir, { recursive: true, force: true })

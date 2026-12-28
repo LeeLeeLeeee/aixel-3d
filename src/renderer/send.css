@@ -208,3 +208,16 @@
 .yard canvas {
   cursor: default;
 }
+@media (max-height: 840px) {
+  .proof:has(.sheets) {
+    padding-block: 10px;
+    gap: 6px;
+  }
+  .sheets {
+    row-gap: 4px;
+  }
+  .proof > .occluded,
+  .cuts {
+    padding-block: 4px;
+  }
+}

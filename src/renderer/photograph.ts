@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {
   angle,
+  isWalk,
+  isIdle,
   views,
   timing,
   type Direction,
@@ -10,7 +12,7 @@ import {
 } from '../shared/pictures'
 import type { Model } from '../shared/studio'
 import { itemModel } from './heldModel'
-import { gestureTimes, gestureName, attached } from '../shared/gesture'
+import { type Gesture, gestureTimes, gestureName, attached } from '../shared/gesture'
 import { performancePose } from './gesture'
 import { standing, idleTimes } from './idle'
 import { rig } from './pose'
@@ -114,45 +116,61 @@ export async function photograph(
     }
     const motions = [base, resting, walking]
     const g = model.draft.gesture
-    const extra: MotionPictures | undefined = g && {
-      name: gestureName(w.quadruped, model.legacyLetter),
-      count: 24,
-      durations: gestureTimes(g),
-      directions: []
+    const acts = new Map<MotionPictures, Gesture>()
+    function add(name: string, gesture: Gesture) {
+      const row: MotionPictures = { name, count: 24, durations: gestureTimes(gesture), directions: [] }
+      acts.set(row, gesture)
+      motions.push(row)
     }
-    if (extra) motions.push(extra)
-    const action = g && performancePose(scene, meshes, model.parts, w)
+    if (g) add(gestureName(w.quadruped, model.legacyLetter), g)
     const held = attached(g, w.quadruped)
-    const actor = action ? [...meshes, action.oval] : meshes
-    const props: T.Mesh[] = []
-    if (action && held) {
-      const object = await itemModel(held.source)
-      action.holder.add(object)
-      object.traverse((o) => {
-        if (o instanceof T.Mesh) props.push(o)
-      })
+    if (held?.pair) {
+      const prefix = held.carry ? '빈손 ' : '들고 '
+      for (const row of [resting, walking]) motions.push({ ...row, name: prefix + row.name, directions: [] })
     }
-    const longest = Math.max(count, idle, extra?.count ?? 0)
+    for (const clip of model.draft.clips ?? []) add(clip.name, clip)
+    const action = acts.size ? performancePose(scene, meshes, model.parts, w) : undefined
+    const actor = action ? [...meshes, action.oval] : meshes
+    const props = new Map<Gesture, { object: T.Object3D; meshes: T.Mesh[] }>()
+    for (const gesture of acts.values()) {
+      const item = attached(gesture, w.quadruped)
+      if (!action || !item) continue
+      const object = await itemModel(item.source)
+      action.holder.add(object)
+      const parts: T.Mesh[] = []
+      object.traverse((o) => {
+        if (o instanceof T.Mesh) parts.push(o)
+      })
+      props.set(gesture, { object, meshes: parts })
+    }
+    const carrying = g && held ? { ...g, item: { ...held, carry: true } } : undefined
+    const longest = Math.max(...motions.map((m) => m.count))
     function turn(dir: Direction, motion: MotionPictures, i: number) {
       const { yaw, elevation } = angle(view, dir)
       camera.position.setFromSphericalCoords(100, Math.PI / 2 - elevation, -yaw)
       camera.position.add(origin)
       camera.lookAt(origin)
       camera.updateMatrixWorld()
-      const tracks = pose(w, motion === walking ? i / count : undefined)
+      const tracks = pose(w, isWalk(motion.name) ? i / count : undefined)
       blink(false)
-      if (motion === resting) breathe((i * 2900) / ((idle - 1) * 3000))
+      if (isIdle(motion.name)) breathe((i * 2900) / ((idle - 1) * 3000))
+      const gesture = acts.get(motion)
+      const carry =
+        !gesture && (motion.name.startsWith('들고 ') || (held?.carry && [base, walking, resting].includes(motion)))
+      const active = gesture ?? (carry ? g : undefined)
+      for (const [row, prop] of props) prop.object.visible = row === active
       action?.act(
         w,
-        motion === extra ? g : undefined,
+        gesture,
         i,
         dir === 'se' || dir === 'nw',
         model.draft.face,
-        held?.carry ? g : undefined,
+        carry ? carrying : undefined,
         tracks?.Body.matrix
       )
-      if (motion === resting) blink(i === idle - 1)
+      if (isIdle(motion.name)) blink(i === idle - 1)
       scene.updateMatrixWorld(true)
+      return active && props.get(active)?.meshes
     }
     // Measure every posed vertex in camera space. All cuts share one scale and the same projected floor origin.
     const box = new T.Box3(),
@@ -172,14 +190,14 @@ export async function photograph(
     for (const dir of directions)
       for (const motion of motions)
         for (let i = 0; i < motion.count; i++) {
-          turn(dir, motion, i)
+          const parts = turn(dir, motion, i)
           measure(actor)
           // The game scale comes from the body. A tall held item must not shrink the character.
           if (!scale) {
             standingHeight = box.max.y - box.min.y
             scale = pixels === undefined ? (fixed ?? 192 / standingHeight) * (percent / 100) : pixels / standingHeight
           }
-          if (action?.holder.visible) measure(props)
+          if (action?.holder.visible && parts) measure(parts)
         }
     const width = 2 * (Math.ceil(Math.max(-box.min.x, box.max.x) * scale) + 2)
     const ground = Math.ceil(Math.max(box.max.y, 0) * scale) + 2
@@ -217,7 +235,7 @@ export async function photograph(
             renderer.setViewport(j * width * factor, 0, width * factor, height * factor)
             renderer.render(scene, camera)
             const hits =
-              dir.startsWith('s') && motion !== base && !(motion === resting && i === idle - 1) ? covers() : []
+              dir.startsWith('s') && motion !== base && !(isIdle(motion.name) && i === idle - 1) ? covers() : []
             if (hits.length) blocked.push(i)
             for (const key of hits) blockers.add(key)
           }
@@ -225,7 +243,7 @@ export async function photograph(
           sheet.getContext('2d')!.putImageData(picture, first * width, 0)
           first += len
         }
-        const strides = motion === walking ? timing(w, { view, count, scale }, dir).strides : undefined
+        const strides = isWalk(motion.name) ? timing(w, { view, count, scale }, dir).strides : undefined
         motion.directions.push({ png: png(sheet), strides })
         if (motion !== base) previews.push({ dir, name: motion.name, sheet, blocked, blockers })
         await new Promise((resolve) => setTimeout(resolve, 0))
