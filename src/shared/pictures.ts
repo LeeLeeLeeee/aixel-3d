@@ -28,7 +28,7 @@ const target = {
 }
 const motion = z
   .object({
-    name: z.enum(['기준그림', '대기', '걷기']),
+    name: z.enum(['기준그림', '대기', '걷기', '반기기', '편지 내밀기']),
     count: z.literal([1, ...counts]),
     durations: z.array(z.int().min(20).max(60000)),
     directions: z.array(z.object({ png: z.instanceof(Uint8Array), strides: z.array(z.number().min(1)).optional() }))
@@ -48,11 +48,12 @@ export const pictures = z
     width: z.int().positive().max(2048),
     height: z.int().positive().max(1024),
     ground: z.int().nonnegative(),
-    motions: z.array(motion).length(3)
+    motions: z.array(motion).min(3).max(4)
   })
   .refine(
     (p) =>
       p.ground < p.height &&
+      ['기준그림', '대기', '걷기'].every((name) => p.motions.some((m) => m.name === name)) &&
       new Set(p.motions.map((m) => m.name)).size === p.motions.length &&
       p.motions.every((m) => p.width * m.count <= 16384 && m.directions.length === views[p.view].directions.length)
   )

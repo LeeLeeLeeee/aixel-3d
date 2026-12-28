@@ -153,7 +153,7 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
         directionGroundY,
         durations,
         strides,
-        loop: frameCount > 1 || undefined,
+        loop: ofName === '편지 내밀기' || ofName === '반기기' ? false : frameCount > 1 || undefined,
         ...(i ? { of: ofName, dir } : {})
       }
       const saved = findMotion.get(id, key)

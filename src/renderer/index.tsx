@@ -206,6 +206,12 @@ function App() {
           </>
         )}
       </div>
+      {pending === 'direct' && (
+        <div role="alert">
+          <b>동작을 고치는 중…</b>
+          <button onClick={() => void window.studio({ op: 'stop' })}>취소</button>
+        </div>
+      )}
       {error && (
         <div role="alert">
           <div>
@@ -480,6 +486,8 @@ function Editor({
           key={JSON.stringify(draft.edits)}
           model={model}
           initial={walking}
+          direct={(request) => run({ op: 'direct', id, request })}
+          saveGesture={(gesture) => run({ op: 'gesture', id, gesture })}
           save={(walk) => run({ op: 'walk', id, walk })}
         />
       ) : (

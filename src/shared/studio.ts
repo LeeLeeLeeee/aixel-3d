@@ -1,3 +1,4 @@
+import { gesture, type Gesture } from './gesture'
 import { floor } from './floor'
 import { pictures, propPicture, type Game } from './pictures'
 import { walk, type Walk } from './walk'
@@ -32,6 +33,7 @@ export interface Asset {
 }
 export interface Draft {
   walk?: Walk
+  gesture?: Gesture
   build: number
   smooth: boolean | null
   edits: Edits
@@ -77,6 +79,8 @@ export const command = z.union([
   z.object({ op: z.literal('save'), id: z.int().positive() }),
   z.object({ op: z.enum(['undo', 'redo', 'version']), id: z.int().positive() }),
   z.object({ op: z.literal('restore'), id: z.int().positive(), version: z.int().nonnegative() }),
+  z.object({ op: z.literal('direct'), id: z.int().positive(), request: z.string().trim().min(1).max(500) }),
+  z.object({ op: z.literal('gesture'), id: z.int().positive(), gesture: gesture.nullable() }),
   z.object({ op: z.literal('walk'), id: z.int().positive(), walk: walk.nullable() }),
   z.object({ op: z.literal('shade'), id: z.int().positive(), smooth: z.boolean() }),
   z.object({ op: z.literal('edit'), id: z.int().positive(), key: z.string(), value: change })

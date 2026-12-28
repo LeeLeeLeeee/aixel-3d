@@ -2,7 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
 import { join, basename } from 'node:path'
 import { APP_NAME } from '../shared/name'
 import { command, type Command, type Reply } from '../shared/studio'
-import { make } from '../core/make'
+import { firstGesture } from '../shared/gesture'
+import { direct, make } from '../core/make'
 import { Library } from '../core/library'
 
 app.setName(APP_NAME)
@@ -26,10 +27,17 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
   }
   if (!library) throw new Error('보관함을 먼저 열어 주세요.')
   if (cmd.op === 'apply' || cmd.op === 'discard') return { model: library.resolve(cmd.id, cmd.op === 'apply') }
-  if (cmd.op === 'make' || cmd.op === 'revise') {
+  if (cmd.op === 'make' || cmd.op === 'revise' || cmd.op === 'direct') {
     const target = cmd.op === 'revise' ? library.target(cmd.id, cmd.key) : undefined
     task = new AbortController()
     try {
+      if (cmd.op === 'direct') {
+        const draft = library.model?.draft
+        if (!draft?.walk || library.model?.id !== cmd.id) throw new Error('걷기를 먼저 만들어 주세요.')
+        const gesture = await direct(cmd.request, draft.gesture ?? firstGesture, !!draft.walk.quadruped, task.signal)
+        task.signal.throwIfAborted()
+        return { draft: library.change({ op: 'gesture', id: cmd.id, gesture }) }
+      }
       const result = await make(
         cmd.request,
         join(app.getAppPath(), 'resources/model.py'),

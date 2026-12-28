@@ -3,6 +3,7 @@ import { floor, type Floor } from '../shared/floor'
 import { createManifest, publish, publishProp, publishFloor } from './publish'
 import type { Pictures, PropPicture } from '../shared/pictures'
 import { animate } from './animate'
+import { gesture, type Gesture } from '../shared/gesture'
 import { bind, reposition, walk, type Walk } from '../shared/walk'
 import { shade } from './shading'
 import { DatabaseSync } from 'node:sqlite'
@@ -20,14 +21,14 @@ import { inspectGlb, MAX_GLB_BYTES } from './glb'
 
 const rig = walk.pick({ rest: true, links: true })
 const gait = walk.omit({ rest: true, links: true })
-function split({ rest, links, ...settings }: Walk) {
-  return { rig: { rest, links }, motions: { walk: settings } }
+function split({ rest, links, ...settings }: Walk, action?: Gesture) {
+  return { rig: { rest, links }, motions: { walk: settings, gesture: action } }
 }
 const snapshot = z.object({
   build: z.int().nonnegative(),
   smooth: z.boolean().nullable(),
   rig: rig.optional(),
-  motions: z.strictObject({ walk: gait.optional() }).optional(),
+  motions: z.strictObject({ walk: gait.optional(), gesture: gesture.optional() }).optional(),
   edits,
   // A few format-2 test libraries already contain a combined walk.
   walk: walk.optional()
@@ -47,7 +48,7 @@ function initial(build: number): History {
 type History = z.infer<typeof history>
 type Mutation = Exclude<
   Extract<Command, { id: number }>,
-  { op: 'load' | 'games' | 'floor' | 'paint' | 'prop' | 'send' | 'save' | 'revise' | 'apply' | 'discard' }
+  { op: 'load' | 'games' | 'floor' | 'paint' | 'prop' | 'send' | 'save' | 'revise' | 'direct' | 'apply' | 'discard' }
 >
 
 function draft({ steps, cursor, versions }: History): Draft {
@@ -58,6 +59,7 @@ function draft({ steps, cursor, versions }: History): Draft {
     edits: step.edits,
     smooth: step.smooth,
     walk: walking(step),
+    gesture: step.motions?.gesture,
     undo: cursor > 0,
     redo: cursor < steps.length - 1,
     versions: versions.length,
@@ -321,7 +323,12 @@ export class Library {
     try {
       if (apply) {
         const h = structuredClone(this.active.history)
-        append(h, { build, smooth, edits, ...(proposal.model.draft.walk ? split(proposal.model.draft.walk) : {}) })
+        append(h, {
+          build,
+          smooth,
+          edits,
+          ...(proposal.model.draft.walk ? split(proposal.model.draft.walk, h.steps[h.cursor].motions?.gesture) : {})
+        })
         this.writeHistory(id, h)
         this.db.prepare('UPDATE builds SET pending=0 WHERE id=?').run(build)
       } else this.db.prepare('DELETE FROM builds WHERE id=?').run(build)
@@ -348,7 +355,12 @@ export class Library {
     if (cmd.op === 'walk') {
       if (!this.active.model.creation) throw new Error('앱에서 만든 캐릭터을 고르세요.')
       const { rig, motions, ...step } = h.steps[h.cursor]
-      append(h, cmd.walk ? { ...step, ...split(bind(cmd.walk, this.active.model.parts)) } : step)
+      append(h, cmd.walk ? { ...step, ...split(bind(cmd.walk, this.active.model.parts), motions?.gesture) } : step)
+    }
+    if (cmd.op === 'gesture') {
+      const step = h.steps[h.cursor]
+      if (!step.motions?.walk) throw new Error('걷기를 먼저 만들어 주세요.')
+      append(h, { ...step, motions: { ...step.motions, gesture: cmd.gesture ?? undefined } })
     }
     if (cmd.op === 'shade' && this.active.model.creation) append(h, { ...h.steps[h.cursor], smooth: cmd.smooth })
     if (cmd.op === 'edit') {

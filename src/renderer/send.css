@@ -92,6 +92,32 @@
   min-width: 26px;
   padding: 0 7px;
 }
+.cuts {
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+.cuts button {
+  white-space: nowrap;
+}
+.cuts .cut {
+  flex: 0 1 26px;
+  min-width: 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1180px) {
+  .cuts {
+    gap: 1px;
+    padding: 4px;
+  }
+  .cuts button {
+    font-size: 13px;
+    padding: 0 3px;
+  }
+  .cuts .cut {
+    padding: 0;
+  }
+}
 .sending [aria-pressed='true'] {
   background: var(--green);
   color: white;

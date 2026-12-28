@@ -17,6 +17,7 @@ import { PNG } from 'pngjs'
 import { expect, test } from 'vitest'
 import { Library } from '../src/core/library'
 import { fitArea, pictureShift, propPicture, pictures, timing, views, type Area, type Count, type Pictures } from '../src/shared/pictures'
+import { firstGesture, gestureTimes } from '../src/shared/gesture'
 import { created, proposal } from './created'
 
 function sheets(view: Pictures['view'], count: Count) {
@@ -248,4 +249,42 @@ test('소품 크기를 바꾸면 막는 칸이 건물을 따라가고, 놓인 �
   expect(pictureShift(sent, small)).toEqual([-2, -3.5])
   expect(pictureShift({ start: [0, 0], cells: [11, 10], measured: [11, 10] }, sent)).toEqual([-3, 0])
   expect(fitArea({ start: [0, 0], cells: [32, 1], measured: [16, 16] }, [32, 32]).cells).toEqual([32, 2])
+})
+
+test('걷기를 고쳐도 한 번 동작을 유지하고 네 방향으로 반복 없이 보낸다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'publish-'))
+  const lib = new Library(dir, true)
+  try {
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'Head', Part_2: 'ArmL', Part_3: 'Tail' }
+    lib.change({ op: 'walk', id, walk })
+    lib.change({ op: 'gesture', id, gesture: firstGesture })
+    lib.change({ op: 'walk', id, walk: { ...walk, rate: 2.4 } })
+    expect(lib.load(id).draft.gesture).toEqual(firstGesture)
+    expect(lib.change({ op: 'gesture', id, gesture: null }).gesture).toBeUndefined()
+    expect(lib.change({ op: 'undo', id }).gesture).toEqual(firstGesture)
+    const p = sheets('quarter', 24)
+    const durations = gestureTimes(firstGesture)
+    p.motions.push({
+      name: '편지 내밀기',
+      count: 24,
+      durations,
+      directions: p.motions[2].directions.map(({ png }) => ({ png }))
+    })
+    lib.send(id, pictures.parse(p))
+    const exports = join(dir, 'exports')
+    const file = join(exports, readdirSync(exports)[0], 'asset.json')
+    const { motions } = JSON.parse(readFileSync(file, 'utf8'))
+    for (const suffix of ['', '-sw', '-ne', '-nw']) {
+      const action = motions['편지 내밀기' + suffix]
+      expect(action).toMatchObject({ frameCount: 24, durations, loop: false })
+      expect(action.strides).toBeUndefined()
+    }
+    expect(motions['걷기'].loop).toBe(true)
+    expect(motions['대기'].loop).toBe(true)
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

@@ -9,6 +9,8 @@ import {
   type MotionPictures
 } from '../shared/pictures'
 import type { Model } from '../shared/studio'
+import { gestureTimes, gestureName } from '../shared/gesture'
+import { performancePose } from './gesture'
 import { standing, idleTimes } from './idle'
 import { rig } from './pose'
 import { dispose, modelScene } from './view'
@@ -110,7 +112,17 @@ export async function photograph(
       directions: []
     }
     const motions = [base, resting, walking]
-    const longest = Math.max(count, idle)
+    const g = model.draft.gesture
+    const extra: MotionPictures | undefined = g && {
+      name: gestureName(w.quadruped),
+      count: 24,
+      durations: gestureTimes(g),
+      directions: []
+    }
+    if (extra) motions.push(extra)
+    const action = g && performancePose(scene, meshes, model.parts, w)
+    const measured = action?.letter ? [...meshes, action.letter] : meshes
+    const longest = Math.max(count, idle, extra?.count ?? 0)
     function turn(dir: Direction, motion: MotionPictures, i: number) {
       const { yaw, elevation } = angle(view, dir)
       camera.position.setFromSphericalCoords(100, Math.PI / 2 - elevation, -yaw)
@@ -118,6 +130,7 @@ export async function photograph(
       camera.lookAt(origin)
       camera.updateMatrixWorld()
       pose(w, motion === walking ? i / count : undefined)
+      action?.act(w, motion === extra ? g : undefined, i, dir === 'se' || dir === 'nw')
       blink(motion === resting && i === idle - 1)
       if (motion === resting) breathe((i * 2900) / ((idle - 1) * 3000))
       scene.updateMatrixWorld(true)
@@ -132,7 +145,8 @@ export async function photograph(
       for (const motion of motions)
         for (let i = 0; i < motion.count; i++) {
           turn(dir, motion, i)
-          for (const mesh of meshes) {
+          for (const mesh of measured) {
+            if (!mesh.visible) continue
             transform.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld)
             const vertices = mesh.geometry.attributes.position
             for (let j = 0; j < vertices.count; j++)

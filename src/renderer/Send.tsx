@@ -355,7 +355,7 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
   const [cut, select] = useState(0)
   const [done, finish] = useState(false)
   const { view, pixels, count, idle } = settings
-  const [motion, switchTo] = useState<'걷기' | '대기'>('걷기')
+  const [motion, switchTo] = useState<Pictures['motions'][number]['name']>('걷기')
   const current = preview?.pictures.motions.find((m) => m.name === motion)
   const walk = model.draft.walk!
   useEffect(() => {
@@ -364,6 +364,7 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
     show(undefined)
     fail('')
     finish(false)
+    if (!model.draft.gesture && motion !== '대기') switchTo('걷기')
     select(0)
     if (pixels !== undefined && (!Number.isInteger(pixels) || pixels < 32 || pixels > 512)) {
       fail('키를 32~512 사이의 정수로 정해 주세요.')
@@ -388,7 +389,10 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
   }, [model, settings])
   useEffect(() => {
     if (!playing || !current) return
-    const timer = setTimeout(() => select((i) => (i + 1) % current.count), current.durations[cut])
+    const timer = setTimeout(() => {
+      if (cut === current.count - 1 && motion !== '걷기' && motion !== '대기') play(false)
+      else select((cut + 1) % current.count)
+    }, current.durations[cut])
     return () => clearTimeout(timer)
   }, [playing, current, cut])
   const row = preview?.pictures
@@ -552,23 +556,33 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
               </div>
             )}
             <div className="cuts">
-              {(['걷기', '대기'] as const).map((name) => (
-                <button
-                  key={name}
-                  onClick={() => {
-                    switchTo(name)
-                    select(0)
-                  }}
-                  aria-pressed={motion === name}
-                >
-                  {name}
-                </button>
-              ))}
-              <button onClick={() => play(!playing)}>{playing ? '멈춤' : '재생'}</button>
+              {row.motions
+                .filter((m) => m.name !== '기준그림')
+                .map(({ name }) => (
+                  <button
+                    key={name}
+                    onClick={() => {
+                      switchTo(name)
+                      play(true)
+                      select(0)
+                    }}
+                    aria-pressed={motion === name}
+                  >
+                    {name}
+                  </button>
+                ))}
+              <button
+                onClick={() => {
+                  if (!playing && current && cut === current.count - 1) select(0)
+                  play(!playing)
+                }}
+              >
+                {playing ? '멈춤' : '재생'}
+              </button>
               {Array.from({ length: current?.count ?? 0 }, (_, i) => (
                 <button
                   key={i}
-                  className={blocked?.some((p) => p.blocked.includes(i)) ? 'warn' : ''}
+                  className={blocked?.some((p) => p.blocked.includes(i)) ? 'cut warn' : 'cut'}
                   aria-pressed={cut === i}
                   onClick={() => jump(i)}
                 >
