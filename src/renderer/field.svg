@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135">
+<defs>
+  <linearGradient id="grass" x2=".4" y2="1"><stop stop-color="#aaca95"/><stop offset="1" stop-color="#7db08b"/></linearGradient>
+  <path id="leaf" d="M-4-3 0 0 4-4M0 0 -1-5" stroke="#569665" stroke-width="1.6" fill="none"/>
+  <g id="bud" fill="#fff4cc"><circle cx="4" cy="-3" r="2"/><circle r="2"/><circle cx="6" cy="0" r="1"/></g>
+</defs>
+<path fill="url(#grass)" d="M0 0H240V135H0Z"/>
+<path stroke="#decf99" stroke-width="44" d="M-10 99Q100 31 250 73" fill="none"/>
+<use href="#leaf" x="24" y="28"/><use href="#leaf" x="63" y="45"/><use href="#leaf" x="195" y="109"/><use href="#leaf" x="222" y="32"/><use href="#leaf" x="74" y="123"/><use href="#leaf" x="164" y="14"/>
+<use href="#bud" x="45" y="118"/><use href="#bud" x="214" y="112"/><use href="#bud" x="192" y="29"/><use href="#bud" x="68" y="35"/>
+</svg>

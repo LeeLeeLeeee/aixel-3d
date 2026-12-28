@@ -1,0 +1,211 @@
+import { createOutline } from './outline'
+import * as T from 'three'
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
+import type { Edits } from '../shared/studio'
+
+function partKey(object: T.Object3D, gltf: GLTF) {
+  const map = gltf.parser.associations
+  const primitive = map.get(object)?.primitives
+  if (primitive === undefined) return
+  for (let parent: T.Object3D | null = object; parent; parent = parent.parent) {
+    const node = map.get(parent)?.nodes
+    if (node !== undefined) return node + ':' + primitive
+  }
+}
+
+function placeLabel(marker: HTMLDivElement, mesh: T.Mesh, camera: T.Camera, width: number, height: number) {
+  // An annular part can have another surface at its center. Point to the outer edge.
+  const projection = new T.Matrix4()
+    .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    .multiply(mesh.matrixWorld)
+  const point = new T.Vector3()
+  const left = new T.Vector3(Infinity)
+  const right = new T.Vector3(-Infinity)
+  for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+    mesh.getVertexPosition(i, point).applyMatrix4(projection)
+    if (point.x < left.x) left.copy(point)
+    if (point.x > right.x) right.copy(point)
+  }
+  const x = ((right.x + 1) * width) / 2
+  const flip = x > width - 265 && ((left.x + 1) * width) / 2 > 265
+  const edge = flip ? left : right
+  marker.classList.toggle('flip', flip)
+  marker.style.left = T.MathUtils.clamp(((edge.x + 1) * width) / 2, flip ? 255 : 15, width - (flip ? 15 : 255)) + 'px'
+  marker.style.top = T.MathUtils.clamp(((1 - edge.y) * height) / 2, 115, height - 54) + 'px'
+}
+
+function shadow(radius: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const ctx = canvas.getContext('2d')!
+  const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
+  gradient.addColorStop(0, '#19392f73')
+  gradient.addColorStop(1, '#19392f00')
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, 128, 128)
+  const plane = new T.Mesh(
+    new T.PlaneGeometry(radius, radius),
+    new T.MeshBasicMaterial({ map: new T.CanvasTexture(canvas), transparent: true, depthWrite: false })
+  )
+  plane.rotation.x = -Math.PI / 2
+  return plane
+}
+
+function dispose(scene: T.Object3D) {
+  scene.traverse((o) => {
+    if (o instanceof T.SkinnedMesh) o.skeleton.dispose()
+    if (!(o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Points)) return
+    o.geometry.dispose()
+    for (const material of [o.material].flat()) {
+      for (const value of Object.values(material))
+        if (value instanceof T.Texture) {
+          if (value.image instanceof ImageBitmap) value.image.close()
+          value.dispose()
+        }
+      material.dispose()
+    }
+  })
+}
+
+export async function createView(
+  bytes: Uint8Array,
+  canvas: HTMLCanvasElement,
+  game: HTMLCanvasElement,
+  marker: HTMLDivElement,
+  pick: (key: string) => void
+) {
+  const gltf = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
+  const scene = new T.Scene()
+  scene.add(gltf.scene)
+  const objects = new Map<
+    string,
+    { mesh: T.Mesh; material: T.MeshBasicMaterial | T.MeshStandardMaterial; color: T.Color; roughness: number }
+  >()
+  gltf.scene.traverse((mesh) => {
+    if (!(mesh instanceof T.Mesh)) return
+    const key = partKey(mesh, gltf)
+    if (!key || !(mesh.material instanceof T.MeshStandardMaterial || mesh.material instanceof T.MeshBasicMaterial))
+      return
+    const material = mesh.material.clone()
+    mesh.material = material
+    objects.set(key, {
+      mesh,
+      material,
+      color: material.color.clone(),
+      roughness: 'roughness' in material ? material.roughness : 1
+    })
+  })
+  if (!objects.size) throw new Error('이 모델에서 재질을 고를 수 없습니다.')
+  const box = new T.Box3().setFromObject(gltf.scene, true)
+  const center = box.getCenter(new T.Vector3())
+  const size = box.getSize(new T.Vector3())
+  const span = Math.max(size.x, size.y, size.z, 0.001)
+  const floor = shadow(Math.max(size.x, size.z, span * 0.3) * 1.55)
+  floor.position.set(center.x, box.min.y, center.z)
+  const sun = new T.DirectionalLight(0xfff3db, 2.25)
+  sun.position.set(3, 6, 4)
+  const rim = new T.DirectionalLight(0xfff4dc, 1.6)
+  rim.position.set(-3, 3, -4)
+  scene.add(floor, new T.HemisphereLight(0xf4fcff, 0xffe3d2, 1.8), sun, rim)
+
+  const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true })
+  const outline = createOutline(renderer)
+  const preview = new T.WebGLRenderer({ canvas: game, alpha: true, antialias: true })
+  preview.setSize(1920, 1080, false)
+  function camera(angle: number, elevation: number, height: number, aspect: number) {
+    const r = height / 2
+    const c = new T.OrthographicCamera(-r * aspect, r * aspect, r, -r, span * 0.01, span * 10)
+    c.position.setFromSphericalCoords(4 * span, Math.PI / 2 - elevation, angle).add(center)
+    c.lookAt(center)
+    return c
+  }
+  const fixed = camera(0.68, 0.55, span * 2.1, 16 / 9)
+  let angle = 0.48,
+    elevation = 0.23,
+    zoom = 1
+  let active: string | null = null
+  let free: T.OrthographicCamera
+  function draw() {
+    const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1)
+    free = camera(angle, elevation, (span * 1.33) / zoom / Math.min(1, aspect), aspect)
+    renderer.render(scene, free)
+    const selected = active && objects.get(active)
+    marker.hidden = !selected
+    if (!selected) return
+    outline.draw(scene, free, selected.mesh)
+    placeLabel(marker, selected.mesh, free, canvas.clientWidth, canvas.clientHeight)
+  }
+  const resize = new ResizeObserver(() => {
+    renderer.setPixelRatio(window.devicePixelRatio)
+    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)
+    draw()
+  })
+  resize.observe(canvas)
+  let drag: { x: number; y: number; angle: number; elevation: number; moved: boolean } | undefined
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId)
+    drag = { x: e.clientX, y: e.clientY, angle, elevation, moved: false }
+  }
+  canvas.onpointermove = (e) => {
+    if (!drag) return
+    const dx = e.clientX - drag.x,
+      dy = e.clientY - drag.y
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return
+    drag.moved = true
+    angle = drag.angle - dx * 0.008
+    elevation = T.MathUtils.clamp(drag.elevation + dy * 0.008, -1.53, 1.53)
+    draw()
+  }
+  canvas.onpointercancel = () => {
+    drag = undefined
+  }
+  canvas.onpointerup = (e) => {
+    const click = drag && !drag.moved
+    drag = undefined
+    if (!click || !free) return
+    const bounds = canvas.getBoundingClientRect()
+    const ray = new T.Raycaster()
+    ray.setFromCamera(
+      new T.Vector2(
+        (2 * (e.clientX - bounds.left)) / bounds.width - 1,
+        1 - (2 * (e.clientY - bounds.top)) / bounds.height
+      ),
+      free
+    )
+    const hit = ray.intersectObject(gltf.scene)[0]
+    const key = hit && partKey(hit.object, gltf)
+    if (key && objects.has(key)) pick(key)
+  }
+  canvas.onwheel = (e) => {
+    e.preventDefault()
+    zoom = T.MathUtils.clamp(zoom * Math.exp(-e.deltaY * 0.002), 0.4, 5)
+    draw()
+  }
+  return {
+    rotate(yaw?: number) {
+      angle = yaw ?? 0.48
+      elevation = yaw === undefined ? 0.23 : 0
+      zoom = 1
+      draw()
+    },
+    update(edits: Edits, selected: string | null) {
+      active = selected
+      for (const [key, obj] of objects) {
+        const edit = edits[key]
+        obj.material.color.copy(obj.color)
+        if (edit?.color) obj.material.color.set(edit.color)
+        if ('roughness' in obj.material) obj.material.roughness = edit?.roughness ?? obj.roughness
+      }
+      draw()
+      preview.render(scene, fixed)
+    },
+    close() {
+      resize.disconnect()
+      canvas.onpointerdown = canvas.onpointermove = canvas.onpointerup = canvas.onpointercancel = canvas.onwheel = null
+      dispose(scene)
+      outline.dispose()
+      renderer.dispose()
+      preview.dispose()
+    }
+  }
+}

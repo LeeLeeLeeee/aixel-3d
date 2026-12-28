@@ -1,0 +1,95 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
+import { join, basename } from 'node:path'
+import { APP_NAME } from '../shared/name'
+import { command, type Command, type Reply } from '../shared/studio'
+import { Library } from '../core/library'
+
+app.setName(APP_NAME)
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(app.getPath('appData'), APP_NAME))
+let library: Library | undefined
+let busy = false
+const filters = [{ name: 'GLB', extensions: ['glb'] }]
+
+async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
+  if (cmd.op === 'create' || cmd.op === 'open') {
+    const choice = await dialog.showOpenDialog(win, {
+      title: cmd.op === 'create' ? '새 3D 보관함을 둘 폴더' : '3D 보관함 열기',
+      properties: cmd.op === 'create' ? ['openDirectory', 'createDirectory'] : ['openDirectory']
+    })
+    if (choice.canceled) return {}
+    const next = new Library(choice.filePaths[0], cmd.op === 'create')
+    library?.close()
+    library = next
+    return { library: library.list() }
+  }
+  if (!library) throw new Error('보관함을 먼저 열어 주세요.')
+  if (cmd.op === 'list') return { library: library.list() }
+  if (cmd.op === 'import') {
+    const choice = await dialog.showOpenDialog(win, { properties: ['openFile'], filters })
+    if (choice.canceled) return {}
+    return { model: library.import(choice.filePaths[0]), library: library.list() }
+  }
+  if (cmd.op === 'load') return { model: library.load(cmd.id) }
+  if (cmd.op === 'save') {
+    const asset = library.list().assets.find((a) => a.id === cmd.id)
+    const choice = await dialog.showSaveDialog(win, {
+      filters,
+      defaultPath: basename(asset?.name || '모델') + '-수정.glb'
+    })
+    if (choice.canceled) return {}
+    try {
+      library.save(cmd.id, choice.filePath)
+      return { saved: basename(choice.filePath) }
+    } catch (e) {
+      return { error: basename(choice.filePath) + ' · ' + message(e) }
+    }
+  }
+  if ('id' in cmd) return { draft: library.change(cmd) }
+  return {}
+}
+
+function message(error: unknown) {
+  if (!(error instanceof Error)) return '다시 시도해 주세요.'
+  if ('code' in error && error.code === 'EEXIST') return '이미 보관함이 있습니다. 보관함 열기를 선택해 주세요.'
+  if (/EACCES|EPERM|EROFS/.test(error.message)) return '이 폴더에 쓸 권한이 없습니다.'
+  if (/ENOSPC/.test(error.message)) return '디스크 공간이 부족합니다.'
+  return error.message
+}
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null)
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    useContentSize: true,
+    minWidth: 1024,
+    minHeight: 720,
+    title: APP_NAME,
+    backgroundColor: '#f4f7f3',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+  ipcMain.handle('studio', async (event, value: unknown) => {
+    if (busy || event.senderFrame !== win.webContents.mainFrame)
+      return { error: '앞 작업이 끝나면 다시 시도해 주세요.' }
+    busy = true
+    try {
+      return await run(win, command.parse(value))
+    } catch (error) {
+      return { error: message(error) }
+    } finally {
+      busy = false
+    }
+  })
+  const url = process.env.ELECTRON_RENDERER_URL
+  if (url && !app.isPackaged) void win.loadURL(url)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+})
+app.on('window-all-closed', () => app.quit())
+app.on('will-quit', () => library?.close())

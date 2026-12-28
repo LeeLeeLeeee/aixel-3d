@@ -1,0 +1,65 @@
+import { z } from 'zod'
+
+export const change = z.object({
+  label: z.string().trim().min(1).max(80).optional(),
+  color: z
+    .string()
+    .regex(/^#[a-f0-9]{6}$/i)
+    .optional(),
+  roughness: z.number().min(0).max(1).optional()
+})
+export const edits = z.record(z.string().regex(/^\d+:\d+$/), change)
+export type Change = z.infer<typeof change>
+export type Edits = z.infer<typeof edits>
+
+export interface Part {
+  key: string
+  name: string
+  color: string
+  roughness: number
+  unlit: boolean
+}
+export interface Asset {
+  id: number
+  name: string
+  versions: number
+}
+export interface Draft {
+  edits: Edits
+  undo: boolean
+  redo: boolean
+  versions: number
+  current: number | null
+}
+export interface Model {
+  id: number
+  name: string
+  bytes: Uint8Array
+  parts: Part[]
+  triangles: number
+  clips: string[]
+  draft: Draft
+}
+export interface LibraryView {
+  path: string
+  assets: Asset[]
+}
+
+export const command = z.union([
+  z.object({ op: z.enum(['create', 'open', 'import', 'list']) }),
+  z.object({ op: z.literal('load'), id: z.int().positive() }),
+  z.object({ op: z.literal('save'), id: z.int().positive() }),
+  z.object({ op: z.enum(['undo', 'redo', 'version']), id: z.int().positive() }),
+  z.object({ op: z.literal('restore'), id: z.int().positive(), version: z.int().nonnegative() }),
+  z.object({ op: z.literal('edit'), id: z.int().positive(), key: z.string(), value: change })
+])
+
+export type Command = z.infer<typeof command>
+export interface Reply {
+  library?: LibraryView
+  model?: Model
+  draft?: Draft
+  saved?: string
+  error?: string
+}
+export type Run = (cmd: Command) => Promise<Reply>
