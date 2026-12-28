@@ -166,7 +166,7 @@ export function blockCells(
     top = Math.max(0, -y)
   const width = left + Math.max(p.width, x),
     height = top + Math.max(p.height, y)
-  const next: PropPicture = { ...p, anchor: [x + left, y + top], footprint, start, width, height }
+  const next: PropPicture = { ...p, anchor: [x + left, y + top], footprint, start, measured: p.footprint, width, height }
   if (width === p.width && height === p.height) return next
   if (width > 2048 || height > 2048) return next
   const padded = canvas(width, height)

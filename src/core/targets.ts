@@ -39,6 +39,9 @@ export function games(root: string, db: DatabaseSync, id: number) {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='send_settings'").get()) return result
   const scale = db.prepare('SELECT * FROM game_scale WHERE game=?')
   const settings = db.prepare('SELECT * FROM send_settings WHERE model=? AND game=?')
+  const areas = db.prepare("SELECT 1 FROM sqlite_master WHERE name='block_areas'").get()
+    ? db.prepare('SELECT area FROM block_areas WHERE model=? AND game=?')
+    : undefined
   for (const game of result) {
     const row = scale.get(game.gameId)
     if (row) {
@@ -53,7 +56,8 @@ export function games(root: string, db: DatabaseSync, id: number) {
     const saved = settings.get(id, game.gameId)
     if (!saved) continue
     game.percent = Number(saved.percent)
-    if (typeof saved.footprint === 'string') game.area = JSON.parse(saved.footprint)
+    const area = areas?.get(id, game.gameId)?.area ?? saved.footprint
+    if (typeof area === 'string') game.area = JSON.parse(area)
     if (!game.gameId && saved.tile) game.tileSize = Number(saved.tile)
     if (!game.gameId && (saved.view === 'quarter' || saved.view === 'top-down' || saved.view === 'side'))
       game.view = saved.view
@@ -70,13 +74,17 @@ export function remember(db: DatabaseSync, id: number, name: string, p: Pictures
   db.exec(
     'CREATE TABLE IF NOT EXISTS game_scale(game TEXT PRIMARY KEY, scale REAL, name TEXT, ground INTEGER, image BLOB); CREATE TABLE IF NOT EXISTS send_settings(model INTEGER,game TEXT,view TEXT,walk INTEGER,idle INTEGER,percent INTEGER,tile INTEGER,PRIMARY KEY(model,game))'
   )
+  // Earlier apps insert exactly seven send_settings values. Keep the blocked cells in their own table.
+  db.exec('CREATE TABLE IF NOT EXISTS block_areas(model INTEGER,game TEXT,area TEXT,PRIMARY KEY(model,game))')
   if (
-    !db
+    db
       .prepare('PRAGMA table_info(send_settings)')
       .all()
       .some((c) => c.name === 'footprint')
   )
-    db.exec('ALTER TABLE send_settings ADD COLUMN footprint TEXT')
+    db.exec(
+      'BEGIN; INSERT OR IGNORE INTO block_areas SELECT model,game,footprint FROM send_settings WHERE footprint IS NOT NULL; ALTER TABLE send_settings DROP COLUMN footprint; COMMIT'
+    )
   if ('motions' in p) {
     const base = p.motions.find((m) => m.name === '기준그림')!
     db.prepare('INSERT OR REPLACE INTO game_scale VALUES(?,?,?,?,?)').run(
@@ -93,14 +101,19 @@ export function remember(db: DatabaseSync, id: number, name: string, p: Pictures
   }
   const walk = 'motions' in p ? p.motions.find((m) => m.name === '걷기')?.count : null
   const idle = 'motions' in p ? p.motions.find((m) => m.name === '대기')?.count : null
-  db.prepare('INSERT OR REPLACE INTO send_settings VALUES(?,?,?,?,?,?,?,?)').run(
+  db.prepare('INSERT OR REPLACE INTO send_settings VALUES(?,?,?,?,?,?,?)').run(
     id,
     p.gameId,
     'view' in p ? p.view : 'quarter',
     walk ?? null,
     idle ?? null,
     p.percent ?? 100,
-    'tileSize' in p ? p.tileSize : null,
-    'start' in p && p.start ? JSON.stringify({ start: p.start, cells: p.footprint }) : null
+    'tileSize' in p ? p.tileSize : null
   )
+  if ('footprint' in p)
+    db.prepare('INSERT OR REPLACE INTO block_areas VALUES(?,?,?)').run(
+      id,
+      p.gameId,
+      JSON.stringify({ start: p.start ?? [0, 0], cells: p.footprint, measured: p.measured ?? p.footprint })
+    )
 }

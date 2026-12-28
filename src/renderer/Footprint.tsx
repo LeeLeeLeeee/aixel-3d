@@ -61,7 +61,7 @@ export function Footprint({
           const old = next[g.axis]
           next[g.axis] = Math.max(1, Math.min(32, Math.round(old + g.sign * delta)))
           if (g.sign < 0) start[g.axis] += old - next[g.axis]
-          move({ start, cells: next })
+          move({ start, cells: next, measured: p.footprint })
         }}
         onPointerUp={() => {
           if (grab.current && drag) change(drag)

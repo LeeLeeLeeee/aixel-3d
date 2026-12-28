@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { Model } from '../shared/studio'
 import {
   counts,
+  fitArea,
   labels,
+  pictureShift,
   timing,
   views,
   type Area,
@@ -125,19 +127,16 @@ function GameScale({ value, saved, apply }: { value?: number; saved?: number; ap
     </>
   )
 }
+// A send also keeps an untouched area, to tell how far the next one moves.
+function edited(area?: Area) {
+  const { start, cells, measured } = area ?? {}
+  return start?.some(Boolean) || cells?.join() !== measured?.join() ? area : undefined
+}
 type Panel = SendProps & { game: Game; picker: React.ReactNode }
 function Prop({ game, model, picker, send, saved }: Panel) {
   const [scale, rebase] = useState(game.scale ?? 64)
-  const [manual, adjustCells] = useState(game.area)
-  const [sentStart, updateStart] = useState(game.percent === undefined ? undefined : (game.area?.start ?? [0, 0]))
-  const shifts = sentStart
-    ?.map((v, i) => {
-      const n = v - (manual?.start[i] ?? 0)
-      if (!n) return ''
-      return (i === 0 ? (n > 0 ? '↘' : '↖') : n > 0 ? '↙' : '↗') + Math.abs(n) + '칸'
-    })
-    .filter(Boolean)
-    .join(' ')
+  const [manual, adjustCells] = useState(edited(game.area))
+  const [sentArea, placed] = useState(game.area)
   function block(cells?: Area) {
     fail('')
     adjustCells(cells)
@@ -181,7 +180,12 @@ function Prop({ game, model, picker, send, saved }: Panel) {
       () =>
         photographProp(model, { ...game, scale }, percent, tile, controller.signal).then(
           (r) => {
-            if (!controller.signal.aborted) show(r)
+            if (controller.signal.aborted) return
+            // Sends before the measured size was kept: the first picture has the size that was sent.
+            const { footprint: measured } = r.picture
+            adjustCells((a) => a && { measured, ...a })
+            placed((a) => a ? { measured, ...a } : game.percent ? { start: [0, 0], cells: measured, measured } : undefined)
+            show(r)
           },
           (e) => {
             if (!controller.signal.aborted) fail(e.message)
@@ -195,7 +199,14 @@ function Prop({ game, model, picker, send, saved }: Panel) {
     }
   }, [game.gameId, game.version, game.view, model, percent, tile, scale])
   const p = result?.picture
-  const cells = manual?.cells ?? p?.footprint
+  const area = p && fitArea(manual ?? { start: [0, 0], cells: p.footprint }, p.footprint)
+  const shifts =
+    area &&
+    sentArea?.measured &&
+    pictureShift(sentArea, area)
+      .map((n, i) => n && (i === 0 ? (n > 0 ? '↘' : '↖') : n > 0 ? '↙' : '↗') + Math.abs(n) + '칸')
+      .filter(Boolean)
+      .join(' ')
   return (
     <main className="sending">
       <aside>
@@ -246,7 +257,7 @@ function Prop({ game, model, picker, send, saved }: Panel) {
           <>
             <hr />
             <div className="row">
-              막는 영역<b>{cells?.join(' × ')}칸</b>
+              막는 영역<b>{area?.cells.join(' × ')}칸</b>
             </div>
             {shifts && <small className="occluded">방에 놓은 그림이 {shifts} 밀려요. 방에서 다시 맞춰 주세요.</small>}
             <small>바닥 격자의 가장자리를 끌어 바꿀 수 있어요.</small>
@@ -280,13 +291,13 @@ function Prop({ game, model, picker, send, saved }: Panel) {
             className="primary"
             disabled={!p}
             onClick={async () => {
-              if (!p || !result) return
-              const picture = manual ? blockCells(result, manual) : p
+              if (!p || !result || !area) return
+              const picture = manual ? blockCells(result, area) : p
               if (picture.height > 2048 || picture.width > 2048)
                 return fail('그림이 2048px을 넘어요. 막는 영역을 줄여 주세요.')
               const ok = await send(picture)
               finish(ok)
-              if (ok) updateStart(picture.start ?? [0, 0])
+              if (ok) placed(area)
             }}
           >
             게임에 보내기
@@ -301,14 +312,14 @@ function Prop({ game, model, picker, send, saved }: Panel) {
             <button onClick={() => toggle(!actual)}>{actual ? '전체 보기' : '1배로 보기'}</button>
           )}
         </div>
-        {p && result ? (
+        {p && result && area ? (
           <div className="pair" ref={pair}>
             <div className="paired" style={{ zoom: actual ? 1 : fit / 100 }}>
               <div style={{ paddingTop: Math.max(0, (guide?.ground ?? 0) - result.centreY) }}>
                 <Footprint
                   picture={p}
                   centreY={result.centreY}
-                  area={manual ?? { start: [0, 0], cells: p.footprint }}
+                  area={area}
                   change={block}
                 >
                   <Frame sheet={result.image} index={0} width={p.width} />

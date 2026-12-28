@@ -100,6 +100,7 @@ export const propPicture = z
     tileSize: z.int().min(8).max(64),
     footprint: z.tuple([cells, cells]),
     start: z.tuple([z.int(), z.int()]).optional(),
+    measured: z.tuple([cells, cells]).optional(),
     anchor: z.tuple([coord, coord]),
     collision: z.object({ x: coord, y: coord, width: span, height: span }),
     bakedShadow: z.literal(true),
@@ -111,7 +112,21 @@ export const propPicture = z
   )
 export type PropPicture = z.infer<typeof propPicture>
 
-export type Area = { start: [number, number]; cells: PropPicture['footprint'] }
+// start counts from the back corner of the measured footprint, so both change with the size of the prop.
+export type Area = { start: [number, number]; cells: PropPicture['footprint']; measured?: PropPicture['footprint'] }
+export function fitArea({ start, cells, measured }: Area, now: PropPicture['footprint']): Area {
+  const next: Area = { start: [...start], cells: [...cells], measured: now }
+  for (const i of [0, 1]) {
+    const ratio = measured ? now[i] / measured[i] : 1
+    next.start[i] = Math.round(start[i] * ratio)
+    next.cells[i] = Math.min(32, Math.max(1, Math.round((start[i] + cells[i]) * ratio) - next.start[i]))
+  }
+  return next
+}
+// A placed prop keeps its back cell. This is how far the middle of its picture moves from there.
+export function pictureShift(from: Area, to: Area) {
+  return [0, 1].map((i) => (to.measured![i] - from.measured![i]) / 2 - to.start[i] + from.start[i])
+}
 export interface Game {
   gameId: string
   name: string

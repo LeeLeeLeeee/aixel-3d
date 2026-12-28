@@ -11,11 +11,12 @@ import {
   rmSync
 } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { PNG } from 'pngjs'
 import { expect, test } from 'vitest'
 import { Library } from '../src/core/library'
-import { propPicture, pictures, timing, views, type Count, type Pictures } from '../src/shared/pictures'
+import { fitArea, pictureShift, propPicture, pictures, timing, views, type Area, type Count, type Pictures } from '../src/shared/pictures'
 import { created, proposal } from './created'
 
 function sheets(view: Pictures['view'], count: Count) {
@@ -171,11 +172,29 @@ test('같은 게임은 m당 크기를 함께 쓰고 모델마다 컷 수와 소�
     expect(lib.games(prop.id)[0]).toMatchObject({ scale: 100, percent: 200, area: { start: [1, 0], cells: [7, 6] } })
     lib.load(prop.id)
     lib.prop(prop.id, { ...shot, previousScale: 100, scale: 80 })
-    expect(lib.games(prop.id)[0].area).toBeUndefined()
+    expect(lib.games(prop.id)[0].area).toEqual({ start: [0, 0], cells: [11, 10], measured: [11, 10] })
     expect(lib.games(id)[0]).toMatchObject({ scale: 80, percent: 100 })
     expect(lib.games(second.id)[0]).toMatchObject({ scale: 80, percent: 145.5 })
     lib.load(id)
     expect(() => lib.send(id, { ...p, previousScale: 100 })).toThrow(/기준 크기/)
+    lib.close()
+    // Earlier apps insert seven values here. A build in between added an eighth column.
+    const file = join(dir, 'aixel-3d.sqlite')
+    let db = new DatabaseSync(file)
+    db.exec(
+      `DROP TABLE block_areas; ALTER TABLE send_settings ADD COLUMN footprint TEXT; UPDATE send_settings SET footprint='{"start":[1,0],"cells":[7,6]}' WHERE model=${prop.id}`
+    )
+    db.close()
+    lib = new Library(dir, false)
+    expect(lib.games(prop.id)[0].area).toEqual({ start: [1, 0], cells: [7, 6] })
+    lib.load(id)
+    lib.send(id, { ...p, scale: 80 })
+    expect(lib.games(prop.id)[0].area).toEqual({ start: [1, 0], cells: [7, 6] })
+    lib.close()
+    db = new DatabaseSync(file)
+    expect(db.prepare('PRAGMA table_info(send_settings)').all()).toHaveLength(7)
+    db.close()
+    lib = new Library(dir, false)
   } finally {
     lib.close()
     rmSync(dir, { recursive: true, force: true })
@@ -219,4 +238,14 @@ test('보내다 꺼져도 앞 판으로 이어 보내고, 보내기 화면을 �
     lib.close()
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('소품 크기를 바꾸면 막는 칸이 건물을 따라가고, 놓인 그림이 밀리는 칸 수를 센다', () => {
+  const sent = { start: [3, 0], cells: [8, 10], measured: [11, 10] } as Area
+  expect(fitArea(sent, [11, 10])).toEqual(sent)
+  const small = fitArea(sent, [3, 3])
+  expect(small).toEqual({ start: [1, 0], cells: [2, 3], measured: [3, 3] })
+  expect(pictureShift(sent, small)).toEqual([-2, -3.5])
+  expect(pictureShift({ start: [0, 0], cells: [11, 10], measured: [11, 10] }, sent)).toEqual([-3, 0])
+  expect(fitArea({ start: [0, 0], cells: [32, 1], measured: [16, 16] }, [32, 32]).cells).toEqual([32, 2])
 })
