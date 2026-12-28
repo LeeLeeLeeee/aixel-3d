@@ -560,7 +560,7 @@ test('새 보관함은 랜턴을 든 모델의 첫 걷기를 형식 확인 없�
   const root = mkdtempSync(join(tmpdir(), 'lamp-'))
   let lib = new Library(root, true)
   try {
-    expect(lib['db'].prepare('PRAGMA user_version').get()?.user_version).toBe(15)
+    expect(lib['db'].prepare('PRAGMA user_version').get()?.user_version).toBe(16)
     const { id } = lib.create(created().first)
     const walk = proposal()
     walk.links = { Part_1: 'ElbowR', Part_2: 'Body', Part_3: 'Body' }

@@ -23,7 +23,8 @@ import {
   hasPart
 } from '../shared/tracks'
 import type { Walk } from '../shared/walk'
-import { editable, foot, poseAt, solve, type endpoints } from '../shared/solve'
+import { editable, foot, handOffset, heldAt, poseAt, setHold, solve, type endpoints } from '../shared/solve'
+import { HandPanel } from './HandHold'
 import { dragValue } from './Item'
 
 export type Controls = { id: Handle; rotate: boolean; jump: boolean }
@@ -128,6 +129,10 @@ export function PosePins({
                 const delta = new Vector3(p.x + (2 * x) / width, p.y - (2 * y) / height, p.z)
                   .unproject(view.camera)
                   .sub(points[id]!)
+                if (!controls.rotate && !w.quadruped && (id === 'ElbowL' || id === 'ElbowR')) {
+                  const hold = heldAt(c, id, frame)
+                  if (hold) return setHold(c, id, { ...hold, offset: handOffset(w, ends, actual, id, points[id]!.clone().add(delta)) })
+                }
                 const next = { ...key, move: { ...key.move }, turn: { ...key.turn } }
                 if (controls.rotate) {
                   const r = new Vector3(...(key.turn[id] ?? [0, 0, 0]))
@@ -197,8 +202,10 @@ export function PosePanel({
   update,
   change,
   preview,
+  ends,
   remove
-}: PoseProps & Select & { preview: (c?: Clip, frame?: number) => void; remove: () => void }) {
+}: PoseProps & Select & { ends?: ReturnType<typeof endpoints>; preview: (c?: Clip, frame?: number) => void; remove: () => void }) {
+  const part = row ?? controls.id
   const [copy, save] = useState<{ key: Keyframe; row?: Track }>()
   const [confirm, ask] = useState(false)
   const key = editable(w, c, frame)
@@ -396,6 +403,8 @@ export function PosePanel({
           <span>{c.follow ? c.follow + '%' : '끔'}</span>
         </label>
       )}
+      {ends && !w.quadruped && (part === 'ElbowL' || part === 'ElbowR') &&
+        <HandPanel hand={part} c={c} w={w} ends={ends} frame={frame} change={change} />}
       <div className="head">
         {confirm ? (
           <>
@@ -493,6 +502,7 @@ export function KeyTrack({
     return (
       <div className={'track diamonds' + (id && row === id ? ' active' : '')}>
         {keys.map((k, i) => {
+          const held = (id === 'ElbowL' || id === 'ElbowR') && heldAt(c, id, k.frame)
           const hollow = !id && k.parts && Object.keys(k.parts).length < tracks.length
           const dim =
             id &&
@@ -508,7 +518,8 @@ export function KeyTrack({
               style={{ gridColumn: k.frame + 1 }}
               aria-label={name}
               data-skipped={!times[k.frame] || undefined}
-              title={name + (!times[k.frame] ? ' · 자세는 남고 재생·보내기에서 빠져요' : hollow ? ' · 일부 부위' : dim ? ' · 기본 자세' : '')}
+              data-held={!!held || undefined}
+              title={name + (held ? ' · 고정을 풀면 이 위치를 씁니다' : !times[k.frame] ? ' · 자세는 남고 재생·보내기에서 빠져요' : hollow ? ' · 일부 부위' : dim ? ' · 기본 자세' : '')}
               aria-pressed={k.frame === frame && (!id || id === row)}
               onPointerDown={(e) => {
                 select(id)

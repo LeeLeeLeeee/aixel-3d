@@ -37,6 +37,7 @@ import {
 } from '../shared/gesture'
 import { performancePose } from './gesture'
 import { rowKeys, putPose } from '../shared/tracks'
+import { HoldTracks } from './HandHold'
 import { label, PosePins, PosePanel, KeyTrack, type Controls } from './KeyPose'
 import './motion.css'
 
@@ -1066,6 +1067,7 @@ export function Motion({
             ) : poseProps ? (
               <PosePanel
                 key={poseProps.c.name}
+                ends={ready?.stage.ends}
                 {...poseProps}
                 {...selection}
                 preview={(clip, frame) => sampleAt(clip && frame !== undefined ? { clip, frame } : undefined)}
@@ -1650,6 +1652,11 @@ export function Motion({
               </button>
             ))}
           </div>
+          {clip?.handHolds && !w.quadruped && <HoldTracks c={clip} change={applyGesture} select={(hand, n) => {
+            chooseRow(expanded ? hand : undefined)
+            update({ ...controls, id: hand })
+            stopAt(n)
+          }} />}
           {clip && (
             <div className="insert">
               <button

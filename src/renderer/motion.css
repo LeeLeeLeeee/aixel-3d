@@ -135,6 +135,68 @@
   padding: 6px 12px;
   border-radius: 8px;
 }
+.handHold {
+  padding: 10px 12px;
+  background: var(--panel);
+  border-radius: 8px;
+  display: grid;
+  gap: 8px;
+}
+.handHold small {
+  color: var(--subtle);
+  line-height: 1.5;
+}
+.holdEdges, .holdEdges div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.holdEdges div {
+  width: 47%;
+}
+.timeline:has(.holdRow) {
+  grid-auto-rows: 26px;
+}
+.holdRow {
+  display: contents;
+}
+.holdRow .trackName {
+  color: var(--accent);
+}
+.holdBar {
+  display: flex;
+  height: 20px;
+  min-width: 0;
+}
+.holdBar button {
+  padding: 0;
+  border: 0;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border-radius: 0;
+  background: var(--selected);
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: 12px;
+}
+.holdBar .holdGrip {
+  flex: 0 0 9px;
+  background: var(--accent);
+  border-radius: 4px 0 0 4px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.holdBar .holdGrip:nth-child(2) {
+  order: 1;
+  border-radius: 0 4px 4px 0;
+}
+.diamonds button[data-held] i {
+  opacity: 0.25;
+}
 .timeline {
   grid-row: 3;
   background: var(--canvas);

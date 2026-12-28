@@ -100,7 +100,7 @@ function append(h: History, next: z.infer<typeof snapshot>) {
   h.cursor = h.steps.length - 1
 }
 
-const CURRENT_FORMAT = 15
+const CURRENT_FORMAT = 16
 
 type Build = { design: Design; glb: Buffer; request: string }
 export class Library {
@@ -166,6 +166,7 @@ export class Library {
   }
 
   needsTrackFormat(actions: Clip[]) {
+    if (actions.some(c => c.handHolds)) return this.format < 16
     if (actions.some(c => c.pace)) return this.format < 14
     return this.format < 13 && actions.some(c => c.loop || c.delays || c.keys.some(k => k.parts))
   }
@@ -235,7 +236,7 @@ export class Library {
     const upgrade = hand || this.needsTrackFormat(actions)
     if (upgrade) this.db.exec('SAVEPOINT tracks')
     try {
-      if (upgrade) this.db.exec(`PRAGMA user_version=${hand ? 15 : actions.some(c => c.pace) ? 14 : 13}`)
+      if (upgrade) this.db.exec(`PRAGMA user_version=${actions.some(c => c.handHolds) ? 16 : hand ? 15 : actions.some(c => c.pace) ? 14 : 13}`)
       this.db.prepare('UPDATE models SET history=? WHERE id=?').run(JSON.stringify(h), id)
       if (upgrade) this.db.exec('RELEASE tracks')
     } catch (error) {

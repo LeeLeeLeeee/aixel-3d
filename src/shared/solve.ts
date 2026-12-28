@@ -1,7 +1,7 @@
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three'
 import { jointTip, stretchScale, type Joint, type Walk } from './walk'
-import { ownPose, samplePose } from './tracks'
-import type { Clip, Handle, Keyframe } from './gesture'
+import { ownPose, rowKeys, samplePose } from './tracks'
+import { hands, type Clip, type Hand, type HandHold, type Handle, type Keyframe } from './gesture'
 
 const limbs = [
   ['ArmL', 'ElbowL'],
@@ -25,7 +25,7 @@ export function endpoints(parts: { name: string; box: Box3 }[]) {
     .sort((a, b) => a.point.y - b.point.y)
 }
 // Keep the delayed response separate from the authored poses, including copy and paste.
-export function poseAt(w: Walk, c: Clip, frame: number) {
+function freePose(w: Walk, c: Clip, frame: number) {
   const key = samplePose(c, frame)
   if (!c.follow || w.quadruped) return key
   const turn = { ...key.turn }
@@ -52,6 +52,53 @@ export function poseAt(w: Walk, c: Clip, frame: number) {
     turn[id] = [x, y, z + amount * lean(delay) * (1 - own)]
   }
   return { ...key, turn }
+}
+export function setHold(c: Clip, hand: Hand, hold?: HandHold): Clip {
+  const { handHolds, ...free } = c
+  if (hold) return { ...free, handHolds: { ...handHolds, [hand]: hold } }
+  const rest = { ...handHolds }
+  delete rest[hand]
+  return Object.keys(rest).length ? { ...free, handHolds: rest } : free
+}
+
+export function heldAt(c: Clip, hand: Hand, frame: number) {
+  const hold = c.handHolds?.[hand]
+  return hold && hold.start <= frame && frame <= hold.last ? hold : undefined
+}
+
+// Use the displayed fingertip, including reach limits. solve adds moves in world space
+// after carrying the arm with the torso, so store the difference in torso axes.
+export function handOffset(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe, hand: Hand, point: Vector3) {
+  const neutral = solve(w, ends, { ...key, move: { ...key.move, [hand]: undefined } })
+  const rotation = new Quaternion().setFromEuler(new Euler(...(key.turn.Body ?? [0, 0, 0])))
+  return point.clone().sub(neutral.points[hand]!).applyQuaternion(rotation.invert()).toArray()
+}
+
+function holdWeight(c: Clip, hand: Hand, hold: HandHold, frame: number) {
+  const { start, last } = hold
+  if (frame >= start && frame <= last) return 1
+  // Ease into and out of the hold, reaching the neighbouring authored pose unchanged.
+  const keys = rowKeys(c, hand)
+  const before = keys.findLast(k => k.frame < start)?.frame ?? 0
+  const after = keys.find(k => k.frame > last)?.frame ?? 23
+  const gap = frame < start ? (start - frame) / Math.min(4, start - before) : (frame - last) / Math.min(4, after - last)
+  if (gap >= 1) return 0
+  return 1 - gap * gap * (3 - 2 * gap)
+}
+
+export function poseAt(w: Walk, c: Clip, frame: number) {
+  const key = freePose(w, c, frame)
+  if (!c.handHolds || w.quadruped) return key
+  const move = { ...key.move }
+  for (const hand of hands) {
+    const hold = c.handHolds[hand]
+    if (!hold) continue
+    const weight = holdWeight(c, hand, hold, frame)
+    if (!weight) continue
+    const target = new Vector3(...hold.offset).applyEuler(new Euler(...(key.turn.Body ?? [0, 0, 0])))
+    move[hand] = new Vector3(...(move[hand] ?? [0, 0, 0])).lerp(target, weight).toArray()
+  }
+  return { ...key, move }
 }
 // The pose to edit or copy at this cut. Between two poses it keeps the lean that is on screen.
 export function editable(w: Walk, c: Clip, frame: number, grabbed?: Handle) {
