@@ -33,6 +33,7 @@ function Frame({ sheet, index, width }: { sheet: HTMLCanvasElement; index: numbe
 
 const cutName = (n: number) => n + 1 + '컷'
 type SendProps = {
+  onSideGame: (side: boolean) => void
   quadruped: boolean
   model: Model
   saved: string
@@ -378,7 +379,7 @@ function Prop({ game, model, picker, send, saved }: Panel) {
   )
 }
 
-function Character({ game, picker, model, send, saved, onItem, onFace, onSway, onPart }: Panel) {
+function Character({ onSideGame, game, picker, model, send, saved, onItem, onFace, onSway, onPart }: Panel) {
   const [settings, set] = useState<Settings>({
     view: game.view,
     gameId: game.gameId,
@@ -394,6 +395,7 @@ function Character({ game, picker, model, send, saved, onItem, onFace, onSway, o
   const [cut, select] = useState(0)
   const [done, finish] = useState(false)
   const { view, pixels, count, idle } = settings
+  useEffect(() => onSideGame(view === 'side'), [onSideGame, view])
   const [motion, switchTo] = useState<Pictures['motions'][number]['name']>('걷기')
   const current = preview?.pictures.motions.find((m) => m.name === motion)
   const walk = model.draft.walk!
@@ -447,6 +449,8 @@ function Character({ game, picker, model, send, saved, onItem, onFace, onSway, o
     select(n)
   }
   const selected = preview?.previews.filter((p) => p.name === motion)
+  const warning =
+    preview?.previews.find((p) => p.below.length && p.name === motion) ?? preview?.previews.find((p) => p.below.length)
   const blocked = selected?.filter((p) => p.blocked.length)
   return (
     <main className="sending">
@@ -589,6 +593,19 @@ function Character({ game, picker, model, send, saved, onItem, onFace, onSway, o
                 </div>
               ))}
             </div>
+            {warning && (
+              <div className="occluded">
+                바닥 아래
+                <button
+                  onClick={() => {
+                    switchTo(warning.name)
+                    jump(warning.below.find((i) => i > cut && motion === warning.name) ?? warning.below[0])
+                  }}
+                >
+                  {warning.name} · {warning.below.map(cutName).join(', ')}
+                </button>
+              </div>
+            )}
             {!!blocked?.length && (
               <div className="occluded">
                 눈 가림

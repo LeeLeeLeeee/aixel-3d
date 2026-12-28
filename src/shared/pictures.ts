@@ -48,6 +48,7 @@ const motion = z
     origin: actionName.or(z.uuid()).optional(),
     cycle: z.enum(['대기', '걷기']).optional(),
     count: z.literal([1, ...counts]),
+    grounded: z.array(z.boolean()).optional(),
     strike: z.int().min(0).max(23).optional(),
     durations: z.array(z.int().min(20).max(60000)),
     directions: z.array(z.object({ png: z.instanceof(Uint8Array), strides: z.array(z.number().min(1)).optional() }))
@@ -56,6 +57,7 @@ const motion = z
     (m) =>
       (m.name === '기준그림' ? m.count === 1 : !isWalk(m.cycle ?? m.name) || m.count > 1) &&
       (m.strike === undefined || m.strike < m.count) &&
+      (!m.grounded || m.grounded.length === m.count) &&
       m.durations.length === m.count &&
       m.directions.every((d) => !d.strides || d.strides.length === m.count)
   )

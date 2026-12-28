@@ -357,6 +357,17 @@ function Editor({
     return model.prop && !candidate?.quadruped ? undefined : candidate
   }, [draft, parts, model.prop, report])
   const canSend = !!draft.walk || (model.prop !== false && !!model.creation && (!walking || !!walking.quadruped))
+  const [sideGame, setSideGame] = useState<boolean>()
+  useEffect(() => {
+    if (!motion || sideGame !== undefined) return
+    let closed = false
+    window.studio({ op: 'games', id, character: true }).then(({ games }) => {
+      if (!closed) setSideGame(games?.[0]?.view === 'side')
+    })
+    return () => {
+      closed = true
+    }
+  }, [motion, id, sideGame])
   const sending = tab === 'send' && canSend
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<HTMLCanvasElement>(null)
@@ -551,6 +562,7 @@ function Editor({
       )}
       {sending ? (
         <Send
+          onSideGame={setSideGame}
           quadruped={!!walking?.quadruped}
           onItem={() => open('item')}
           onFace={() => open('face')}
@@ -567,6 +579,7 @@ function Editor({
         />
       ) : motion && walking ? (
         <Motion
+          sideGame={!!sideGame}
           focusItem={tab === 'item'}
           focusFace={tab === 'face'}
           focusSway={tab === 'sway'}

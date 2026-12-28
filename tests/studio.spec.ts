@@ -214,6 +214,48 @@ test('만든 모델 · 묶음과 부위 선택, 표면 바꾸기, 다시 연 제
   }
 })
 
+test('옆뷰 바탕 여러 개를 한 번에 만들고 함께 되돌린다', async ({}, info) => {
+  const root = info.outputPath('send')
+  mkdirSync(root, { recursive: true })
+  const lib = new Library(root, true)
+  try {
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'Head', Part_2: 'Head', Part_3: 'Body' }
+    lib.change({ op: 'walk', id, walk })
+  } finally {
+    lib.close()
+  }
+  const app = await electron.launch({ args: ['.', '--user-data-dir=' + info.outputPath('profile')] })
+  try {
+    const w = await app.firstWindow()
+    const btn = (name: string) => w.getByRole('button', { name, exact: true })
+    await choose(app, root)
+    await btn('보관함 열기').click()
+    await w.locator('.asset').click()
+    await btn('보내기').click()
+    await w.getByLabel('시점').selectOption('side')
+    await btn('동작').click()
+    await btn('＋ 새 동작').click()
+    await expect(w.getByRole('checkbox', { name: /^옆뷰용 ·/ })).toBeChecked()
+    for (const kind of ['휘두르기', '맞기', '옆뷰 점프']) await w.getByLabel(kind + ' 함께 만들기').check()
+    await btn('3개 만들기').click()
+    const options = w.getByLabel('동작 고르기').locator('option')
+    await expect(options).toHaveCount(5)
+    await btn('＋ 새 동작').click()
+    await expect(w.getByText('이미 있음')).toHaveCount(3)
+    await btn('취소').click()
+    await btn('되돌리기').click()
+    await btn('＋ 새 동작').click()
+    await expect(w.getByText('이미 있음')).toHaveCount(0)
+    await btn('옆뷰 점프').click()
+    await expect(options).toHaveCount(3)
+    await expect(options.last()).toHaveText('점프')
+  } finally {
+    await app.close()
+  }
+})
+
 test('보내기 · 첫 방향 대기부터 네 방향 모두 배경이 투명하다', async ({}, info) => {
   const root = info.outputPath('send')
   mkdirSync(root, { recursive: true })
@@ -251,7 +293,10 @@ test('보내기 · 첫 방향 대기부터 네 방향 모두 배경이 투명하
       // Nearest-neighbour reduction of a multisampled render leaves at most five alpha levels.
       expect(new Set(data.filter((_, i) => i % 4 === 3)).size, file).toBeGreaterThan(5)
       expect(data[3], file).toBe(0)
-      expect(data.some((v, i) => i % 4 === 3 && v === 255), file).toBe(true)
+      expect(
+        data.some((v, i) => i % 4 === 3 && v === 255),
+        file
+      ).toBe(true)
     }
   } finally {
     await app.close()

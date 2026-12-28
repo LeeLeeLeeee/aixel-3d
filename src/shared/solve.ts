@@ -93,8 +93,14 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
     Hem: shape,
     Head: head
   } as Record<Joint, Matrix4>
-  if (key.tailTurn) {
-    const rotate = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), (key.tailTurn * Math.PI) / 180)
+  if (key.tailBehind && key.turn.Body) {
+    // Counter the swing at the hips. Turning at the tail joint alone would still carry its base in front.
+    const undo = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -key.turn.Body[1])
+    matrices.Tail = matrices.Tail.clone().multiply(transform(rest('Body'), rest('Body'), undo))
+  }
+  if (key.tailTurn || key.tailLift) {
+    const rad = Math.PI / 180
+    const rotate = new Quaternion().setFromEuler(new Euler((key.tailLift ?? 0) * rad, (key.tailTurn ?? 0) * rad, 0))
     matrices.Tail = matrices.Tail.clone().multiply(transform(rest('Tail'), rest('Tail'), rotate))
   }
   const crown = Math.max(rest('Head').y, ...ends.filter((o) => w.links[o.key] === 'Head').map((o) => o.top))

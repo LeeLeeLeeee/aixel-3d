@@ -4,6 +4,7 @@ import type { endpoints } from './solve'
 import type { Walk } from './walk'
 
 function swing(clip: Clip, w: Walk, ends: ReturnType<typeof endpoints>, item?: Item, amount = 1): Clip {
+  const hasTail = Object.values(w.links).includes('Tail')
   const right = item?.hand !== 'left'
   const side = right ? 1 : -1
   const arm = right ? 'ElbowR' : 'ElbowL'
@@ -29,6 +30,7 @@ function swing(clip: Clip, w: Walk, ends: ReturnType<typeof endpoints>, item?: I
   ) {
     const k = standingKey(frame)
     k.turn.Body = [pitch * amount, twist * side * (0.9 + 0.1 * amount), 0]
+    if (hasTail) k.tailBehind = true
     k.turn.Head = [-pitch * amount * 0.65, -twist * side * (0.9 + 0.1 * amount) * 0.93, 0]
     k.move.Body = [0, 0.024 * w.rest.Body[1] * Math.abs(twist), step * forward]
     k.move[right ? 'KneeR' : 'KneeL'] = [0, 0, step * foot]
@@ -66,17 +68,18 @@ function swing(clip: Clip, w: Walk, ends: ReturnType<typeof endpoints>, item?: I
   }
 }
 
-export const templates = ['휘두르기', '맞기', '쓰러지기', '폴짝', '손 흔들기'] as const
-export type Template = (typeof templates)[number]
+export { templates } from './gesture'
+export type Template = NonNullable<Clip['basis']>
 
 export function preset(
   kind: Template,
-  clip: Clip,
+  base: Clip,
   w: Walk,
   ends: ReturnType<typeof endpoints>,
   item?: Item,
   power = 1
 ): Clip {
+  const clip = { ...base, basis: kind }
   if (kind === '휘두르기') return swing(clip, w, ends, item, power)
   const h = w.rest.Body[1]
   const still = standingKey(0)
@@ -123,7 +126,7 @@ export function preset(
       keys: [still, wave(5, 0.94), wave(8, 0.28), wave(11, 0.74), wave(13, 0.74), wave(16, 0.28), wave(19, 0.94), last]
     }
   }
-  if (kind === '폴짝') {
+  if (kind === '폴짝' || kind === '옆뷰 점프') {
     function crouch(n: number) {
       const c = raise(n, 0.48, -1, -0.12)
       c.stretch = 1 - 0.22 * power
@@ -132,8 +135,42 @@ export function preset(
       c.move.Body = [0, -0.015 * h * power, 0]
       return c
     }
+    if (kind === '옆뷰 점프' && !w.quadruped) {
+      // Travel height and timing belong to the game. Only tuck the legs relative to the hips.
+      const step = h * 0.84 * power
+      const rise = raise(4, 1, 0.65, 0.7, [0.13 * power, 0, 0])
+      rise.stretch = 1 + 0.09 * power
+      rise.move.KneeL = [0, 0.17 * step, -0.4 * step]
+      rise.move.KneeR = [0, 0.22 * step, 0.3 * step]
+      rise.turn.KneeL = [0.32 * power, 0, 0]
+      rise.turn.Head = [-0.3, 0, 0]
+      rise.tailLift = -16
+      const tuck = raise(10, 1, 0.55, 0.25)
+      tuck.stretch = 0.94
+      tuck.move.KneeL = [0, 0.155 * step, -0.32 * step]
+      tuck.move.KneeR = [0, 0.25 * step, 0.46 * step]
+      tuck.turn.KneeR = [-0.24 * power, 0, 0]
+      const reach = raise(19, 0.8, -0.3, -0.6, [-0.15, 0, 0])
+      reach.move.KneeL = [0, 0.175 * step, 0.47 * step]
+      reach.move.KneeR = [0, 0.065 * step, -0.22 * step]
+      reach.turn.KneeL = [-0.3 * power, 0, 0]
+      reach.turn.Head = [0.26, 0, 0]
+      reach.tailLift = 18
+      const land = raise(22, 0.48, -1, -0.12)
+      land.turn.Head = [-0.21 * power, 0, 0]
+      land.stretch = 0.97
+      land.turn.Body = [0, 0, 0]
+      return {
+        ...clip,
+        prepare: 300,
+        peak: 280,
+        recover: 380,
+        expression: { ...closed, start: 6, last: 17, closed: false, surprise: true },
+        keys: [still, rise, tuck, { ...tuck, frame: 13 }, reach, { ...reach, frame: 21 }, land, last]
+      }
+    }
     const high = raise(10, 1.1, 0.58, 0.26)
-    const lift = h * 0.65
+    const lift = kind === '옆뷰 점프' ? 0 : h * 0.65
     high.move.Body = [0, lift, 0]
     high.move.KneeL = high.move.KneeR = [0, lift, 0]
     if (w.quadruped) high.move.ElbowL = high.move.ElbowR = [0, lift, 0]
@@ -239,6 +276,10 @@ export function preset(
     key.move.Body = [0, h * (cos - 1) + lift, -h * sin]
     key.turn.Body = [-a, 0, 0]
     key.turn.Head = [a * 0.22, 0.22, 0]
+    if (kind === '옆뷰 쓰러지기') {
+      key.tailTurn = Math.min(1, a * 2) * (w.rest.Tail[0] > 0 ? -115 : 115)
+      key.turn.Head = [a * 0.06, 0.22, 0]
+    }
     for (const leg of ['KneeL', 'KneeR'] as const) {
       const tip = feet.find((o) => w.links[o.key] === leg)?.point.clone() ?? new Vector3(...w.rest[leg])
       tip.y = Math.max(0.01, tip.y * 0.5)

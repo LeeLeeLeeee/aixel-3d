@@ -81,7 +81,7 @@ export function rig(meshes: Mesh[]) {
     return known
   }
   // Trying a candidate only needs to know whether anything is wrong. Stop at the first issue.
-  function check(w: Walk, first = false, custom?: (frame: number) => Record<Joint, Matrix4>) {
+  function check(w: Walk, first = false, custom?: (frame: number) => Record<Joint, Matrix4>, sideJump = false) {
     const { coat, probes } = probing(w)
     // Authored poses move rigid parts. Test limb centres in the rest space of the head and torso.
     const collisions: { shell: ReturnType<typeof surface>; joint: Joint; centres: { key: string; at: Vector3 }[] }[] =
@@ -142,6 +142,7 @@ export function rig(meshes: Mesh[]) {
         Math.abs(matrix('Body').elements[1]) > 0.03 &&
         feet.every(({ lower }) => Math.abs(matrix(lower).elements[1]) > 0.03)
       for (const { pieces, label, start } of feet) {
+        if (sideJump && frame > 0 && frame < frames - 1) break
         const low = new Vector3(0, Infinity, 0)
         for (const { mesh, rest } of pieces) {
           const joint = w.links[mesh.name]
@@ -205,7 +206,15 @@ export function rig(meshes: Mesh[]) {
     }
     return center.divideScalar(paws.length).setY(0)
   }
-  return { pose, check, ground }
+  function lowest(w: Walk, matrices: Record<Joint, Matrix4>) {
+    let low = Infinity
+    for (const { mesh, rest } of parts) {
+      const m = matrices[w.links[mesh.name]] ?? identity
+      for (const p of rest) low = Math.min(low, point.copy(p).applyMatrix4(m).y)
+    }
+    return low
+  }
+  return { pose, check, ground, lowest }
 }
 export type Issue = { frame: number; at: Vector3; text: string; key?: string; jump?: boolean }
 type Probe = { mesh: Mesh; rest: Vector3[]; covered: boolean[]; attached: boolean }

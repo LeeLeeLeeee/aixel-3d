@@ -143,6 +143,7 @@ async function prepare(
 }
 
 type Props = {
+  sideGame: boolean
   focusSway: boolean
   focusItem: boolean
   focusFace: boolean
@@ -155,11 +156,13 @@ type Props = {
   save: (w: Walk | null) => Promise<boolean>
 }
 function Gallery({
+  sideGame,
   ready,
   w,
   face,
   item,
   loaded,
+  clips,
   choose
 }: {
   ready: Awaited<ReturnType<typeof prepare>>
@@ -167,22 +170,43 @@ function Gallery({
   face?: Face
   item?: Item
   loaded: string
-  choose: (c: Clip, note: string) => void
+  sideGame: boolean
+  clips: Clip[]
+  choose: (rows: { clip: Clip; note: string }[]) => void
 }) {
   const grid = useRef<HTMLDivElement>(null)
+  const [sideView, setSideView] = useState(sideGame)
+  const [selected, select] = useState<string[]>([])
+  function toggle(kind: string) {
+    select(selected.includes(kind) ? selected.filter((name) => name !== kind) : [...selected, kind])
+  }
   const choices = useMemo(
     () =>
       templates
         .filter((kind) => !w.quadruped || kind === '맞기' || kind === '폴짝' || kind === '쓰러지기')
         .map((kind) => {
-          const base = newClip(kind === '휘두르기' ? '공격' : kind)
+          let basis: NonNullable<Clip['basis']> = kind
+          if (sideView && kind === '폴짝') basis = '옆뷰 점프'
+          if (sideView && !w.quadruped && kind === '쓰러지기') basis = '옆뷰 쓰러지기'
+          const base = newClip(kind === '휘두르기' ? '공격' : basis === '옆뷰 점프' ? '점프' : kind)
           let best = base,
             fewest = Infinity,
             amount = 1
           for (const power of [1, 0.75, 0.5, 0.25, 0]) {
-            const c = preset(kind, base, w, ready.stage.ends, item, power)
+            const c = preset(basis, base, w, ready.stage.ends, item, power)
+            if (basis === '옆뷰 쓰러지기') {
+              // The side camera shows the floor line. Support the whole model, including a pack or tail.
+              for (const key of c.keys) {
+                if (!key.move.Body) continue
+                const low = ready.lowest(w, solve(w, ready.stage.ends, key).matrices)
+                for (const id of ['Body', 'KneeL', 'KneeR'] as const) {
+                  const move = key.move[id]
+                  if (move) move[1] -= low
+                }
+              }
+            }
             const count = ready
-              .check(w, false, (n) => solve(w, ready.stage.ends, poseAt(w, c, n)).matrices)
+              .check(w, false, (n) => solve(w, ready.stage.ends, poseAt(w, c, n)).matrices, basis === '옆뷰 점프')
               .filter((i) => !i.jump).length
             if (count < fewest) {
               fewest = count
@@ -203,7 +227,7 @@ function Gallery({
             (fewest ? '표시한 컷을 확인하세요' : amount < 1 ? '몸과 옷에 맞췄어요' : '')
           return { kind, clip: best, note, times: gestureTimes(best) }
         }),
-    [ready, w, item]
+    [ready, w, item, sideView]
   )
   useEffect(() => {
     const canvases = grid.current!.querySelectorAll('canvas')
@@ -255,13 +279,39 @@ function Gallery({
   }, [w, ready, choices, face, loaded])
   return (
     <div className="presets" ref={grid}>
-      {choices.map(({ kind, clip, note }) => (
-        <button key={kind} onClick={() => choose(clip, note)}>
-          <canvas width="336" height="336" />
-          <b>{kind}</b>
-        </button>
-      ))}
-      <button onClick={() => choose(newClip('새 동작'), '')}>
+      <header>
+        <label title="높이는 게임에서 정하고 자세만 바꿉니다">
+          <input type="checkbox" checked={sideView} onChange={(e) => setSideView(e.currentTarget.checked)} />
+          옆뷰용{sideView ? ' · 점프 높이는 게임에서' : ''}
+        </label>
+        {selected.length ? (
+          <button className="primary" onClick={() => choose(choices.filter((c) => selected.includes(c.kind)))}>
+            {selected.length}개 만들기
+          </button>
+        ) : (
+          <small>여럿 만들려면 오른쪽 위에 체크하세요</small>
+        )}
+      </header>
+      {choices.map(({ kind, clip, note }) => {
+        const made = clips.some((c) => (c.basis ? c.basis === clip.basis : c.name === clip.name))
+        const checked = selected.includes(kind)
+        return (
+          <div key={kind}>
+            <button aria-pressed={checked} onClick={() => (selected.length ? toggle(kind) : choose([{ clip, note }]))}>
+              <canvas width="336" height="336" />
+              <b>{clip.basis}</b>
+            </button>
+            {made && <small>이미 있음</small>}
+            <input
+              type="checkbox"
+              checked={checked}
+              aria-label={clip.basis + ' 함께 만들기'}
+              onChange={() => toggle(kind)}
+            />
+          </div>
+        )
+      })}
+      <button disabled={!!selected.length} onClick={() => choose([{ clip: newClip('새 동작'), note: '' }])}>
         <span aria-hidden="true">＋</span>
         <b>빈 동작</b>
       </button>
@@ -270,6 +320,7 @@ function Gallery({
 }
 
 export function Motion({
+  sideGame,
   model,
   initial,
   save,
@@ -424,7 +475,12 @@ export function Motion({
     if (!ready || setup || mapping) return
     const authored = editing && selected
     const checked = authored
-      ? ready.check(initial, false, (n) => solve(initial, ready.stage.ends, poseAt(initial, authored, n)).matrices)
+      ? ready.check(
+          initial,
+          false,
+          (n) => solve(initial, ready.stage.ends, poseAt(initial, authored, n)).matrices,
+          authored.basis === '옆뷰 점프'
+        )
       : editing
         ? []
         : ready.check(initial)
@@ -998,25 +1054,35 @@ export function Motion({
         <canvas ref={canvas} aria-label="걷기 무대" />
         {creating === 'new' && ready && (
           <Gallery
+            sideGame={sideGame}
             ready={ready}
             w={initial}
             item={pairedItem}
             face={model.draft.face}
             loaded={loaded}
-            choose={async (c, note) => {
-              let name = c.name
-              for (
-                let i = 2;
-                clips.some((v) => v.name.toLowerCase() === name.toLowerCase()) ||
-                (pairedItem?.pair && conflictsWithPair(name, pairTitle(pairedItem)));
-                i++
-              )
-                name = c.name + ' ' + i
-              const next = { ...c, name, origin: newClip(name, clips).origin }
-              if (!(await saveClips([...clips, next]))) return
+            clips={clips}
+            choose={async (rows) => {
+              const all = [...clips]
+              for (const { clip: c } of rows) {
+                let name = c.name
+                for (
+                  let i = 2;
+                  all.some((v) => v.name.toLowerCase() === name.toLowerCase()) ||
+                  (pairedItem?.pair && conflictsWithPair(name, pairTitle(pairedItem)));
+                  i++
+                )
+                  name = c.name + ' ' + i
+                all.push({ ...c, name, origin: newClip(name, all).origin })
+              }
+              if (!(await saveClips(all))) return
               start(undefined)
-              switchMotion(name)
-              notify(note)
+              switchMotion(all[clips.length].name)
+              notify(
+                rows
+                  .map((r) => r.note)
+                  .filter(Boolean)
+                  .join(' · ')
+              )
               play(true)
             }}
           />

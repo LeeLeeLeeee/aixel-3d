@@ -132,6 +132,10 @@ export async function photograph(
         origin: custom(gesture) ? gesture.origin : undefined,
         count: 24,
         durations: gestureTimes(gesture),
+        grounded:
+          view === 'side' && custom(gesture) && gesture.basis === '옆뷰 점프'
+            ? Array.from({ length: 24 }, (_, i) => i === 0 || i === 23)
+            : undefined,
         strike: custom(gesture) ? gesture.strike : undefined,
         directions: []
       }
@@ -152,7 +156,10 @@ export async function photograph(
           directions: []
         })
     }
-    for (const clip of model.draft.clips ?? []) add(clip.name, clip)
+    const clips = model.draft.clips ?? []
+    const priority = (c: (typeof clips)[number]) => Number(c.basis === '옆뷰 점프')
+    const ordered = view === 'side' ? [...clips].sort((a, b) => priority(b) - priority(a)) : clips
+    for (const clip of ordered) add(clip.name, clip)
     const action = acts.size ? performancePose(scene, meshes, model.parts, w) : undefined
     const actor = action ? [...meshes, action.oval] : meshes
     const props = new Map<Gesture, { object: T.Object3D; meshes: T.Mesh[] }>()
@@ -203,20 +210,26 @@ export async function photograph(
       transform = new T.Matrix4()
     let scale = 0,
       standingHeight = 0
+    const below = new Map<MotionPictures, number[]>()
     function measure(list: T.Mesh[]) {
+      let low = Infinity
       for (const mesh of list) {
         if (!mesh.visible) continue
         transform.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld)
         const vertices = mesh.geometry.attributes.position
-        for (let j = 0; j < vertices.count; j++)
+        for (let j = 0; j < vertices.count; j++) {
           box.expandByPoint(point.fromBufferAttribute(vertices, j).applyMatrix4(transform))
+          low = Math.min(low, point.y)
+        }
       }
+      return low
     }
     for (const dir of directions)
       for (const motion of motions)
         for (let i = 0; i < motion.count; i++) {
           const parts = turn(dir, motion, i)
-          measure(actor)
+          const low = measure(actor)
+          if (view === 'side' && low * scale < -1) below.set(motion, [...(below.get(motion) ?? []), i])
           // The game scale comes from the body. A tall held item must not shrink the character.
           if (!scale) {
             standingHeight = box.max.y - box.min.y
@@ -272,7 +285,8 @@ export async function photograph(
         }
         const strides = isWalk(motion.cycle ?? motion.name) ? timing(w, { view, count, scale }, dir).strides : undefined
         motion.directions.push({ png: png(sheet), strides })
-        if (motion !== base) previews.push({ dir, name: motion.name, sheet, blocked, blockers })
+        if (motion !== base)
+          previews.push({ dir, name: motion.name, sheet, blocked, blockers, below: below.get(motion) ?? [] })
         await new Promise((resolve) => setTimeout(resolve, 0))
       }
     }

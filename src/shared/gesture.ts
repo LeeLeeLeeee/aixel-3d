@@ -129,6 +129,8 @@ const offsets = z.partialRecord(z.enum(handles), vector)
 export const eases = { smooth: '부드럽게', quick: '빠르게 시작', even: '일정하게', slow: '천천히 시작' }
 const keyframe = z.object({
   frame,
+  tailBehind: z.literal(true).optional(),
+  tailLift: z.number().min(-90).max(90).optional(),
   tailTurn: z.number().min(-135).max(135).optional(),
   quarterTurn: z.number().min(-30).max(45).optional(),
   stretch: z.number().min(0.75).max(1.25).optional(),
@@ -154,7 +156,9 @@ export const extraName = actionName.refine(
       'prototype'
     ].includes(n)
 )
+export const templates = ['휘두르기', '맞기', '쓰러지기', '폴짝', '손 흔들기'] as const
 export const clip = gesture.extend({
+  basis: z.enum([...templates, '옆뷰 점프', '옆뷰 쓰러지기']).optional(),
   name: extraName,
   strike: frame.optional(),
   origin: extraName.or(z.uuid()).optional(),
@@ -222,7 +226,8 @@ export function between(keys: Keyframe[], frame: number): Keyframe {
   if (a === b) return b
   const result = standingKey(frame)
   result.ease = a.ease
-  for (const prop of ['quarterTurn', 'tailTurn'] as const)
+  if (a.tailBehind || b.tailBehind) result.tailBehind = true
+  for (const prop of ['quarterTurn', 'tailTurn', 'tailLift'] as const)
     if (a[prop] !== undefined || b[prop] !== undefined) result[prop] = (a[prop] ?? 0) * (1 - f) + (b[prop] ?? 0) * f
   if (a.stretch !== undefined || b.stretch !== undefined)
     result.stretch = (a.stretch ?? 1) * (1 - f) + (b.stretch ?? 1) * f

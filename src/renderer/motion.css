@@ -708,20 +708,62 @@ nav.tab [aria-pressed='true'],
   background: #eef4ef;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  padding: 24px;
+  grid-template-rows: 50px repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 20px 20px;
 }
-.presets button {
+.presets header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.presets label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.presets > div {
+  position: relative;
+}
+.presets input {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+.presets > div input,
+.presets > div small {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+}
+.presets > div small {
+  right: auto;
+  left: 12px;
+  color: var(--green);
+  pointer-events: none;
+}
+
+.presets > div button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--green);
+  background: #effff5;
+}
+.presets > button,
+.presets > div button {
   background: #fff;
   border: 1px solid #d5e2da;
   border-radius: 16px;
-  height: auto;
   display: grid;
   grid-template-rows: minmax(0, 1fr) 40px;
+  width: 100%;
+  height: 100%;
   padding: 6px;
   color: #204738;
   font-size: 16px;
+}
+.presets > button {
+  height: auto;
 }
 .presets button:hover {
   background: #f9fffb;
