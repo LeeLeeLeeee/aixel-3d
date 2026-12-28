@@ -377,7 +377,7 @@ function Editor({
   const [reason, openReason] = useState(fresh)
   const [report, setReport] = useState<Inspection>()
   const walking = useMemo(() => {
-    const candidate = draft.walk ?? suggest(parts, draft.edits, report?.contacts)
+    const candidate = draft.walk ?? suggest(parts, draft.edits, report?.contacts, report?.ends)
     if (candidate) return model.prop && !allowsProp(candidate) ? undefined : candidate
     return model.creation && suggestHop(parts, draft.edits)
   }, [draft, parts, model.prop, model.creation, report])

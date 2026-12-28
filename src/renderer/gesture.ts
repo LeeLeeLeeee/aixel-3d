@@ -3,7 +3,7 @@ import { expressionPose } from './expression'
 import { endpoints, poseAt, solve } from '../shared/solve'
 import { custom, attached, expressionOf, type Face, type Gesture } from '../shared/gesture'
 import type { Part } from '../shared/studio'
-import type { Walk } from '../shared/walk'
+import { jointTip, type Walk } from '../shared/walk'
 
 function pivot([x, y, z]: number[], rx: number, ry = 0, rz = 0) {
   return new T.Matrix4()
@@ -73,7 +73,7 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
     const shoulder = right ? 'ArmR' : 'ArmL'
     if (item) {
       const hand =
-        ends.find(({ key }) => w.links[key] === elbow)?.point ??
+        jointTip(w, ends, elbow) ??
         ends.find(({ key }) => w.links[key] === shoulder)?.base ??
         new T.Vector3(...w.rest[elbow])
       const release = posture(item.release, action)

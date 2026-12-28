@@ -32,6 +32,7 @@ export const parent: Partial<Record<Joint, Joint>> = {
   KneeR: 'HipR'
 }
 const point = z.tuple([z.number(), z.number(), z.number()])
+const partKey = z.string().regex(/^Part_\d+$/)
 export const walk = z.object({
   quadruped: z.literal(true).optional(),
   hop: z.object({
@@ -41,7 +42,8 @@ export const walk = z.object({
     front: z.int().min(0).max(3)
   }).optional(),
   rest: z.record(z.enum(joints), point),
-  links: z.record(z.string().regex(/^Part_\d+$/), z.enum(joints)),
+  links: z.record(partKey, z.enum(joints)),
+  handTips: z.object({ ElbowL: partKey.optional(), ElbowR: partKey.optional() }).optional(),
   stride: z.number().min(0.1).max(2),
   rate: z.number().min(1).max(4),
   armSpread: z.number().min(0).max(0.3).optional(),
@@ -80,7 +82,40 @@ export function allowsProp(w: Walk) {
   return !!(w.quadruped || w.hop)
 }
 
-export function suggest(parts: Part[], edits: Edits, contacts?: ReadonlyMap<string, string[]>): Walk | undefined {
+type Ends = readonly { key: string; point: Vector3 }[]
+
+// Older rigs use the lowest linked part. Only pin the previous tip when a prop would move it.
+function tipPart(w: Walk, ends: Ends, joint: Joint) {
+  const key = joint === 'ElbowL' || joint === 'ElbowR' ? w.handTips?.[joint] : undefined
+  return (key && w.links[key] === joint && ends.find(p => p.key === key)) || ends.find(p => w.links[p.key] === joint)
+}
+
+export function jointTip(w: Walk, ends: Ends, joint: Joint) {
+  return tipPart(w, ends, joint)?.point
+}
+
+export function linkParts(w: Walk, keys: string[], joint: Joint, ends: Ends): Walk {
+  const { handTips, ...base } = w
+  const links = { ...w.links }
+  for (const key of keys) links[key] = joint
+  const tips: Walk['handTips'] = {}
+  for (const hand of ['ElbowL', 'ElbowR'] as const) {
+    const before = tipPart(w, ends, hand)
+    if (!before || links[before.key] !== hand) continue
+    const attaching = joint === hand && !w.quadruped && keys.every(key => w.links[key] === 'Body')
+    if (!attaching && !handTips?.[hand]) continue
+    const after = ends.find(p => links[p.key] === hand)
+    if (after && !after.point.equals(before.point)) tips[hand] = before.key
+  }
+  return { ...base, links, ...(Object.keys(tips).length && { handTips: tips }) }
+}
+
+export function suggest(
+  parts: Part[],
+  edits: Edits,
+  contacts?: ReadonlyMap<string, string[]>,
+  ends?: Ends
+): Walk | undefined {
   const roots = parts.filter((p) => p.shape?.parent === 0)
   const label = (p: Part) => p.shape?.group || p.name
   const body = roots.find((p) => /몸|우비|코트|상의|옷/.test(label(p)))
@@ -160,7 +195,7 @@ export function suggest(parts: Part[], edits: Edits, contacts?: ReadonlyMap<stri
   }
   // A leg left on the body would slide. Six-legged models stay props.
   if (four && roots.some((p) => links[p.key] === 'Body' && /(발|다리)$/.test(label(p)))) return
-  const w = bind(
+  let w = bind(
     {
       rest,
       links,
@@ -177,8 +212,10 @@ export function suggest(parts: Part[], edits: Edits, contacts?: ReadonlyMap<stri
     parts
   )
   if (!contacts) return w
+  const centers = ends ?? parts.map(p => ({ key: p.key, point: new Vector3(...pose(p).at) }))
+    .sort((a, b) => a.point.y - b.point.y)
   for (const item of handOptions(w, parts, edits, contacts))
-    if (item.isolated) for (const key of item.keys) w.links[key] = item.hand
+    if (item.isolated) w = linkParts(w, item.keys, item.hand, centers)
   // A whole sprout follows its stem.
   const shapes = parts.map((p) => p.shape!)
   const heads = new Set(parts.filter((p) => w.links[p.key] === 'Head').map((p) => p.key))

@@ -1,5 +1,5 @@
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three'
-import { stretchScale, type Joint, type Walk } from './walk'
+import { jointTip, stretchScale, type Joint, type Walk } from './walk'
 import { ownPose, samplePose } from './tracks'
 import type { Clip, Handle, Keyframe } from './gesture'
 
@@ -116,7 +116,7 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
       elbow = rest(id),
       torso = leg || height === 1 ? body : carried(upper),
       base = root.clone().applyMatrix4(torso)
-    const tip = ends.find((o) => w.links[o.key] === id)?.point.clone() ?? elbow.clone().lerp(root, -0.6)
+    const tip = jointTip(w, ends, id)?.clone() ?? elbow.clone().lerp(root, -0.6)
     if (leg) tip.setY(Math.max(0.01, tip.y * 0.5))
     const target = leg ? tip.clone() : tip.clone().applyMatrix4(torso)
     target.add(move(id))

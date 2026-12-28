@@ -10,7 +10,7 @@ import { createView, dispose } from './view'
 import { itemModel, type Grips } from './heldModel'
 import { Grip, ItemPanel, RangeBar, useChangedSource } from './Item'
 import { firstWalk, rig, type Issue } from './pose'
-import { frames, handOptions, joints, paws, parent, stepSize, type Joint, type Walk } from '../shared/walk'
+import { frames, handOptions, joints, linkParts, paws, parent, stepSize, type Joint, type Walk } from '../shared/walk'
 import type { Model } from '../shared/studio'
 import { FacePanel, description } from './Face'
 import {
@@ -1167,10 +1167,9 @@ export function Motion({
                     key={root.key + hand}
                     title={keys.map(name).join(', ')}
                     onClick={() => {
-                      const links = { ...w.links }
-                      for (const key of keys) links[key] = hand
+                      if (!ready) return
                       pick(root.key)
-                      commit({ ...w, links })
+                      commit(linkParts(w, keys, hand, ready.stage.ends))
                     }}
                   >
                     {model.draft.edits[root.key]?.label || root.shape?.group || root.name} · {hand === 'ElbowL' ? '왼손' : '오른손'}에 붙이기
@@ -1187,7 +1186,7 @@ export function Motion({
                 <select
                   aria-label="따라갈 관절"
                   value={w.links[part]}
-                  onChange={(e) => commit({ ...w, links: { ...w.links, [part]: e.target.value as Joint } })}
+                  onChange={(e) => ready && commit(linkParts(w, [part], e.target.value as Joint, ready.stage.ends))}
                 >
                   {joints.map((j) => (
                     <option key={j} value={j}>

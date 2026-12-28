@@ -1,7 +1,7 @@
 import { Euler, Vector3 } from 'three'
 import { standingKey, type Clip, type Item } from './gesture'
 import type { endpoints } from './solve'
-import type { Walk } from './walk'
+import { jointTip, type Walk } from './walk'
 
 function swing(clip: Clip, w: Walk, ends: ReturnType<typeof endpoints>, item?: Item, amount = 1): Clip {
   const hasTail = Object.values(w.links).includes('Tail')
@@ -10,7 +10,7 @@ function swing(clip: Clip, w: Walk, ends: ReturnType<typeof endpoints>, item?: I
   const arm = right ? 'ElbowR' : 'ElbowL'
   const shoulder = new Vector3(...w.rest[right ? 'ArmR' : 'ArmL'])
   const elbow = new Vector3(...w.rest[arm])
-  const tip = ends.find((o) => w.links[o.key] === arm)?.point ?? elbow.clone().lerp(shoulder, -0.6)
+  const tip = jointTip(w, ends, arm) ?? elbow.clone().lerp(shoulder, -0.6)
   const length = shoulder.distanceTo(elbow) + elbow.distanceTo(tip)
   const up = item && item.grip[1] > 0 ? -1 : 1
   const step = w.rest.Body[1] * (0.4 + 0.6 * amount)
@@ -94,7 +94,7 @@ export function preset(
       const hand = ('Elbow' + side) as 'ElbowL' | 'ElbowR'
       const shoulder = new Vector3(...w.rest[side === 'L' ? 'ArmL' : 'ArmR'])
       const elbow = new Vector3(...w.rest[hand])
-      const tip = ends.find((o) => w.links[o.key] === hand)?.point ?? elbow.clone().lerp(shoulder, -0.6)
+      const tip = jointTip(w, ends, hand) ?? elbow.clone().lerp(shoulder, -0.6)
       const length = shoulder.distanceTo(elbow) + elbow.distanceTo(tip)
       key.move[hand] = shoulder
         .sub(tip)

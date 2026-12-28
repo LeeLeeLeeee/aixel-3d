@@ -20,12 +20,12 @@ import type { Target } from './design'
 import { design, family, type Design } from '../shared/shapes'
 import { inspectGlb, MAX_GLB_BYTES } from './glb'
 
-const rig = walk.pick({ rest: true, links: true })
-const gait = walk.omit({ rest: true, links: true })
-function split({ rest, links, ...settings }: Walk, action?: Gesture, actions?: Clip[]) {
+const rig = walk.pick({ rest: true, links: true, handTips: true })
+const gait = walk.omit({ rest: true, links: true, handTips: true })
+function split({ rest, links, handTips, ...settings }: Walk, action?: Gesture, actions?: Clip[]) {
   // An undefined key would differ from the same step read back from JSON.
   return {
-    rig: { rest, links },
+    rig: { rest, links, ...(handTips && { handTips }) },
     motions: { walk: settings, ...(action && { gesture: action }), ...(actions && { clips: actions }) }
   }
 }
@@ -129,7 +129,7 @@ export class Library {
           'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=12; COMMIT'
         )
       const format = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (typeof format !== 'number' || format < 2 || format > 14)
+      if (typeof format !== 'number' || format < 2 || format > 15)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
@@ -157,6 +157,10 @@ export class Library {
   // Older apps discard item, expression and hop settings. Keep browsing existing libraries read-only.
   private get format() {
     return Number(this.db.prepare('PRAGMA user_version').get()?.user_version)
+  }
+
+  needsHandFormat(w?: Walk | null) {
+    return !!w?.handTips && this.format < 15
   }
 
   needsTrackFormat(actions: Clip[]) {
@@ -225,10 +229,11 @@ export class Library {
   private writeHistory(id: number, h: History) {
     this.prepareWrite()
     const actions = h.steps[h.cursor].motions?.clips ?? []
-    const upgrade = this.needsTrackFormat(actions)
+    const hand = this.needsHandFormat(walking(h.steps[h.cursor]))
+    const upgrade = hand || this.needsTrackFormat(actions)
     if (upgrade) this.db.exec('SAVEPOINT tracks')
     try {
-      if (upgrade) this.db.exec(actions.some(c => c.pace) ? 'PRAGMA user_version=14' : 'PRAGMA user_version=13')
+      if (upgrade) this.db.exec(`PRAGMA user_version=${hand ? 15 : actions.some(c => c.pace) ? 14 : 13}`)
       this.db.prepare('UPDATE models SET history=? WHERE id=?').run(JSON.stringify(h), id)
       if (upgrade) this.db.exec('RELEASE tracks')
     } catch (error) {

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
-import { bind, frames, handOptions, paws, sample, suggest, suggestHop, reposition, stepSize } from '../src/shared/walk'
+import { bind, linkParts, jointTip, frames, handOptions, paws, sample, suggest, suggestHop, reposition, stepSize } from '../src/shared/walk'
 import { firstWalk, rig } from '../src/renderer/pose'
 import { standing, idleTimes } from '../src/renderer/idle'
 import { newClip, setKey, standingKey } from '../src/shared/gesture'
@@ -77,6 +77,17 @@ test('한 손에만 닿은 편지는 처음에만 그 손에 붙이고, 우비�
   expect(suggest(parts, {}, contacts)?.links).toMatchObject({
     Part_10: 'ElbowL', Part_11: 'ElbowL', Part_12: 'Body', Part_13: 'Body', Part_14: 'Hem', Part_15: 'ElbowR'
   })
+  const ends = parts.map(p => ({ key: p.key, point: new Vector3(...p.shape.at) }))
+  expect(suggest(parts, {}, contacts, ends)?.handTips).toBeUndefined()
+  // The lowest piece of a hanging prop is not the hand, even if its handle is level with the glove.
+  ends[10].point.y -= 0.5
+  ends.sort((a, b) => a.point.y - b.point.y)
+  const manual = linkParts(saved, ['Part_10', 'Part_11'], 'ElbowL', ends)
+  expect(suggest(parts, {}, contacts, ends)).toEqual(manual)
+  expect(manual.handTips).toEqual({ ElbowL: 'Part_8' })
+  expect(jointTip(manual, ends, 'ElbowL')).toEqual(jointTip(saved, ends, 'ElbowL'))
+  expect(jointTip({ ...saved, links: manual.links }, ends, 'ElbowL')).toEqual(ends[0].point)
+  expect(linkParts(manual, ['Part_10', 'Part_11'], 'Body', ends)).toEqual(saved)
   expect(handOptions(saved, parts, {}, contacts)).toMatchObject([
     { keys: ['Part_10', 'Part_11'], hand: 'ElbowL', isolated: true },
     { keys: ['Part_12', 'Part_13'], hand: 'ElbowR', isolated: false }
@@ -498,5 +509,37 @@ test('GLB의 앞도 게임 그림처럼 고른 앞 방향을 따른다', () => {
   } finally {
     lib.close()
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('손끝이 바뀌는 붙이기만 형식 15를 쓰고, 되돌리기와 판마다 손끝을 복원한다', () => {
+  const root = mkdtempSync(join(tmpdir(), 'tips-'))
+  let lib = new Library(root, true)
+  const version = () => lib['db'].prepare('PRAGMA user_version').get()?.user_version
+  try {
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'ElbowR', Part_2: 'Body', Part_3: 'Body' }
+    const ends = [3, 1, 2].map(i => ({ key: 'Part_' + i, point: new Vector3(0, i === 3 ? -1 : i, 0) }))
+    const letter = linkParts(walk, ['Part_2'], 'ElbowR', ends)
+    lib.change({ op: 'walk', id, walk: letter })
+    lib.change({ op: 'version', id })
+    expect(version()).toBe(12)
+    const lamp = linkParts(letter, ['Part_3'], 'ElbowR', ends)
+    expect(lib.needsHandFormat(lamp)).toBe(true)
+    lib.change({ op: 'walk', id, walk: lamp })
+    expect(version()).toBe(15)
+    expect(lib.change({ op: 'undo', id }).walk).toEqual(letter)
+    expect(version()).toBe(15)
+    lib.close()
+    lib = new Library(root, false)
+    lib.load(id)
+    expect(lib.change({ op: 'redo', id }).walk).toEqual(lamp)
+    expect(lib.needsHandFormat(lamp)).toBe(false)
+    expect(lib.change({ op: 'restore', id, version: 1 }).walk).toEqual(letter)
+    expect(lib.change({ op: 'undo', id }).walk).toEqual(lamp)
+  } finally {
+    lib.close()
+    rmSync(root, { recursive: true, force: true })
   }
 })
