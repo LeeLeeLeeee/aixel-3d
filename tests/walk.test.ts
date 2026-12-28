@@ -4,27 +4,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
-import { frames, sample, suggest, reposition, stepSize, walk } from '../src/shared/walk'
-import { rig } from '../src/renderer/pose'
+import { frames, sample, suggest, reposition, stepSize } from '../src/shared/walk'
+import { firstWalk, rig } from '../src/renderer/pose'
 import { readGlb } from '../src/core/glb'
 import { Library } from '../src/core/library'
-import { created } from './created'
-
-function mannequin(body = '몸통 우비') {
-  const shape = created().first.design.parts[0]
-  const parts = ['머리', body, '왼쪽 팔', '오른쪽 팔', '왼쪽 장화', '오른쪽 장화', '꼬리'].map((name, i) => ({
-    key: 'Part_' + (i + 1),
-    name,
-    shape: { ...shape, id: i + 1, name, group: name },
-    color: '#000000',
-    roughness: 1,
-    unlit: false
-  }))
-  return parts
-}
-function proposal(body?: string) {
-  return walk.parse(suggest(mannequin(body), {}))
-}
+import { created, mannequin, proposal } from './created'
 
 test('딛는 동안 양발은 눈금과 같은 속도로 움직이고 첫 자세로 돌아온다', () => {
   const w = proposal()
@@ -180,4 +164,15 @@ test('앞발 묶음이 장화보다 먼저 나와도 앞발은 팔꿈치에, 장
   }))
   const links = suggest([...paws, ...parts], {})!.links
   expect(links).toMatchObject({ Part_8: 'ElbowL', Part_9: 'ElbowR', Part_5: 'KneeL', Part_6: 'KneeR' })
+})
+
+test('새 걸음은 검사에 통과한 가장 넓은 보폭과 그때 가장 작은 옷자락을 쓴다', () => {
+  const w = proposal()
+  const blocked = [{ frame: 23, at: new Vector3(), text: '옷 뚫림' }]
+  const chosen = firstWalk(w, (c) => (c.stride > 1.08 || c.flare < 0.42 ? blocked : []))
+  expect(chosen).toEqual({ ...w, stride: 1.08, flare: 0.42 })
+  expect(firstWalk(w, () => blocked)).toBe(w)
+  expect(w).toEqual(proposal())
+  const plain = proposal('몸통')
+  expect(firstWalk(plain, () => [])).toEqual({ ...plain, stride: 1.16 })
 })

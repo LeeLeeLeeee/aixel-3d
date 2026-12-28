@@ -1,3 +1,4 @@
+import { suggest, walk } from '../src/shared/walk'
 import { readFileSync } from 'node:fs'
 import { readDesign } from '../src/core/design'
 import { finish } from '../src/core/materials'
@@ -54,4 +55,20 @@ export function created() {
     first: { design: current, glb: initial, request: '동그란 얼굴' },
     next: { design, glb: changed, request: '각진 얼굴에 코를 달아 줘' }
   }
+}
+
+export function mannequin(body = '몸통 우비') {
+  const shape = created().first.design.parts[0]
+  const parts = ['머리', body, '왼쪽 팔', '오른쪽 팔', '왼쪽 장화', '오른쪽 장화', '꼬리'].map((name, i) => ({
+    key: 'Part_' + (i + 1),
+    name,
+    shape: { ...shape, id: i + 1, name, group: name },
+    color: '#000000',
+    roughness: 1,
+    unlit: false
+  }))
+  return parts
+}
+export function proposal(body?: string) {
+  return walk.parse(suggest(mannequin(body), {}))
 }

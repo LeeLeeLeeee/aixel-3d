@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { GridHelper, Vector3, MathUtils } from 'three'
 import { createView } from './view'
-import { rig, type Issue } from './pose'
+import { firstWalk, rig, type Issue } from './pose'
 import { frames, joints, parent, stepSize, type Joint, type Walk } from '../shared/walk'
 import type { Model } from '../shared/studio'
 import './motion.css'
@@ -79,8 +79,8 @@ async function prepare(model: Model, canvas: HTMLCanvasElement, game: HTMLCanvas
   }
 }
 
-type Props = { model: Model; initial: Walk; save: (w: Walk | null) => Promise<boolean> }
-export function Motion({ model, initial, save }: Props) {
+type Props = { focusSway: boolean; model: Model; initial: Walk; save: (w: Walk | null) => Promise<boolean> }
+export function Motion({ model, initial, save, focusSway }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<HTMLCanvasElement>(null)
   const strip = useRef<HTMLDivElement>(null)
@@ -263,7 +263,7 @@ export function Motion({ model, initial, save }: Props) {
                 className="primary"
                 disabled={!ready}
                 onClick={async () => {
-                  if (await save(w)) {
+                  if (ready && (await save(firstWalk(w, ready.check)))) {
                     setSetup(false)
                     play(true)
                     ready?.view.rotate(-Math.PI / 2)
@@ -283,6 +283,7 @@ export function Motion({ model, initial, save }: Props) {
                   {label}
                   <input
                     type="range"
+                    autoFocus={focusSway && k === 'sway'}
                     aria-label={label}
                     min={min}
                     max={max}

@@ -2,6 +2,18 @@ import { Mesh, Vector3, Matrix3, Matrix4 } from 'three'
 import { frames, hemWeight, sample, sides, type Walk } from '../shared/walk'
 import { inside, surface } from './inspect'
 
+// Try the widest measured step first, with the least fabric expansion that clears all 24 poses.
+export function firstWalk(w: Walk, check: (candidate: Walk) => Issue[]) {
+  const skirt = Object.values(w.links).includes('Hem')
+  for (const stride of [1.16, 1.08, 1, 0.88, w.stride]) {
+    for (const flare of skirt ? [w.flare, 0.42, 0.56] : [w.flare]) {
+      const candidate = { ...w, stride, flare }
+      if (!check(candidate).length) return candidate
+    }
+  }
+  return w
+}
+
 // Generated parts have no child meshes. Bake the rest transform once as on export.
 export function rig(meshes: Mesh[]) {
   const parts = meshes.map((mesh) => {
