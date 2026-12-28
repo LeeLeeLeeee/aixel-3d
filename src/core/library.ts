@@ -102,7 +102,7 @@ export class Library {
 
   list(): LibraryView {
     const rows = this.db
-      .prepare("SELECT id,name,json_array_length(history,'$.versions') AS versions FROM models ORDER BY id DESC")
+      .prepare("SELECT id,name,CASE WHEN json_valid(history) THEN json_array_length(history,'$.versions') END AS versions FROM models ORDER BY id DESC")
       .all()
     return {
       path: this.path,
@@ -171,6 +171,25 @@ export class Library {
   }
 
   load(id: number): Model {
+    try {
+      return this.read(id)
+    } catch (error) {
+      // A proposal that can no longer be shown must not lock the model. Keep its row, but stop offering it.
+      this.db.exec('BEGIN')
+      try {
+        const { changes } = this.db.prepare('UPDATE builds SET pending=0 WHERE model=? AND pending>0').run(id)
+        if (!changes) throw error
+        const model = this.read(id)
+        this.db.exec('COMMIT')
+        return model
+      } catch {
+        this.db.exec('ROLLBACK')
+        throw error
+      }
+    }
+  }
+
+  private read(id: number): Model {
     const row = this.db.prepare('SELECT name,glb,history FROM models WHERE id=?').get(id)
     if (!row) throw new Error('모델을 찾을 수 없습니다.')
     const h = history.parse(JSON.parse(String(row.history)))
@@ -195,7 +214,12 @@ export class Library {
         const edit = model.draft.edits[p.key]
         if (!edit) continue
         const copy = { ...edit }
-        if (changed.has(p.shape!.id)) delete copy.pose
+        // The request included these values, so the answer already keeps or replaces them.
+        if (changed.has(p.shape!.id)) {
+          delete copy.pose
+          delete copy.color
+          delete copy.roughness
+        }
         if (Object.keys(copy).length) next.draft.edits[p.key] = copy
       }
       model.proposal = { target, model: next, untouched: compare(model, next, target) }
@@ -244,7 +268,7 @@ export class Library {
       this.db
         .prepare('INSERT INTO builds(model,request,design,glb,pending) VALUES(?,?,?,?,?)')
         .run(id, request, JSON.stringify(design), glb, target)
-      const model = this.load(id)
+      const model = this.read(id)
       this.db.exec('COMMIT')
       return model
     } catch (error) {

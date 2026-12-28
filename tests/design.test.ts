@@ -1,3 +1,5 @@
+import { homedir } from 'node:os'
+import { privateText } from '../src/core/make'
 import { expect, test } from 'vitest'
 import { readDesign } from '../src/core/design'
 const body = { id: 1, parent: 0, shape: 'ball', color: '#e8a33f', name: '몸통', at: [0, 1, 0], size: [1, 1, 1] }
@@ -38,4 +40,11 @@ test('고른 부위와 그 자식만 바꾼다', () => {
   expect(() => readDesign(reply(reduced, body), target)).toThrow(/밖/)
   expect(() => readDesign(reply({ ...reduced, parent: 0 }), target)).toThrow(/연결/)
   expect(() => readDesign(reply(reduced, { ...band, id: 1 }), target)).toThrow(/겹칩니다/)
+})
+
+test('요청에 적은 사용자 이름과 경로만 가리고 비율과 고정 지시는 그대로 둔다', () => {
+  const clean = (text: string) => privateText(text, 'art')
+  expect(clean('키를 1/2로, 몸/머리 비율 유지')).toBe('키를 1/2로, 몸/머리 비율 유지')
+  expect(clean('art의 party 모자 /tmp/a/b.png ~/x')).toBe('[사용자]의 party 모자 [경로] [경로]')
+  expect(clean(homedir() + '/a')).not.toContain(homedir())
 })

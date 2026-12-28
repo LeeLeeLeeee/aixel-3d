@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { z } from 'zod'
 import { prompt, readDesign, type Target } from './design'
@@ -68,11 +68,13 @@ function execute(program: string, args: string[], cwd: string, signal: AbortSign
   })
 }
 
-function privateText(text: string) {
+// Clean only what the person typed. The fixed instructions contain slashes such as "높이/2".
+export function privateText(text: string, user = userInfo().username) {
+  const name = new RegExp('(?<![A-Za-z0-9_])' + user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9_])', 'gi')
   return text
     .replaceAll(homedir(), '[개인 폴더]')
-    .replaceAll(process.env.USER || homedir(), '[사용자]')
-    .replace(/(?:[A-Za-z]:[\\/]|\/|~\/)[^\s"\\,]*/g, '[경로]')
+    .replace(/(^|[\s"'(])(?:[A-Za-z]:[\\/]|~?\/)[^\s"',)]+/g, '$1[경로]')
+    .replace(name, '[사용자]')
 }
 
 // Text-only, standalone subset of aixel's codexArgs. No project, tools or file attachments.
@@ -95,6 +97,8 @@ const args = [
   '--no-read-memories',
   '-c',
   'developer_instructions="이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다."',
+  '-c',
+  'skills.include_instructions=false',
   '-c',
   'model_reasoning_effort="medium"',
   '-c',
@@ -125,7 +129,7 @@ export async function make(request: string, script: string, signal: AbortSignal,
     throw new Error('Blender를 설치한 뒤 다시 만들어 주세요. 기존 모델은 그대로 편집하고 저장할 수 있습니다.')
   const cwd = mkdtempSync(process.platform === 'win32' ? join(process.env.TEMP!, 'model-') : '/tmp/model-')
   try {
-    const output = await execute('codex', args, cwd, signal, privateText(prompt(request, target, smooth)))
+    const output = await execute('codex', args, cwd, signal, prompt(privateText(request), target, smooth))
     let answer = ''
     for (const line of output.split('\n')) {
       if (!line.startsWith('{')) continue

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { Library } from '../src/core/library'
 import { compare, type Generated } from '../src/core/compare'
 import { prompt } from '../src/core/design'
@@ -87,6 +88,35 @@ test('전체 표면을 바꾸면 저장한 GLB의 법선만 달라지고 원본�
     expect(flat.bin.equals(smooth.bin)).toBe(true)
     expect(lib.change({ op: 'undo', id }).smooth).toBe(false)
     expect(Buffer.from(lib.model!.bytes).equals(first.glb)).toBe(true)
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('고른 부위는 새 답의 색을 쓰고, 볼 수 없는 제안이나 망가진 기록이 다른 모델을 막지 않는다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'proposal-'))
+  let lib = new Library(dir, true)
+  function damage(sql: string) {
+    lib.close()
+    const db = new DatabaseSync(join(dir, 'aixel-3d.sqlite'))
+    db.exec(sql)
+    db.close()
+    lib = new Library(dir, false)
+  }
+  try {
+    const { first, next } = created()
+    const { id } = lib.create(first)
+    const other = lib.create(first).id
+    lib.load(id)
+    lib.change({ op: 'edit', id, key: 'Part_1', value: { label: '새 얼굴', color: '#ff0000', roughness: 0.1 } })
+    expect(lib.propose(id, 1, next).proposal!.model.draft.edits).toEqual({ Part_1: { label: '새 얼굴' } })
+    damage("UPDATE builds SET design='{}' WHERE pending>0")
+    expect(lib.load(id).proposal).toBeUndefined()
+    expect(lib.propose(id, 1, next).proposal).toBeDefined()
+    damage("UPDATE models SET history='{' WHERE id=" + id)
+    expect(lib.list().assets).toHaveLength(2)
+    expect(lib.load(other).parts.length).toBeGreaterThan(0)
   } finally {
     lib.close()
     rmSync(dir, { recursive: true })
