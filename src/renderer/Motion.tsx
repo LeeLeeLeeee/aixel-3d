@@ -369,7 +369,8 @@ export function Motion({
   const [editing, edit] = useState(focusFace || focusItem)
   const [request, setRequest] = useState('')
   const [temp, adjust] = useState<Gesture>()
-  const [clipName, choose] = useState(focusItem && custom(paired) ? paired.name : '')
+  // The publication identity survives a rename, undo and redo, even when the old name is reused.
+  const [clipId, choose] = useState(focusItem && custom(paired) ? paired.origin ?? paired.name : '')
   const [creating, start] = useState<'new' | 'rename'>()
   const [note, notify] = useState('')
   const [shifted, markShifted] = useState('')
@@ -381,7 +382,7 @@ export function Motion({
   const [row, selectRow] = useState<Track>()
   const [sample, sampleAt] = useState<{ clip: Clip; frame: number }>()
   const clips = model.draft.clips ?? []
-  const selected = clips.find((c) => c.name === clipName)
+  const selected = clips.find((c) => (c.origin ?? c.name) === clipId)
   const g = !setup && editing ? (temp ?? selected ?? model.draft.gesture ?? firstGesture) : undefined
   const clip = custom(g) ? g : undefined
   const duplicate =
@@ -766,10 +767,10 @@ export function Motion({
     stopAt(clip ? frame : next === 'item' && item ? MathUtils.clamp(11, item.start, item.release) : 11)
   }
   const drag = useRef<{ x: number; y: number; start: Vector3 } | undefined>(undefined)
-  function switchMotion(name: string) {
+  function switchMotion(name: string, list = clips) {
     selectRow(undefined)
     notify('')
-    choose(name)
+    choose(list.find((c) => c.name === name)?.origin ?? name)
     edit(name !== '걷기')
     adjust(undefined)
     setPanel('pose')
@@ -1005,7 +1006,7 @@ export function Motion({
                 <DeleteClip
                   key={clip.name}
                   remove={async () => {
-                    if (await saveClips(clips.filter((c) => c.name !== clipName))) switchMotion('걷기')
+                    if (await saveClips(clips.filter((c) => c !== selected))) switchMotion('걷기')
                   }}
                 />
               )}
@@ -1035,8 +1036,7 @@ export function Motion({
                       : [...clips, newClip(name, clips)]
                     if (!(await saveClips(next))) return
                     start(undefined)
-                    if (rename) choose(name)
-                    else switchMotion(name)
+                    if (!rename) switchMotion(name, next)
                   }}
                 >
                   <input
@@ -1127,6 +1127,8 @@ export function Motion({
               />
             ) : panel === 'item' ? (
               <ItemPanel
+                key={selected?.origin ?? selected?.name ?? title}
+                attack={selected?.strike !== undefined}
                 four={!!w.quadruped}
                 grips={grips}
                 busy={!direct}
@@ -1427,7 +1429,7 @@ export function Motion({
               }
               if (!(await saveClips(all))) return
               start(undefined)
-              switchMotion(all[clips.length].name)
+              switchMotion(all[clips.length].name, all)
               notify(notes.join(' / '))
               play(true)
             }}

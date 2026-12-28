@@ -77,7 +77,7 @@ function destination(
     !game ||
     game.version !== p.version ||
     (p.gameId &&
-      (game.view !== ('view' in p ? p.view : 'quarter') || ('tileSize' in p && game.tileSize !== p.tileSize)))
+      (game.view !== ('view' in p ? p.view ?? 'quarter' : 'quarter') || ('tileSize' in p && game.tileSize !== p.tileSize)))
   )
     throw new Error('게임 설정이 바뀌었습니다. 보내기를 다시 열어 주세요.')
   if ('scale' in p && game.scale !== undefined && p.scale !== game.scale && p.previousScale !== game.scale)
@@ -239,7 +239,7 @@ function writeBundle(
     profile: null,
     creationHeight: target.creationHeight,
     targetProfile: p.gameId ? { gameId: p.gameId, version: p.version } : undefined,
-    targetCamera: p.gameId && 'view' in p ? p.view : undefined,
+    targetCamera: p.gameId && 'motions' in p ? p.view : undefined,
     materials:
       kind === 'tileset'
         ? { upper: { source: 'words', description: '흙길' }, lower: { source: 'words', description: '잔디' } }

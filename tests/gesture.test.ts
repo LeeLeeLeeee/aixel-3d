@@ -412,3 +412,17 @@ test('때리기가 아닌 동작에서 던진 물건도 고정한 동안 몸통�
   for (const i of [10, 11, 12, 13]) expect(body(i).multiply(read(pinned, i)).angleTo(start)).toBeLessThan(1e-6)
   for (const i of [14, 16, 18]) expect(read(pinned, i).angleTo(read(pinned, 13))).toBeLessThan(1e-6)
 })
+
+test('머리가 넓은 망치는 손잡이 끝을 쥐고, 양끝이 같은 막대나 상자는 추측하지 않는다', () => {
+  const hammer = new T.Group()
+  const shaft = new T.Mesh(new T.BoxGeometry(0.1, 1, 0.1))
+  const head = new T.Mesh(new T.BoxGeometry(0.76, 0.4, 0.4))
+  head.position.y = 0.3
+  hammer.add(shaft)
+  expect(measureGrips(hammer).weapon).toBeUndefined()
+  hammer.add(head)
+  expect(measureGrips(hammer).weapon?.grip).toEqual([0, -0.36, 0])
+  hammer.rotation.z = Math.PI / 2
+  expect(measureGrips(hammer).weapon?.grip[0]).toBeCloseTo(0.36)
+  expect(measureGrips(new T.Mesh(new T.BoxGeometry())).weapon).toBeUndefined()
+})

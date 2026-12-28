@@ -134,6 +134,40 @@ test('시점을 바꿨다가 돌아와도 같은 캐릭터와 동작으로 보�
   }
 })
 
+test.each(['side', 'top-down'] as const)('%s 소품은 같은 시점의 캐릭터 크기를 쓰며 시점이 다른 사진은 보내지 않는다', (view) => {
+  const dir = mkdtempSync(join(tmpdir(), 'views-'))
+  const lib = new Library(dir, true)
+  try {
+    const target = { gameId: 'yard', version: 1 }
+    mkdirSync(join(dir, 'profiles'), { recursive: true })
+    writeFileSync(join(dir, 'profiles/yard.json'), JSON.stringify({
+      ...target, schemaVersion: 1, camera: view, tileSize: { width: 16 }
+    }))
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'Head', Part_2: 'ArmL', Part_3: 'Tail' }
+    lib.change({ op: 'walk', id, walk })
+    const p = { ...sheets(view, 6), ...target }
+    lib.send(id, p)
+    const prop = lib.create(created().first)
+    expect(lib.games(prop.id)[0]).toMatchObject({ view, scale: 100, guide: { ground: 7 } })
+    const shot = propPicture.parse({
+      ...target, view, scale: 100, percent: 100, width: 8, height: 8, tileSize: 16,
+      footprint: [1, 1], anchor: [4, 8], collision: { x: 1, y: 6, width: 6, height: 2 },
+      bakedShadow: true, image: p.motions[0].directions[0].png
+    })
+    expect(() => lib.prop(prop.id, { ...shot, view: undefined })).toThrow(/게임 설정/)
+    lib.prop(prop.id, shot)
+    expect(lib.games(prop.id)[0].area?.cells).toEqual([1, 1])
+    const out = join(dir, 'exports-by-game', 'yard')
+    const folder = readdirSync(out).find((d) => existsSync(join(out, d, 'prop.png')))!
+    expect(JSON.parse(readFileSync(join(out, folder, 'export.json'), 'utf8'))).not.toHaveProperty('targetCamera')
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('같은 게임은 m당 크기를 함께 쓰고 모델마다 컷 수와 소품 배율을 기억한다', () => {
   const dir = mkdtempSync(join(tmpdir(), 'games-'))
   let lib = new Library(dir, true)

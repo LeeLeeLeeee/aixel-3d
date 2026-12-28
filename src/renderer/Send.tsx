@@ -18,7 +18,7 @@ import {
   type View
 } from '../shared/pictures'
 import { photograph, type Preview, type Settings } from './photograph'
-import { Footprint } from './Footprint'
+import { Footprint, gridY, gridPadding } from './Footprint'
 import { photographProp, blockCells } from './prop'
 import './send.css'
 
@@ -257,7 +257,6 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
     show(undefined)
     fail('')
     finish(false)
-    if (game.gameId && game.view !== 'quarter') return fail('소품은 쿼터뷰 게임으로 보낼 수 있어요.')
     if (!Number.isInteger(percent) || percent < 5 || percent > 500)
       return fail('크기를 5~500 사이의 정수로 정해 주세요.')
     if (!Number.isInteger(tile) || tile < 8 || tile > 64) return fail('한 칸의 너비는 8~64px입니다.')
@@ -288,11 +287,13 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
   }, [game.gameId, game.version, game.view, model.draft, percent, tile, scale])
   const p = result?.picture
   const area = p && fitArea(manual ?? { start: [0, 0], cells: p.footprint }, p.footprint)
+  const ground = result && area ? result.centreY + gridPadding(gridY(result.picture, result.centreY, area)) : 0
+  const arrows = game.view === 'quarter' ? ['↖↘', '↗↙'] : ['←→', '↑↓']
   const shifts =
     area &&
     sentArea?.measured &&
     pictureShift(sentArea, area)
-      .map((n, i) => n && (i === 0 ? (n > 0 ? '↘' : '↖') : n > 0 ? '↙' : '↗') + Math.abs(n) + '칸')
+      .map((n, i) => n && arrows[i][n > 0 ? 1 : 0] + Math.abs(n) + '칸')
       .filter(Boolean)
       .join(' ')
   return (
@@ -345,9 +346,11 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
           <>
             <hr />
             <div className="row">
-              막는 영역<b>{area?.cells.join(' × ')}칸</b>
+              {game.view === 'side' ? '차지하는 칸' : '막는 영역'}<b>{area?.cells.join(' × ')}칸</b>
             </div>
-            <small className="hint" tabIndex={0} title="바닥 격자의 가장자리를 끌어 바꿀 수 있어요.">
+            {game.view === 'side' && <small>방에서 처음엔 지나갈 수 있어요. ‘발판’은 칸 윗면을 밟고, ‘막힘’은 그림 높이까지 막아요.</small>}
+            {game.view === 'top-down' && <small>바닥에 닿는 밑동만 막아요.</small>}
+            <small className="hint" tabIndex={0} title="격자의 가장자리를 끌어 바꿀 수 있어요.">
               격자 크기 조절 안내
             </small>
             <div className="row">
@@ -404,12 +407,12 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
       </aside>
       <div className="proof">
         <div className="row">
-          <h2>쿼터뷰 · {actual || fit === 100 ? '게임 크기 1배' : fit + '%'}</h2>
+          <h2>{views[game.view].name} · {actual || fit === 100 ? '게임 크기 1배' : fit + '%'}</h2>
           <small>
             {guide ? (
               guide.name + ' 옆에서 보기'
             ) : (
-              <span className="hint" tabIndex={0} title="쿼터뷰 캐릭터를 먼저 보내면 나란히 볼 수 있어요.">
+              <span className="hint" tabIndex={0} title="같은 게임에 캐릭터를 먼저 보내면 나란히 볼 수 있어요.">
                 나란히 보기 안내
               </span>
             )}
@@ -421,7 +424,7 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
         {p && result && area ? (
           <div className="pair" ref={pair}>
             <div className="paired" style={{ zoom: actual ? 1 : fit / 100 }}>
-              <div style={{ paddingTop: Math.max(0, (guide?.ground ?? 0) - result.centreY) }}>
+              <div style={{ paddingTop: Math.max(0, (guide?.ground ?? 0) - ground) }}>
                 <Footprint picture={p} centreY={result.centreY} area={area} change={block}>
                   <Frame sheet={result.image} index={0} width={p.width} />
                 </Footprint>
@@ -430,7 +433,7 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
                 <img
                   alt={guide.name}
                   src={guide.url}
-                  style={{ marginTop: Math.max(0, result.centreY - guide.ground) }}
+                  style={{ marginTop: Math.max(0, ground - guide.ground) }}
                 />
               )}
             </div>
