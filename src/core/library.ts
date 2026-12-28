@@ -97,18 +97,16 @@ export class Library {
       this.db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')
       if (create)
         this.db.exec(
-          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=3; COMMIT'
+          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=4; COMMIT'
         )
       const format = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (format !== 2 && format !== 3)
+      if (format !== 2 && format !== 3 && format !== 4)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
         'CREATE TABLE IF NOT EXISTS builds(id INTEGER PRIMARY KEY, model INTEGER, request TEXT, design TEXT, glb BLOB, pending INTEGER DEFAULT 0)'
       )
-      // The new fields are optional. Block older writers before the first edit.
       if (create) createManifest(path)
-      if (format === 2) this.db.exec('PRAGMA user_version=3')
     } catch (error) {
       this.close()
       if (error instanceof Error && error.message.includes('locked'))
@@ -127,6 +125,12 @@ export class Library {
       throw new Error('보관함이 옮겨지거나 지워져 저장하지 못했습니다. 앱을 다시 켜고 보관함을 열어 주세요.')
   }
 
+  // Older apps reset character scale on send. Keep browsing existing libraries read-only.
+  private prepareWrite() {
+    this.checkFile()
+    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 4) this.db.exec('PRAGMA user_version=4')
+  }
+
   list(): LibraryView {
     const rows = this.db
       .prepare("SELECT id,name,CASE WHEN json_valid(history) THEN json_array_length(history,'$.versions') END AS versions FROM models ORDER BY id DESC")
@@ -138,13 +142,13 @@ export class Library {
   }
 
   import(file: string) {
-    this.checkFile()
     if (statSync(file).size > MAX_GLB_BYTES) throw new Error('GLB 크기는 64 MiB까지입니다.')
     const source = readFileSync(file)
     checkEditable(source)
     const info = describe(source)
     const name = basename(file, extname(file))
     const h = initial(0)
+    this.prepareWrite()
     const result = this.db
       .prepare('INSERT INTO models(name,source,glb,history) VALUES(?,?,?,?)')
       .run(name, realpathSync(file), source, JSON.stringify(h))
@@ -152,7 +156,7 @@ export class Library {
   }
 
   create({ design, glb, request }: Build) {
-    this.checkFile()
+    this.prepareWrite()
     this.db.exec('BEGIN')
     try {
       const id = Number(this.db.prepare('INSERT INTO models(name) VALUES(?)').run(design.name).lastInsertRowid)
@@ -169,7 +173,7 @@ export class Library {
   }
 
   private writeHistory(id: number, h: History) {
-    this.checkFile()
+    this.prepareWrite()
     this.db.prepare('UPDATE models SET history=? WHERE id=?').run(JSON.stringify(h), id)
   }
 
@@ -291,7 +295,7 @@ export class Library {
     const original = this.db.prepare('SELECT glb FROM builds WHERE id=?').get(this.model!.draft.build)!
       .glb as Uint8Array
     glb = replaceParts(Buffer.from(original), glb, family(current.parts, target))
-    this.checkFile()
+    this.prepareWrite()
     const previous = this.active
     this.db.exec('BEGIN')
     try {
@@ -311,7 +315,7 @@ export class Library {
   resolve(id: number, apply: boolean) {
     const proposal = this.model?.proposal
     if (!this.active || this.active.model.id !== id || !proposal) throw new Error('고친 모습이 없습니다.')
-    this.checkFile()
+    this.prepareWrite()
     const { build, smooth, edits } = proposal.model.draft
     this.db.exec('BEGIN')
     try {
@@ -394,25 +398,25 @@ export class Library {
     return choices.sort((a, b) => Number(b.gameId === drafts[0]?.game) - Number(a.gameId === drafts[0]?.game))
   }
   paint(p: Floor) {
-    this.checkFile()
+    this.prepareWrite()
     this.db.exec('CREATE TABLE IF NOT EXISTS floors(game TEXT PRIMARY KEY,draft TEXT)')
     this.db.prepare('INSERT OR REPLACE INTO floors VALUES(?,?)').run(p.gameId, JSON.stringify(p))
   }
   floor(p: Floor) {
-    this.checkFile()
+    this.prepareWrite()
     return publishFloor(this.path, this.db, p)
   }
   prop(id: number, picture: PropPicture) {
-    this.checkFile()
     const model = this.model
     if (!model?.creation || model.id !== id || model.proposal || model.draft.walk)
       throw new Error('소품 모델을 다시 열어 주세요.')
+    this.prepareWrite()
     return publishProp(this.path, this.db, id, model.name, picture)
   }
   send(id: number, pictures: Pictures) {
-    this.checkFile()
     const model = this.model
     if (!model?.draft.walk || model.id !== id || model.proposal) throw new Error('먼저 걷기를 만들어 주세요.')
+    this.prepareWrite()
     return publish(this.path, this.db, id, model.name, pictures)
   }
 

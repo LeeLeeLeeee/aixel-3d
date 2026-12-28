@@ -115,7 +115,7 @@ test('고친 부위의 새 자식은 부모를 따르고 판별 관절과 동작
   }
 })
 
-test('2단계 보관함을 열면 형식 3으로 올리고, 관절과 걷기는 판마다 나누어 저장한다', () => {
+test.each([2, 3])('형식 %i 보관함은 읽을 때 그대로 두고 첫 수정 때 4로 올려 관절과 걷기를 따로 저장한다', (version) => {
   const dir = mkdtempSync(join(tmpdir(), 'upgrade-'))
   const file = join(dir, 'aixel-3d.sqlite')
   try {
@@ -124,15 +124,22 @@ test('2단계 보관함을 열면 형식 3으로 올리고, 관절과 걷기는 
     first.change({ op: 'version', id })
     first.close()
     const old = new DatabaseSync(file)
-    old.exec('PRAGMA user_version=2')
+    old.exec('PRAGMA user_version=' + version)
     old.close()
+    const bytes = readFileSync(file)
+    const browse = new Library(dir, false)
+    browse.load(id)
+    browse.games(id)
+    browse.games(0)
+    browse.close()
+    expect(readFileSync(file).equals(bytes)).toBe(true)
     const next = new Library(dir, false)
     expect(next.load(id).draft.versions).toBe(1)
     next.change({ op: 'walk', id, walk: proposal() })
     next.change({ op: 'version', id })
     next.close()
     const db = new DatabaseSync(file)
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(3)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(4)
     const h = JSON.parse(String(db.prepare('SELECT history FROM models').get()?.history))
     const step = h.versions[1]
     expect(step.rig).toMatchObject({ rest: proposal().rest, links: { Part_1: 'Head' } })
