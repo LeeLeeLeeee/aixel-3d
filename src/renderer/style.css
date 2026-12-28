@@ -355,9 +355,85 @@ small[role='alert'] {
   text-align: center;
   padding: 10vh;
 }
-.home .ask {
-  padding: 16px 0;
-  border-top: 1px solid var(--line);
+.newModel {
+  border-block: 1px solid var(--line);
+  padding: 19px 0 21px;
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  gap: 26px;
+  margin-bottom: 23px;
+}
+.newModel h2 button {
+  margin-left: auto;
+  height: 26px;
+  color: var(--muted);
+}
+.newModel [aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.examples {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 9px;
+  margin: 12px 0 17px;
+}
+.examples button {
+  padding: 0;
+  height: 145px;
+  flex-direction: column;
+  gap: 2px;
+  position: relative;
+  font-weight: 600;
+}
+.examples img {
+  width: 100%;
+  height: 105px;
+  object-fit: contain;
+}
+.examples button[aria-pressed='true']::after {
+  content: '✓';
+  color: var(--accent);
+  position: absolute;
+  left: 10px;
+  top: 5px;
+  font-size: 15px;
+}
+.examples.surfaces {
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 0;
+}
+.surfaces button {
+  height: 85px;
+  flex-direction: row;
+  gap: 18px;
+}
+.surfaces img {
+  width: 94px;
+  height: 83px;
+}
+.newModel .description {
+  border-left: 1px solid var(--line);
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  word-break: keep-all;
+}
+.newModel textarea {
+  resize: none;
+  line-height: 1.68;
+  font-size: 13px;
+  padding: 11px;
+  height: 112px;
+  margin: 12px 0 16px;
+}
+.newModel p {
+  margin: 7px 0 12px;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.newModel .primary {
+  margin-top: auto;
 }
 .ask input,
 .properties input {

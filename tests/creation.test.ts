@@ -1,3 +1,4 @@
+import { bodyInstruction, bodyKind } from '../src/shared/modelRequest'
 import { expect, test } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -103,6 +104,7 @@ test('부위의 순서와 구성이 바뀌어도 다른 부위의 이름·재질
     const target = lib.target(id, 'Part_1')
     expect(target.context?.find((p) => p.id === 3)?.at).toEqual(pose.at)
     expect(prompt(next.request, target)).not.toContain('이름표')
+    expect(prompt(next.request, target, true, 'prop')).toBe(prompt(next.request, target))
     const original = lib.change({ op: 'version', id })
     lib.propose(id, 1, next)
     expect(lib.resolve(id, false).draft).toEqual(original)
@@ -136,6 +138,20 @@ test('부위의 순서와 구성이 바뀌어도 다른 부위의 이름·재질
   } finally {
     lib.close()
     rmSync(dir, { recursive: true })
+  }
+})
+
+test('몸 선택은 새 모델 요청에 보이는 문장만 더하고, 다른 몸을 적은 글은 그대로 둔다', () => {
+  const request = '뱀을 만들어 줘.'
+  for (const smooth of [true, false]) {
+    const original = prompt(request, undefined, smooth)
+    expect(original.endsWith(JSON.stringify(request))).toBe(true)
+    for (const kind of bodyKind.options) {
+      expect(original).not.toContain(bodyInstruction[kind])
+      const added = prompt(request, undefined, smooth, kind)
+      expect(added).toContain(bodyInstruction[kind])
+      expect(added.replace(bodyInstruction[kind] + '\n', '')).toBe(original)
+    }
   }
 })
 

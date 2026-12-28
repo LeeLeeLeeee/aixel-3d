@@ -44,7 +44,6 @@ const newModelDraft = (path: string) => 'new-model:' + path
 function App() {
   const [library, setLibrary] = useState<LibraryView>()
   const [creating, newModel] = useState(false)
-  const [made, countMade] = useState(0)
   const [floor, showFloor] = useState(false)
   const [model, setModel] = useState<Model>()
   const [pending, setPending] = useState<Command['op']>()
@@ -75,7 +74,7 @@ function App() {
       if (cmd.op === 'make' && library) {
         // The request is done. Left in the box, it would be sent again by mistake.
         clearDraft(newModelDraft(library.path))
-        countMade((n) => n + 1)
+        newModel(false)
       }
       if (result.library) setLibrary(result.library)
       if (id)
@@ -127,7 +126,10 @@ function App() {
         setError(result.error)
       }
       if (result.library) setLibrary(result.library)
-      if ((cmd.op === 'open' || cmd.op === 'create') && result.library) setNotice(undefined)
+      if ((cmd.op === 'open' || cmd.op === 'create') && result.library) {
+        setNotice(undefined)
+        newModel(false)
+      }
       if (result.model) {
         setFresh(result.model.id === notice?.id)
         if (result.model.id === notice?.id) setNotice(undefined)
@@ -255,21 +257,22 @@ function App() {
                       <Icon name="drawer" />
                       GLB 열기 · 재질 편집
                     </button>
-                    <button className="primary" aria-expanded={creating} onClick={() => newModel(!creating)}>
-                      <Icon name="plus" />새 모델
+                    <button className={creating ? 'soft' : 'primary'} aria-expanded={creating} onClick={() => newModel(!creating)}>
+                      {creating ? '새 모델 접기' : <><Icon name="plus" />새 모델</>}
                     </button>
                   </div>
                   {creating && (
                     <Ask
-                      key={library.path + made}
+                      key={library.path}
                       draftKey={newModelDraft(library.path)}
                       busy={!!job}
-                      submit={(request, smooth) => run({ op: 'make', request, smooth })}
+                      submit={(request, smooth, body) => run({ op: 'make', request, smooth, body })}
                     />
                   )}
                   {!library.assets.length && !pending && !creating && (
                     <p className="empty">새 모델을 눌러 만들고 싶은 모습을 적어 보세요.</p>
                   )}
+                  {!!library.assets.length && <h2>내 모델 <small>{library.assets.length}</small></h2>}
                   <Gallery
                     library={library}
                     pending={!!pending}

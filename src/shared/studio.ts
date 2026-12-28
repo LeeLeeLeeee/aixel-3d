@@ -1,3 +1,4 @@
+import { bodyKind } from './modelRequest'
 import { clips, type Clip, face, type Face, source, gesture, type Gesture, type Source } from './gesture'
 import { floor } from './floor'
 import { pictures, propPicture, type Game } from './pictures'
@@ -62,7 +63,7 @@ export const command = z.union([
   z.object({ op: z.literal('paint'), floor }),
   z.object({ op: z.literal('prop'), id: z.int().positive(), picture: propPicture }),
   z.object({ op: z.literal('send'), id: z.int().positive(), pictures }),
-  z.object({ op: z.literal('make'), smooth: z.boolean(), request: z.string().trim().min(1).max(500) }),
+  z.object({ op: z.literal('make'), body: bodyKind.optional(), smooth: z.boolean(), request: z.string().trim().min(1).max(500) }),
   z.object({
     op: z.literal('revise'),
     id: z.int().positive(),

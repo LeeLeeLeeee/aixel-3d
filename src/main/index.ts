@@ -55,7 +55,8 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
         cmd.op === 'make'
           ? cmd.smooth
           : (library.model?.draft.smooth ?? target?.current.parts.some((p) => p.smooth) ?? true),
-        progress
+        progress,
+        cmd.op === 'make' ? cmd.body : undefined
       )
       controller.signal.throwIfAborted()
       if (cmd.op === 'revise')

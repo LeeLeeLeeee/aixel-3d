@@ -177,7 +177,7 @@ test('새 모델 부탁 · 접어도 남고 실패하면 남고 만들면 비운
   const lib = new Library(root, true)
   try {
     const { first, next } = created()
-    lib.create(first)
+    for (let i = 0; i < 29; i++) lib.create(first)
     const { id } = lib.create(first)
     lib.propose(id, 1, next)
   } finally {
@@ -189,28 +189,42 @@ test('새 모델 부탁 · 접어도 남고 실패하면 남고 만들면 비운
     const btn = (name: string) => w.getByRole('button', { name, exact: true })
     await choose(app, root)
     await btn('보관함 열기').click()
+    await expect(w.locator('.asset')).toHaveCount(30)
+    await expect(w.locator('.asset').first()).toBeInViewport()
+    await expect(w.getByLabel('만들 모습')).toHaveCount(0)
     await btn('새 모델').click()
-    const surface = w.getByLabel('표면', { exact: true })
-    await expect(surface).toHaveValue('smooth')
-    await surface.selectOption('flat')
+    await expect(btn('매끈하게')).toHaveAttribute('aria-pressed', 'true')
+    await expect(btn('글에 맡기기')).toHaveAttribute('aria-pressed', 'true')
+    await btn('각지게').click()
+    await btn('두 발로 걷기').click()
     await w.getByLabel('만들 모습').fill('파란 장화를 신은 담비')
-    await btn('새 모델').click()
+    await btn('새 모델 접기').click()
     await btn('새 모델').click()
     await expect(w.getByLabel('만들 모습')).toHaveValue('파란 장화를 신은 담비')
-    await expect(surface).toHaveValue('flat')
+    await expect(btn('각지게')).toHaveAttribute('aria-pressed', 'true')
+    await expect(btn('두 발로 걷기')).toHaveAttribute('aria-pressed', 'true')
+    await expect(w.locator('.newModel p')).toContainText('두 발로 걷게 해 줘.')
+    await btn('글에 맡기기').click()
+    await expect(w.locator('.newModel p')).not.toContainText('두 발로 걷게 해 줘.')
+    await btn('네 발로 걷기').click()
     // A finished request must not wait in the box to be sent again.
     await app.evaluate(({ ipcMain }) => {
       let tries = 0
       ipcMain.removeHandler('studio')
-      ipcMain.handle('studio', (_, cmd) =>
-        cmd.op !== 'make' ? {} : tries++ ? { model: { id: 9, name: '새 담비' } } : { error: '답이 없어요.' }
-      )
+      ipcMain.handle('studio', (_, cmd) => {
+        if (cmd.op !== 'make') return {}
+        if (cmd.body !== 'quadruped' || cmd.smooth) return { error: '잘못된 선택' }
+        return tries++ ? { model: { id: 9, name: '새 담비' } } : { error: '답이 없어요.' }
+      })
     })
     await btn('모델 만들기').click()
     await expect(w.getByRole('alert')).toContainText('답이 없어요.')
     await expect(w.getByLabel('만들 모습')).toHaveValue('파란 장화를 신은 담비')
     await btn('모델 만들기').click()
     await expect(w.getByText('새 담비 만들었어요')).toBeVisible()
+    await btn('새 모델').click()
+    await expect(btn('글에 맡기기')).toHaveAttribute('aria-pressed', 'true')
+    await expect(btn('매끈하게')).toHaveAttribute('aria-pressed', 'true')
     await expect(w.getByLabel('만들 모습')).toHaveValue('')
   } finally {
     await app.close()

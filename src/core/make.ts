@@ -1,3 +1,4 @@
+import type { BodyKind } from '../shared/modelRequest'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
@@ -161,7 +162,15 @@ reach는 ${four ? '앞발 높이' : '팔을 내미는 정도'} 0~1.2, 0.05 단�
   }
 }
 
-export async function make(request: string, script: string, signal: AbortSignal, target?: Target, smooth = true, progress?: Progress) {
+export async function make(
+  request: string,
+  script: string,
+  signal: AbortSignal,
+  target?: Target,
+  smooth = true,
+  progress?: Progress,
+  body?: BodyKind
+) {
   const blender = [
     '/Applications/Blender.app/Contents/MacOS/Blender',
     '/opt/homebrew/bin/blender',
@@ -174,7 +183,7 @@ export async function make(request: string, script: string, signal: AbortSignal,
     throw new Error('Blender를 설치한 뒤 다시 만들어 주세요. 기존 모델은 그대로 편집하고 저장할 수 있습니다.')
   const cwd = workspace()
   try {
-    const answer = await ask(cwd, signal, prompt(privateText(request), target, smooth), progress)
+    const answer = await ask(cwd, signal, prompt(privateText(request), target, smooth, body), progress)
     const design = readDesign(answer, target)
     const changed = target && family(design.parts, target.id)
     const built = { ...design, parts: design.parts.filter((p) => !changed || changed.has(p.id)) }
