@@ -41,11 +41,18 @@ export function Send(props: SendProps) {
       .studio({ op: 'games', id: props.model.id })
       .then((r) => (r.games ? load(r.games) : report(r.error || '게임 설정을 읽지 못했습니다.')))
   }, [props.model.id])
+  // A send changes the saved size of its game. Read it again before showing that game.
+  async function pick(i: number) {
+    const { games: fresh } = await window.studio({ op: 'games', id: props.model.id })
+    if (!fresh) return
+    load(games.map((g) => fresh.find((f) => f.gameId === g.gameId) ?? g))
+    choose(i)
+  }
   const game = games[index]
   if (!game) return <p>{message}</p>
   const picker =
     games.length > 1 ? (
-      <select aria-label="보낼 게임" value={index} onChange={(e) => choose(Number(e.target.value))}>
+      <select aria-label="보낼 게임" value={index} onChange={(e) => void pick(Number(e.target.value))}>
         {games.map((g, i) => (
           <option key={g.gameId} value={i}>
             {g.name}

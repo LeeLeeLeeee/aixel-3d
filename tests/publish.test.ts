@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, writeFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, writeFileSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PNG } from 'pngjs'
@@ -148,6 +148,45 @@ test('같은 게임은 m당 크기를 함께 쓰고 모델마다 컷 수와 소�
       footprint: [11, 10],
       bakedShadow: true
     })
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('보내다 꺼져도 앞 판으로 이어 보내고, 보내기 화면을 보기만 하면 보관함이 바뀌지 않는다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'killed-'))
+  let lib = new Library(dir, true)
+  try {
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'Head', Part_2: 'ArmL', Part_3: 'Tail' }
+    lib.change({ op: 'walk', id, walk })
+    lib.close()
+    const db = readFileSync(join(dir, 'aixel-3d.sqlite'))
+    lib = new Library(dir, false)
+    lib.load(id)
+    expect(lib.games(id)).toHaveLength(1)
+    lib.close()
+    expect(readFileSync(join(dir, 'aixel-3d.sqlite')).equals(db)).toBe(true)
+    lib = new Library(dir, false)
+    lib.load(id)
+    mkdirSync(join(dir, 'profiles'))
+    const game = { schemaVersion: 1, gameId: 'yard', version: 1, camera: 'quarter', tileSize: { width: 64 } }
+    writeFileSync(join(dir, 'profiles', 'yard.json'), JSON.stringify(game))
+    const p = { ...sheets('quarter', 12), gameId: 'yard', version: 1 }
+    lib.send(id, p)
+    const out = join(dir, 'exports-by-game', 'yard')
+    const [asset] = readdirSync(out)
+    const old = join(out, '.old-' + asset.slice(0, 8))
+    // Killed between the two renames, then killed before the backup was removed.
+    renameSync(join(out, asset), old)
+    mkdirSync(join(out, '.tmp-half'))
+    expect(lib.send(id, p)).toBe(2)
+    expect(readdirSync(out)).toEqual([asset])
+    cpSync(join(out, asset), old, { recursive: true })
+    expect(lib.send(id, p)).toBe(3)
+    expect(readdirSync(out)).toEqual([asset])
   } finally {
     lib.close()
     rmSync(dir, { recursive: true, force: true })

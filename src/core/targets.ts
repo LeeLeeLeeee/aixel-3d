@@ -35,9 +35,8 @@ export function games(root: string, db: DatabaseSync, id: number) {
     }
   }
   result.push({ gameId: '', name: '보관함 공통', view: 'quarter', tileSize: 64 })
-  db.exec(
-    'CREATE TABLE IF NOT EXISTS game_scale(game TEXT PRIMARY KEY, scale REAL, name TEXT, ground INTEGER, image BLOB); CREATE TABLE IF NOT EXISTS send_settings(model INTEGER,game TEXT,view TEXT,walk INTEGER,idle INTEGER,percent INTEGER,tile INTEGER,PRIMARY KEY(model,game))'
-  )
+  // Looking at the send screen must not write to the library.
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='send_settings'").get()) return result
   const scale = db.prepare('SELECT * FROM game_scale WHERE game=?')
   const settings = db.prepare('SELECT * FROM send_settings WHERE model=? AND game=?')
   for (const game of result) {
@@ -67,6 +66,9 @@ export function games(root: string, db: DatabaseSync, id: number) {
 }
 
 export function remember(db: DatabaseSync, id: number, name: string, p: Pictures | PropPicture) {
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS game_scale(game TEXT PRIMARY KEY, scale REAL, name TEXT, ground INTEGER, image BLOB); CREATE TABLE IF NOT EXISTS send_settings(model INTEGER,game TEXT,view TEXT,walk INTEGER,idle INTEGER,percent INTEGER,tile INTEGER,PRIMARY KEY(model,game))'
+  )
   if ('motions' in p) {
     const base = p.motions.find((m) => m.name === '기준그림')!
     db.prepare('INSERT OR REPLACE INTO game_scale VALUES(?,?,?,?,?)').run(

@@ -1,5 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { basename, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { PNG } from 'pngjs'
@@ -78,7 +87,8 @@ function destination(
     if (!stat(parent)?.isDirectory()) throw new Error('보관함의 내보내기 폴더를 확인해 주세요.')
   }
   const dest = join(parent, assetId),
-    backup = join(parent, '.old-' + assetId)
+    // The game looks for eight hex digits when a swap into its own folder was cut short.
+    backup = join(parent, '.old-' + (p.gameId ? assetId.slice(0, 8) : assetId))
   if (!stat(dest) && stat(backup)?.isDirectory()) renameSync(backup, dest)
   const previous = stat(dest)
   if (previous && !previous.isDirectory()) throw new Error('묶음 폴더를 확인해 주세요.')
@@ -88,6 +98,10 @@ function destination(
   const exportVersion = Math.max(edition, old?.exportVersion ?? 0) + 1
 
   if (old && old.kind !== kind) throw new Error('이미 다른 종류로 보낸 모델입니다.')
+  // A killed app can leave these behind. The library lock rules out another writer.
+  if (previous) rmSync(backup, { recursive: true, force: true })
+  for (const name of readdirSync(parent))
+    if (name.startsWith('.tmp-')) rmSync(join(parent, name), { recursive: true, force: true })
   return { libraryId, assetId, exportVersion, parent, dest, backup, previous, old, kind, p }
 }
 
@@ -176,7 +190,7 @@ function writeBundle(
     goal: kind === 'character' ? 'move' : undefined,
     profile: null,
     targetProfile: p.gameId ? { gameId: p.gameId, version: p.version } : undefined,
-    targetCamera: p.gameId ? ('view' in p ? p.view : 'quarter') : undefined,
+    targetCamera: p.gameId && 'view' in p ? p.view : undefined,
     motions: refs,
     rig: { body: kind === 'character' ? 'biped' : null, weaponPart: false, hasPartRig: false },
     files: hashes
@@ -184,10 +198,7 @@ function writeBundle(
   const temp = mkdtempSync(join(parent, '.tmp-'))
   try {
     for (const [key, data] of Object.entries(files)) writeFileSync(join(temp, key), data, { flag: 'wx' })
-    if (previous) {
-      if (stat(backup)) throw new Error('앞서 보낸 묶음의 백업 폴더를 확인해 주세요.')
-      renameSync(dest, backup)
-    }
+    if (previous) renameSync(dest, backup)
     try {
       renameSync(temp, dest)
     } catch (error) {

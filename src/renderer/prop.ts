@@ -69,10 +69,9 @@ export async function photographProp(model: Model, game: Game, percent: number, 
       if (ground) contact.expandByPoint(projected)
     })
     const size = base.getSize(new T.Vector3()).multiplyScalar((scale * Math.SQRT2) / tileSize)
-    const footprint: [number, number] = [
-      Math.min(32, Math.max(1, Math.round(size.x))),
-      Math.min(32, Math.max(1, Math.round(size.z)))
-    ]
+    const footprint: [number, number] = [Math.max(1, Math.round(size.x)), Math.max(1, Math.round(size.z))]
+    if (Math.max(...footprint) > 32)
+      throw new Error('막는 영역이 ' + footprint.join(' × ') + '칸이에요. 게임은 32칸까지 받아요. 크기를 줄여 주세요.')
     const blur = Math.min(7, Math.max(2, Math.round(scale * 0.06)))
     const pad = 3 * blur
     const x = pad - Math.floor(box.min.x),
