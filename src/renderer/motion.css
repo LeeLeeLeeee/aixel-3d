@@ -4,11 +4,7 @@
 }
 .motion .clipModes button {
   flex: none;
-  display: block;
-  max-width: 110px;
-  overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .motion .modes button {
   padding: 0 12px;
