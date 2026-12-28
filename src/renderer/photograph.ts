@@ -12,7 +12,16 @@ import {
 } from '../shared/pictures'
 import type { Model } from '../shared/studio'
 import { itemModel } from './heldModel'
-import { type Gesture, custom, gestureTimes, gestureName, pairTitle, pairGesture, attached } from '../shared/gesture'
+import {
+  type Gesture,
+  custom,
+  between,
+  gestureTimes,
+  gestureName,
+  pairTitle,
+  pairGesture,
+  attached
+} from '../shared/gesture'
 import { performancePose } from './gesture'
 import { standing, idleTimes } from './idle'
 import { rig } from './pose'
@@ -123,6 +132,7 @@ export async function photograph(
         origin: custom(gesture) ? gesture.origin : undefined,
         count: 24,
         durations: gestureTimes(gesture),
+        strike: custom(gesture) ? gesture.strike : undefined,
         directions: []
       }
       acts.set(row, gesture)
@@ -161,14 +171,16 @@ export async function photograph(
     const longest = Math.max(...motions.map((m) => m.count))
     function turn(dir: Direction, motion: MotionPictures, i: number) {
       const { yaw, elevation } = angle(view, dir)
-      camera.position.setFromSphericalCoords(100, Math.PI / 2 - elevation, -yaw)
+      const gesture = acts.get(motion)
+      const side = view === 'quarter' && custom(gesture) ? (between(gesture.keys, i).quarterTurn ?? 0) : 0
+      const swing = Math.sign(Math.sin(2 * yaw)) * T.MathUtils.degToRad(side)
+      camera.position.setFromSphericalCoords(100, Math.PI / 2 - elevation, -yaw - swing)
       camera.position.add(origin)
       camera.lookAt(origin)
       camera.updateMatrixWorld()
       const tracks = pose(w, isWalk(motion.cycle ?? motion.name) ? i / count : undefined)
       blink(false)
       if (isIdle(motion.cycle ?? motion.name)) breathe((i * 2900) / ((idle - 1) * 3000))
-      const gesture = acts.get(motion)
       const carry = !gesture && (motion.cycle ? !held?.carry : held?.carry)
       const active = gesture ?? (carry ? paired : undefined)
       for (const [row, prop] of props) prop.object.visible = row === active

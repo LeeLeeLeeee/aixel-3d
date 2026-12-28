@@ -85,6 +85,10 @@ test('시점을 바꿨다가 돌아와도 같은 캐릭터와 동작으로 보�
     expect(lib.load(id).draft.walk).toEqual(w)
     expect(existsSync(manifest)).toBe(false)
     const p = sheets('quarter', 12)
+    p.motions.push({ ...p.motions[1], name: '공격', strike: 5 })
+    expect(
+      pictures.safeParse({ ...p, motions: [...p.motions, { ...p.motions[1], name: '추가 공격', strike: 8 }] }).success
+    ).toBe(false)
     expect(lib.send(id, p)).toBe(1)
     const exports = join(dir, 'exports')
     const bundle = join(exports, readdirSync(exports)[0])
@@ -98,6 +102,20 @@ test('시점을 바꿨다가 돌아와도 같은 캐릭터와 동작으로 보�
       durations: Array(8).fill(251),
       loop: true
     })
+    const { motions } = read('asset.json')
+    expect(motions['걷기'].frameIntents).toBeUndefined()
+    for (const key of ['공격', '공격-sw', '공격-ne', '공격-nw']) {
+      expect(motions[key].frameIntents.map((f: { intent: string }) => f.intent)).toEqual([
+        '준비',
+        '준비',
+        '준비',
+        '준비',
+        '준비',
+        '타격',
+        '회수',
+        '회수'
+      ])
+    }
     expect(read('asset.json').motions['걷기-ne'].strides).toEqual(Array(12).fill(4))
     p.motions[2].directions[1].png = p.motions[0].directions[1].png
     expect(() => lib.send(id, p)).toThrow(/크기/)

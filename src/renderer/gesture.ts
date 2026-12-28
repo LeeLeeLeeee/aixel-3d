@@ -110,7 +110,15 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
         offset.applyQuaternion(rotation)
       } else if (pose && custom(g)) {
         grip.copy(pose.points[elbow]!)
-        releasePoint.copy(solve(w, ends, poseAt(w, g, item.release)).points[elbow]!).sub(offset)
+        releasePoint.copy(solve(w, ends, poseAt(w, g, item.release)).points[elbow]!)
+        if (g.strike !== undefined) {
+          const wrist = (frame: number) =>
+            new T.Quaternion().setFromEuler(new T.Euler(...(poseAt(w, g, frame).turn[elbow] ?? [0, 0, 0])))
+          const rotation = wrist(i)
+          holder.quaternion.premultiply(rotation)
+          releasePoint.sub(offset.clone().applyQuaternion(wrist(item.release)))
+          offset.applyQuaternion(rotation)
+        } else releasePoint.sub(offset)
       } else {
         grip.copy(hand).applyMatrix4(arm).applyMatrix4(lean)
         releasePoint.copy(hand).applyMatrix4(release.arm).applyMatrix4(release.lean).sub(offset)

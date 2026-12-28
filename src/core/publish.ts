@@ -145,7 +145,7 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
   const priorKey = db.prepare('SELECT name FROM publication_motions WHERE model=? AND uuid=?')
   const addMotion = db.prepare('INSERT INTO publication_motions VALUES(?,?,?)')
   for (const [i, dir] of drawn.entries()) {
-    for (const { name: ofName, origin, cycle, count: frameCount, directions, durations } of p.motions) {
+    for (const { name: ofName, origin, cycle, count: frameCount, directions, durations, strike } of p.motions) {
       const suffix = i ? '-' + dir : ''
       const key = ofName + suffix
       const source = (origin ?? ofName) + suffix
@@ -158,6 +158,12 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
         frameCount,
         directionGroundY,
         durations,
+        ...(strike !== undefined && {
+          frameIntents: durations.map((_, i) => ({
+            intent: i === strike ? '타격' : i < strike ? '준비' : '회수',
+            next: '다음'
+          }))
+        }),
         strides,
         loop:
           isWalk(cycle ?? ofName) || isIdle(cycle ?? ofName)

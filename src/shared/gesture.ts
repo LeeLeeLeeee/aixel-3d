@@ -72,8 +72,19 @@ export const face = z
   .refine((v) => new Set([v.left, v.right, ...v.mouth]).size === v.mouth.length + 2)
 export type Face = z.infer<typeof face>
 export const expression = z
-  .object({ start: frame, last: frame, smile: z.boolean(), closed: z.boolean(), surprise: z.boolean() })
-  .refine((v) => v.start <= v.last && (v.surprise ? !v.closed && !v.smile : v.closed || v.smile))
+  .object({
+    start: frame,
+    last: frame,
+    smile: z.boolean(),
+    closed: z.boolean(),
+    openMouth: z.boolean().optional(),
+    surprise: z.boolean()
+  })
+  .refine(
+    (v) =>
+      v.start <= v.last &&
+      (v.surprise ? !v.closed && !v.smile && !v.openMouth : v.openMouth ? !v.smile : v.closed || v.smile)
+  )
 export type Expression = z.infer<typeof expression>
 export function expressionOf(g?: Gesture, four?: boolean): Expression | undefined {
   if (!g) return
@@ -118,6 +129,8 @@ const offsets = z.partialRecord(z.enum(handles), vector)
 export const eases = { smooth: '부드럽게', quick: '빠르게 시작', even: '일정하게', slow: '천천히 시작' }
 const keyframe = z.object({
   frame,
+  tailTurn: z.number().min(-135).max(135).optional(),
+  quarterTurn: z.number().min(-30).max(45).optional(),
   stretch: z.number().min(0.75).max(1.25).optional(),
   move: offsets,
   turn: offsets,
@@ -143,6 +156,7 @@ export const extraName = actionName.refine(
 )
 export const clip = gesture.extend({
   name: extraName,
+  strike: frame.optional(),
   origin: extraName.or(z.uuid()).optional(),
   follow: z.int().min(0).max(100).default(0),
   keys: z
@@ -208,6 +222,8 @@ export function between(keys: Keyframe[], frame: number): Keyframe {
   if (a === b) return b
   const result = standingKey(frame)
   result.ease = a.ease
+  for (const prop of ['quarterTurn', 'tailTurn'] as const)
+    if (a[prop] !== undefined || b[prop] !== undefined) result[prop] = (a[prop] ?? 0) * (1 - f) + (b[prop] ?? 0) * f
   if (a.stretch !== undefined || b.stretch !== undefined)
     result.stretch = (a.stretch ?? 1) * (1 - f) + (b.stretch ?? 1) * f
   for (const field of ['move', 'turn'] as const)

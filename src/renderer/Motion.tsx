@@ -1,6 +1,7 @@
+import { preset, templates } from '../shared/presets'
 import { editable, solve, poseAt } from '../shared/solve'
-import { useEffect, useRef, useState } from 'react'
-import { GridHelper, Vector3, MathUtils } from 'three'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Box3, Mesh, GridHelper, OrthographicCamera, WebGLRenderer, Vector3, MathUtils } from 'three'
 import { createView, dispose } from './view'
 import { itemModel, type Grips } from './heldModel'
 import { Grip, ItemPanel, RangeBar, useChangedSource } from './Item'
@@ -111,9 +112,18 @@ async function prepare(
   grid.material.transparent = true
   grid.material.opacity = 0.45
   view.scene.add(grid)
+  const origin = view.floor.position.clone()
+  function shadow(w: Walk, g?: Gesture, frame = 0) {
+    view.floor.position.copy(origin)
+    if (!w.quadruped || !g || !custom(g)) return
+    const key = poseAt(w, g, frame)
+    const roll = key.turn.Body?.[2] ?? 0
+    view.floor.position.x += (key.move.Body?.[0] ?? 0) - Math.sin(roll) * w.rest.Body[1] * 0.5
+  }
   function paint(w: Walk, phase?: number, g?: Gesture, face?: Face, carrying?: Gesture) {
     const tracks = skeleton.pose(w, g ? undefined : phase)
     stage.act(w, g, (phase ?? 0) * frames, false, face, carrying, tracks?.Body.matrix)
+    shadow(w, g, (phase ?? 0) * frames)
     const size = stepSize(w)
     grid.scale.setScalar(size)
     grid.position.z = g ? 0 : -(((phase ?? 0) * 2) % 1) * size
@@ -121,9 +131,11 @@ async function prepare(
   }
   return {
     ...skeleton,
+    grid,
     stage,
     view,
     paint,
+    shadow,
     show(w: Walk, setup: boolean) {
       objects.forEach(({ mesh, material }, i) => material.color.set(setup ? colors[w.links[mesh.name]] : base[i]))
     }
@@ -142,6 +154,118 @@ type Props = {
   saveGesture: (g: Gesture | null) => Promise<boolean>
   save: (w: Walk | null) => Promise<boolean>
 }
+function Gallery({
+  ready,
+  w,
+  face,
+  item,
+  loaded,
+  choose
+}: {
+  ready: Awaited<ReturnType<typeof prepare>>
+  w: Walk
+  face?: Face
+  item?: Item
+  loaded: string
+  choose: (c: Clip, note: string) => void
+}) {
+  const grid = useRef<HTMLDivElement>(null)
+  const choices = useMemo(
+    () =>
+      templates
+        .filter((kind) => !w.quadruped || kind === '맞기' || kind === '폴짝' || kind === '쓰러지기')
+        .map((kind) => {
+          const base = newClip(kind === '휘두르기' ? '공격' : kind)
+          let best = base,
+            fewest = Infinity,
+            amount = 1
+          for (const power of [1, 0.75, 0.5, 0.25, 0]) {
+            const c = preset(kind, base, w, ready.stage.ends, item, power)
+            const count = ready
+              .check(w, false, (n) => solve(w, ready.stage.ends, poseAt(w, c, n)).matrices)
+              .filter((i) => !i.jump).length
+            if (count < fewest) {
+              fewest = count
+              best = c
+              amount = power
+            }
+            if (!count) break
+          }
+          const reduction = {
+            휘두르기: '내딛는 폭과 몸 기울기',
+            맞기: '몸 젖히기',
+            쓰러지기: '몸 눌림',
+            폴짝: '몸 눌림과 늘어남',
+            '손 흔들기': '몸 기울기'
+          }
+          const note =
+            amount < 1 ? reduction[kind] + ' 줄임 · ' + (fewest ? '표시한 컷을 확인하세요' : '몸과 옷에 맞췄어요') : ''
+          return { kind, clip: best, note, times: gestureTimes(best) }
+        }),
+    [ready, w, item]
+  )
+  useEffect(() => {
+    const canvases = grid.current!.querySelectorAll('canvas')
+    const renderer = new WebGLRenderer({ alpha: true, antialias: true })
+    renderer.setSize(336, 336)
+    const span = ready.view.span
+    const r = span * 0.85
+    const camera = new OrthographicCamera(-r, r, r, -r, 0.01 * span, span * 10)
+    const last: number[] = []
+    const start = performance.now()
+    function draw() {
+      const time = performance.now() - start
+      ready.pose(w)
+      ready.show(w, false)
+      ready.grid.visible = false
+      ready.view.floor.scale.setScalar(0.55)
+      choices.forEach(({ clip, times, kind }, i) => {
+        let t = time % (clip.prepare + clip.peak + clip.recover + 390)
+        const n = times.findIndex((duration) => (t -= duration) < 0)
+        if (last[i] === n) return
+        last[i] = n
+        const center = kind === '쓰러지기' && !w.quadruped ? -0.32 * span : kind === '휘두르기' ? 0.23 * span : 0
+        const wave = kind === '손 흔들기'
+        camera.position.set(
+          (kind === '휘두르기' ? -3.9 : wave ? (clip.keys[1].move.ElbowR ? 1 : -1) * 0.86 : 2.6) * span,
+          1.9 * span,
+          3 * span + center
+        )
+        camera.lookAt(0, (kind === '쓰러지기' ? 0.34 : 0.57) * span, center)
+        ready.stage.act(w, clip, n < 0 ? 23 : n, false, face)
+        ready.shadow(w, clip, n < 0 ? 23 : n)
+        renderer.render(ready.view.scene, camera)
+        const ctx = canvases[i].getContext('2d')!
+        ctx.clearRect(0, 0, 336, 336)
+        ctx.drawImage(renderer.domElement, 0, 0)
+      })
+      ready.grid.visible = true
+      ready.shadow(w)
+      ready.view.floor.scale.setScalar(1)
+    }
+    draw()
+    const tick = setInterval(draw, 32)
+    return () => {
+      clearInterval(tick)
+      renderer.dispose()
+    }
+  }, [w, ready, choices, face, loaded])
+  return (
+    <div className="presets" ref={grid}>
+      {choices.map(({ kind, clip, note }) => (
+        <button key={kind} onClick={() => choose(clip, note)}>
+          <canvas width="336" height="336" />
+          <b>{kind}</b>
+        </button>
+      ))}
+      <button onClick={() => choose(newClip('새 동작'), '')}>
+        <span aria-hidden="true">＋</span>
+        <b>빈 동작</b>
+      </button>
+    </div>
+  )
+}
+
 export function Motion({
   model,
   initial,
@@ -177,6 +301,7 @@ export function Motion({
   const [temp, adjust] = useState<Gesture>()
   const [clipName, choose] = useState(focusItem && custom(paired) ? paired.name : '')
   const [creating, start] = useState<'new' | 'rename'>()
+  const [note, notify] = useState('')
   const [nameInput, typeName] = useState('')
   // Text pasted from a file name can hold decomposed Hangul.
   const typed = nameInput.trim().normalize('NFC')
@@ -188,9 +313,7 @@ export function Motion({
   const clip = custom(g) ? g : undefined
   const duplicate =
     !!(pairedItem?.pair && conflictsWithPair(typed, pairTitle(pairedItem))) ||
-    clips.some(
-      (c) => (creating !== 'rename' || c !== selected) && c.name.toLowerCase() === typed.toLowerCase()
-    )
+    clips.some((c) => (creating !== 'rename' || c !== selected) && c.name.toLowerCase() === typed.toLowerCase())
   const invalid = duplicate || !extraName.safeParse(typed).success
   const w = preview ?? initial
   const title = w.quadruped ? '반기기' : '건네기'
@@ -205,7 +328,7 @@ export function Motion({
   const latest = useChangedSource(item?.source)
   const refresh = item && latest ? () => changeItem({ ...item, source: latest }, true) : undefined
   const carrying = !setup && !editing && pairedItem?.carry ? paired : undefined
-  const held = item ?? attached(carrying, w.quadruped)
+  const held = creating === 'new' ? pairedItem : (item ?? attached(carrying, w.quadruped))
   const key = held ? JSON.stringify(held.source ?? null) : ''
   const [grips, setGrips] = useState<Grips>()
   const [loaded, setLoaded] = useState('')
@@ -282,6 +405,19 @@ export function Motion({
     }
   }, [initial])
   useEffect(() => {
+    if (!ready || mapping) return
+    if (!clip || setup) return ready.view.fitMotion()
+    const bounds = new Box3()
+    for (let n = 0; n < frames; n++) {
+      ready.stage.act(w, clip, n, false, model.draft.face)
+      ready.view.scene.updateMatrixWorld()
+      ready.view.scene.traverseVisible((o) => {
+        if (o instanceof Mesh && o !== ready.view.floor) bounds.expandByObject(o)
+      })
+    }
+    ready.view.fitMotion(bounds)
+  }, [ready, setup, clip?.name, loaded, mapping])
+  useEffect(() => {
     if (!ready || setup || mapping) return
     const authored = editing && selected
     const checked = authored
@@ -307,7 +443,19 @@ export function Motion({
       ctx.clearRect(0, 0, c.width, c.height)
       ctx.drawImage(source, (source.width - size) / 2, (source.height - size) / 2, size, size, 0, 0, c.width, c.height)
     })
-  }, [ready, initial, setup, editing, selected, model.draft.gesture, model.draft.face, loaded, carrying, mapping])
+  }, [
+    ready,
+    initial,
+    setup,
+    editing,
+    selected,
+    model.draft.gesture,
+    model.draft.face,
+    loaded,
+    carrying,
+    mapping,
+    creating
+  ])
   useEffect(() => {
     if (!ready) return
     ready.show(w, setup)
@@ -320,7 +468,21 @@ export function Motion({
       carrying
     )
     ready.view.renderGame()
-  }, [ready, w, setup, frame, sample, g, loaded, carrying, model.draft.gesture, model.draft.face, hover, mapping])
+  }, [
+    ready,
+    w,
+    setup,
+    frame,
+    sample,
+    g,
+    loaded,
+    carrying,
+    model.draft.gesture,
+    model.draft.face,
+    hover,
+    mapping,
+    creating
+  ])
   useEffect(() => {
     if (!ready || !mapping) return
     const head = new Vector3(...w.rest.Head)
@@ -408,6 +570,7 @@ export function Motion({
   }
   const drag = useRef<{ x: number; y: number; start: Vector3 } | undefined>(undefined)
   function switchMotion(name: string) {
+    notify('')
     choose(name)
     edit(name !== '걷기')
     adjust(undefined)
@@ -459,34 +622,37 @@ export function Motion({
               </button>
             </div>
             {creating ? (
-              <form
-                className="direction"
-                onSubmit={async (e) => {
-                  e.preventDefault()
-                  const name = typed
-                  if (invalid) return
-                  const rename = creating === 'rename'
-                  const next = rename
-                    ? clips.map((c) => (c === selected ? renameClip(c, name) : c))
-                    : [...clips, newClip(name, clips)]
-                  if (!(await saveClips(next))) return
-                  start(undefined)
-                  if (rename) choose(name)
-                  else switchMotion(name)
-                }}
-              >
-                <input
-                  aria-label="동작 이름"
-                  maxLength={20}
-                  autoFocus
-                  placeholder="예) 손 흔들기"
-                  value={nameInput}
-                  onChange={(e) => typeName(e.target.value)}
-                />
-                <button className="soft" disabled={invalid}>
-                  {creating === 'rename' ? '바꾸기' : '만들기'}
-                </button>
-              </form>
+              <>
+                {creating === 'new' && <b>빈 동작에 이름 붙이기</b>}
+                <form
+                  className="direction"
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    const name = typed
+                    if (invalid) return
+                    const rename = creating === 'rename'
+                    const next = rename
+                      ? clips.map((c) => (c === selected ? renameClip(c, name) : c))
+                      : [...clips, newClip(name, clips)]
+                    if (!(await saveClips(next))) return
+                    start(undefined)
+                    if (rename) choose(name)
+                    else switchMotion(name)
+                  }}
+                >
+                  <input
+                    aria-label="동작 이름"
+                    maxLength={20}
+                    autoFocus
+                    placeholder="예) 손 흔들기"
+                    value={nameInput}
+                    onChange={(e) => typeName(e.target.value)}
+                  />
+                  <button className="soft" disabled={invalid}>
+                    {creating === 'rename' ? '바꾸기' : '만들기'}
+                  </button>
+                </form>
+              </>
             ) : clips.length ? (
               <select
                 aria-label="동작 고르기"
@@ -531,8 +697,11 @@ export function Motion({
             )}
           </>
         )}
-        {g ? (
+        {creating === 'new' ? (
+          initial.quadruped && <small>네 발로 서는 몸에는 손을 쓰는 바탕이 없어요.</small>
+        ) : g ? (
           <>
+            {note && <small>{note}</small>}
             <nav className="setting">
               <button aria-pressed={panel === 'pose'} onClick={() => openPanel('pose')}>
                 {clip ? '자세' : '자세와 시간'}
@@ -547,6 +716,7 @@ export function Motion({
             {panel === 'face' ? (
               <FacePanel
                 model={model}
+                mark={ready?.view.markFace}
                 pick={facePick}
                 mapping={mapping}
                 map={(active) => {
@@ -823,6 +993,31 @@ export function Motion({
       </aside>
       <section>
         <canvas ref={canvas} aria-label="걷기 무대" />
+        {creating === 'new' && ready && (
+          <Gallery
+            ready={ready}
+            w={initial}
+            item={pairedItem}
+            face={model.draft.face}
+            loaded={loaded}
+            choose={async (c, note) => {
+              let name = c.name
+              for (
+                let i = 2;
+                clips.some((v) => v.name.toLowerCase() === name.toLowerCase()) ||
+                (pairedItem?.pair && conflictsWithPair(name, pairTitle(pairedItem)));
+                i++
+              )
+                name = c.name + ' ' + i
+              const next = { ...c, name, origin: newClip(name, clips).origin }
+              if (!(await saveClips([...clips, next]))) return
+              start(undefined)
+              switchMotion(name)
+              notify(note)
+              play(true)
+            }}
+          />
+        )}
         {ready && poseProps && panel === 'pose' && !playing && !sample && (
           <PosePins {...poseProps} {...selection} camera={ready.view.camera} ends={ready.stage.ends} />
         )}
@@ -915,7 +1110,7 @@ export function Motion({
           </small>
         )}
       </section>
-      {!setup && (
+      {!setup && creating !== 'new' && (
         <div className="timeline">
           <div className="row">
             <button

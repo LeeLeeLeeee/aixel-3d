@@ -208,6 +208,30 @@ export function PosePanel({
       <small>
         {w.quadruped || !c.follow ? '손발과 머리, 몸통의 점을 끌어 보세요.' : '손을 들면 몸과 머리가 늦게 기울어요.'}
       </small>
+      {controls.id === 'Body' &&
+        (['quarterTurn', 'tailTurn'] as const).map((field) => {
+          if (!c.keys.some((k) => k[field] !== undefined)) return null
+          const quarter = field === 'quarterTurn'
+          const label = quarter ? '쿼터뷰 옆으로' : '꼬리 돌리기'
+          const set = (value: number, finish: boolean) => change(setKey(c, { ...key, [field]: value }), finish)
+          const angle = Math.round(key[field] ?? 0)
+          return (
+            <label key={field} className="follow">
+              <span>{label}</span>
+              <input
+                type="range"
+                aria-label={label}
+                min={quarter ? -30 : -135}
+                max={quarter ? 45 : 135}
+                value={angle}
+                onChange={(e) => set(e.target.valueAsNumber, false)}
+                onPointerUp={(e) => set(e.currentTarget.valueAsNumber, true)}
+                onKeyUp={(e) => set(e.currentTarget.valueAsNumber, true)}
+              />
+              <span>{angle}°</span>
+            </label>
+          )
+        })}
       <label className="jump">
         <input type="checkbox" checked={controls.jump} onChange={() => update({ ...controls, jump: !controls.jump })} />{' '}
         몸통을 옮길 때 발도 함께
@@ -305,40 +329,81 @@ export function PosePanel({
 }
 
 export function KeyTrack({ c, frame, seek, change }: PoseProps) {
+  const hit = c.strike
   return (
-    <div className="track diamonds">
-      {c.keys.map((k, i) => (
-        <button
-          key={i}
-          style={{ gridColumn: k.frame + 1 }}
-          aria-label={k.frame + 1 + '컷 자세'}
-          aria-pressed={k.frame === frame}
-          onPointerDown={(e) => {
-            seek(k.frame)
-            if (!i || i === c.keys.length - 1) return
-            const width = e.currentTarget.parentElement!.clientWidth
-            dragValue(
-              e,
-              (x) =>
-                MathUtils.clamp(
-                  k.frame + Math.round((x * 24) / width),
-                  c.keys[i - 1].frame + 1,
-                  c.keys[i + 1].frame - 1
-                ),
-              (n, finish) => {
+    <>
+      <div className="track diamonds">
+        {c.keys.map((k, i) => (
+          <button
+            key={i}
+            style={{ gridColumn: k.frame + 1 }}
+            aria-label={k.frame + 1 + '컷 자세'}
+            aria-pressed={k.frame === frame}
+            onPointerDown={(e) => {
+              seek(k.frame)
+              if (!i || i === c.keys.length - 1) return
+              const width = e.currentTarget.parentElement!.clientWidth
+              dragValue(
+                e,
+                (x) =>
+                  MathUtils.clamp(
+                    k.frame + Math.round((x * 24) / width),
+                    c.keys[i - 1].frame + 1,
+                    c.keys[i + 1].frame - 1
+                  ),
+                (n, finish) => {
+                  seek(n)
+                  change(setKey(c, { ...k, frame: n }, k.frame), finish)
+                },
+                k.frame
+              )
+            }}
+            onClick={() => {
+              if (!i || i === c.keys.length - 1) seek(k.frame)
+            }}
+          >
+            <i />
+          </button>
+        ))}
+      </div>
+      {hit !== undefined && (
+        <>
+          <button className="trackName" onClick={() => seek(hit)}>
+            타격
+          </button>
+          <div className="track strike">
+            <button
+              aria-label={'타격 ' + (hit + 1) + '컷'}
+              title="끌어서 맞는 때 바꾸기"
+              style={{ gridColumn: hit + 1 }}
+              onPointerDown={(e) => {
+                seek(hit)
+                const width = e.currentTarget.parentElement!.clientWidth
+                dragValue(
+                  e,
+                  (x) => MathUtils.clamp(hit + Math.round((x * 24) / width), 0, 23),
+                  (n, finish) => {
+                    seek(n)
+                    change({ ...c, strike: n }, finish)
+                  },
+                  hit
+                )
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+                e.preventDefault()
+                e.stopPropagation()
+                const n = MathUtils.clamp(hit + (e.key === 'ArrowLeft' ? -1 : 1), 0, 23)
                 seek(n)
-                change(setKey(c, { ...k, frame: n }, k.frame), finish)
-              },
-              k.frame
-            )
-          }}
-          onClick={() => {
-            if (!i || i === c.keys.length - 1) seek(k.frame)
-          }}
-        >
-          <i />
-        </button>
-      ))}
-    </div>
+                change({ ...c, strike: n }, true)
+              }}
+              onClick={() => seek(hit)}
+            >
+              ✦
+            </button>
+          </div>
+        </>
+      )}
+    </>
   )
 }

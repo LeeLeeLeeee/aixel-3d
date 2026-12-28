@@ -19,7 +19,7 @@ export function endpoints(parts: { name: string; box: Box3 }[]) {
   return parts
     .map(({ name, box }) => {
       const point = box.getCenter(new Vector3())
-      return { key: name, point, base: point.clone().setY(box.min.y), top: box.max.y }
+      return { key: name, point, left: box.min.x, back: box.min.z, base: point.clone().setY(box.min.y), top: box.max.y }
     })
     .sort((a, b) => a.point.y - b.point.y)
 }
@@ -93,6 +93,10 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
     Hem: shape,
     Head: head
   } as Record<Joint, Matrix4>
+  if (key.tailTurn) {
+    const rotate = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), (key.tailTurn * Math.PI) / 180)
+    matrices.Tail = matrices.Tail.clone().multiply(transform(rest('Tail'), rest('Tail'), rotate))
+  }
   const crown = Math.max(rest('Head').y, ...ends.filter((o) => w.links[o.key] === 'Head').map((o) => o.top))
   const points: Partial<Record<Joint, Vector3>> = {
     Body: rest('Body').applyMatrix4(shape),

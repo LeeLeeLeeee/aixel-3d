@@ -197,6 +197,8 @@ export async function createView(
   })
   let { angle, elevation, zoom, focus } = state
   let highlighted = new Set<T.Mesh>()
+  let marks: { meshes: Set<T.Mesh>; color: string }[] = []
+  let motionFrame: { center: T.Vector3; zoom: number } | undefined
   let active: string | null = null
   let free: T.OrthographicCamera
   function draw() {
@@ -206,6 +208,7 @@ export async function createView(
     if (focus) free.position.add(focus).sub(center)
     renderer.render(scene, free)
     const selected = active && objects.get(active)
+    for (const { meshes, color } of marks) outline.draw(scene, free, meshes, color)
     if (!marker) return
     marker.hidden = !selected
     if (!selected) return
@@ -270,6 +273,7 @@ export async function createView(
   return {
     objects,
     scene,
+    floor,
     draw,
     span,
     renderGame() {
@@ -294,6 +298,28 @@ export async function createView(
       zoom = T.MathUtils.clamp(span / (box.getSize(new T.Vector3()).length() * 3), 1.4, 5)
       draw()
     },
+    markFace(groups: { keys: string[]; color: string }[]) {
+      marks = groups
+        .map(({ keys, color }) => ({ meshes: new Set(keys.flatMap((k) => objects.get(k)?.mesh ?? [])), color }))
+        .filter((m) => m.meshes.size)
+      draw()
+    },
+    fitMotion(bounds?: T.Box3) {
+      const size = bounds?.getSize(new T.Vector3())
+      motionFrame =
+        bounds && size
+          ? {
+              center: bounds.getCenter(new T.Vector3()),
+              zoom: Math.min(
+                1,
+                (span * 1.12) / (size.y + 0.18 * Math.max(size.x, size.z)),
+                (span * 1.65) / Math.hypot(size.x, size.z)
+              )
+            }
+          : undefined
+      focus = motionFrame?.center
+      zoom = motionFrame?.zoom ?? 1
+    },
     portrait(target: T.Vector3) {
       focus = target
       angle = elevation = 0
@@ -301,10 +327,10 @@ export async function createView(
       draw()
     },
     rotate(yaw?: number) {
-      focus = undefined
+      focus = motionFrame?.center
       angle = yaw ?? 0.48
       elevation = yaw === undefined ? 0.23 : marker ? 0 : 0.14
-      zoom = 1
+      zoom = motionFrame?.zoom ?? 1
       draw()
     },
     update(edits: Edits, selected: string, group: string[], mode: Mode | null, save: (pose: Pose) => void) {

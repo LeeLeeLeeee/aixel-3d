@@ -120,7 +120,7 @@ export function rig(meshes: Mesh[]) {
       const cuff = new Box3().setFromPoints(lowers.flatMap((p) => p.rest))
       const top = cuff.getCenter(new Vector3()).setY(cuff.max.y)
       const joined = holder && lowers.length && holder.box.containsPoint(top) ? { ...holder, top, lower } : undefined
-      return { pieces, label, joined, start: i * (w.quadruped ? 6 : 12) }
+      return { pieces, label, joined, lower, start: i * (w.quadruped ? 6 : 12) }
     })
     for (let frame = 0; frame < frames; frame++) {
       if (first && issues.length) break
@@ -136,6 +136,11 @@ export function rig(meshes: Mesh[]) {
         }
       }
       const feetStart = issues.length
+      const onSide =
+        custom &&
+        w.quadruped &&
+        Math.abs(matrix('Body').elements[1]) > 0.03 &&
+        feet.every(({ lower }) => Math.abs(matrix(lower).elements[1]) > 0.03)
       for (const { pieces, label, start } of feet) {
         const low = new Vector3(0, Infinity, 0)
         for (const { mesh, rest } of pieces) {
@@ -146,7 +151,7 @@ export function rig(meshes: Mesh[]) {
           }
         }
         const planted = !!custom || (frame + frames - start) % frames <= frames * (w.quadruped ? stance : 0.5)
-        if (low.y < -margin || (planted && low.y > margin && isFinite(low.y)))
+        if (low.y < -margin || (planted && !onSide && low.y > margin && isFinite(low.y)))
           issues.push({ frame, at: low, text: label + (low.y < 0 ? ' 바닥 아래' : ' 뜸') })
       }
       if (

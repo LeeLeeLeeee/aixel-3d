@@ -12,11 +12,12 @@ export function createOutline(renderer: T.WebGLRenderer) {
     transparent: true,
     depthTest: false,
     depthWrite: false,
-    uniforms: { mask: { value: mask.texture }, pixel: { value: pixel } },
+    uniforms: { mask: { value: mask.texture }, pixel: { value: pixel }, tint: { value: new T.Vector3() } },
     vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader: `
       uniform sampler2D mask;
       uniform vec2 pixel;
+      uniform vec3 tint;
       varying vec2 vUv;
       void main() {
         float center = texture2D(mask, vUv).r;
@@ -28,14 +29,17 @@ export function createOutline(renderer: T.WebGLRenderer) {
           nearEdge = max(nearEdge, texture2D(mask, vUv + 2.0 * dir).r);
           farEdge = max(farEdge, texture2D(mask, vUv + 3.5 * dir).r);
         }
-        gl_FragColor = vec4(mix(vec3(.04,.39,.34),vec3(1.,1.,.93),nearEdge),max(farEdge,nearEdge)*(1.-center));
+        gl_FragColor = vec4(mix(vec3(.04,.39,.34),tint,nearEdge),max(farEdge,nearEdge)*(1.-center));
       }
     `
   })
   const quad = new FullScreenQuad(edge)
 
   return {
-    draw(scene: T.Scene, camera: T.Camera, selected: Set<T.Mesh>) {
+    draw(scene: T.Scene, camera: T.Camera, selected: Set<T.Mesh>, color?: string) {
+      const tint = edge.uniforms.tint.value
+      if (color) tint.fromArray(new T.Color(color).convertLinearToSRGB().toArray())
+      else tint.set(1, 1, 0.93)
       const { width, height } = renderer.domElement
       mask.setSize(width, height)
       pixel.set(renderer.getPixelRatio() / width, renderer.getPixelRatio() / height)

@@ -81,7 +81,7 @@ export function expressionPose(oval: T.Mesh, meshes: T.Mesh[], parts: Part[], fo
     const active = e && i >= e.start && i <= e.last ? e : undefined
     blink(!!active?.closed)
     for (const { material, roughness } of shine) material.roughness = active?.closed ? 1 : roughness
-    oval.visible = !!active?.surprise && !!face && !!lips.length
+    oval.visible = (!!active?.surprise || !!active?.openMouth) && !!face && !!lips.length
     if (oval.visible) {
       oval.matrix.multiplyMatrices(lips[0].matrix, place)
       oval.matrixWorldNeedsUpdate = true
