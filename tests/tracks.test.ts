@@ -6,6 +6,7 @@ import { Library } from '../src/core/library'
 import { between, clip, gestureCuts, letter, newClip, standingKey, type Clip } from '../src/shared/gesture'
 import { delay, delayChanges, deletePose, easePose, putPose, rowKeys, samplePose } from '../src/shared/tracks'
 import { created, proposal } from './created'
+import { poseAt, setHold } from '../src/shared/solve'
 
 function swing(): Clip {
   return {
@@ -113,6 +114,16 @@ test('부위 편집과 형식 변경은 함께 저장하고, 되돌려도 기록
     lib = new Library(root, false)
     lib.load(id)
     expect(lib.change({ op: 'redo', id }).clips).toEqual(paced.clips)
+    const held = { ...paced, clips: [setHold(paced.clips[0], 'ElbowL', { start: 9, last: 16, offset: [0, 0.2, 0] })] }
+    expect(lib.needsTrackFormat(held.clips)).toBe(true)
+    lib.change(held)
+    expect(lib['db'].prepare('PRAGMA user_version').get()?.user_version).toBe(16)
+    expect(lib.change({ op: 'undo', id }).clips).toEqual(paced.clips)
+    lib.close()
+    lib = new Library(root, false)
+    lib.load(id)
+    expect(lib.needsTrackFormat(held.clips)).toBe(false)
+    expect(lib.change({ op: 'redo', id }).clips).toEqual(held.clips)
   } finally {
     lib.close()
     rmSync(root, { recursive: true, force: true })
@@ -141,4 +152,38 @@ test('표정, 들고 놓는 때, 늦춘 꼬리는 원본 컷에서 읽는다', (
   const cuts = gestureCuts(fast)
   expect(cuts.map(cut => cut.frame)).toEqual([0, 2, 3, 10, 11, 12, 14, 17, 21, 23])
   for (const { frame } of cuts) expect(samplePose(fast, frame)).toEqual(samplePose(c, frame))
+})
+
+test('손 위치 고정은 양옆 자세에 이어지고 풀면 늦춘 원래 자세가 돌아온다', () => {
+  const w = proposal()
+  const c = delay({ ...swing(), follow: 0 }, 'ElbowR', 1)
+  const hold = { start: 10, last: 17, offset: [0, 0.12, 0.23] as [number, number, number] }
+  const pinned = setHold(c, 'ElbowR', hold)
+  const point = (f: number) => poseAt(w, pinned, f).move.ElbowR
+  for (const f of [0, 8, 20, 23]) expect(point(f)).toEqual(samplePose(c, f).move.ElbowR)
+  for (const f of [10, 11.5, 13, 16, 17]) expect(point(f)).toEqual(hold.offset)
+  expect(point(9)?.[2]).toBeCloseTo(0.115)
+  expect(point(18)?.[2]).toBeGreaterThan(point(19)![2])
+  expect(point(19)?.[2]).toBeGreaterThan(0)
+  expect(setHold(pinned, 'ElbowR')).toEqual(c)
+  expect(clip.safeParse(setHold(c, 'ElbowR', { ...hold, last: 9 })).success).toBe(false)
+})
+
+test('컷은 보이는 위치를 복사하고, 빠르기와 동작 복제는 양손 고정 구간을 유지한다', () => {
+  const w = proposal()
+  const one = setHold({ ...swing(), follow: 0 }, 'ElbowR', { start: 9, last: 16, offset: [0, 0.1, 0] })
+  const c = setHold(one, 'ElbowL', { start: 2, last: 12, offset: [0, 0, 0.3] })
+  const copy = poseAt(w, c, 11)
+  const pasted = putPose(c, 'ElbowR', { ...copy, frame: 19 })
+  expect(pasted.handHolds).toEqual(c.handHolds)
+  expect(poseAt(w, pasted, 19).move.ElbowR).toEqual(copy.move.ElbowR)
+  const hidden = putPose(c, 'ElbowR', { ...standingKey(13), move: { ElbowR: [0, 0.4, 0] } })
+  expect(poseAt(w, hidden, 13).move.ElbowR).toEqual(copy.move.ElbowR)
+  expect(poseAt(w, setHold(hidden, 'ElbowR'), 13).move.ElbowR).toEqual([0, 0.4, 0])
+  for (const pace of ['normal', 'fast', 'heavy']) {
+    const clone = clip.parse({ ...c, name: '복사', pace })
+    expect(setHold(clone, 'ElbowL').handHolds).toEqual(one.handHolds)
+    expect(clone.handHolds).toEqual(c.handHolds)
+    for (const { frame } of gestureCuts(clone)) expect(poseAt(w, clone, frame)).toEqual(poseAt(w, c, frame))
+  }
 })

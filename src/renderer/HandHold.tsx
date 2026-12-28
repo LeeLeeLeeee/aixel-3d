@@ -27,7 +27,7 @@ export function HandPanel({ c, frame, change, hand, w, ends }: Pick<PoseProps, '
     </div>
     {!hold ? <small>몸을 기울여도 손이 몸통과 함께 움직입니다.</small> : <>
       <small>구간 안에서 손을 옮기면 구간 전체가 바뀝니다.</small>
-      <div className="holdEdges">
+      <div className="holdEdges" title="시간줄에서 고정 구간의 양끝을 끌어도 됩니다.">
         {(['start', 'last'] as const).map(side => {
           const title = name(hand) + ' 고정 ' + (side === 'start' ? '시작' : '끝')
           const shift = (step: number) => change(setHold(c, hand, edge(hold, side, hold[side] + step)), true)
@@ -38,7 +38,7 @@ export function HandPanel({ c, frame, change, hand, w, ends }: Pick<PoseProps, '
           </div>
         })}
       </div>
-      <small>시간줄 양끝을 끌어 조절하세요. 흐린 점의 위치는 고정을 풀면 다시 씁니다. 손 돌리기는 컷마다 적용됩니다.</small>
+      <small>흐린 점이나 붙여넣은 위치는 고정을 풀면 적용됩니다. 손 돌리기는 컷마다 바꿀 수 있어요.</small>
     </>}
   </section>
 }
@@ -60,7 +60,7 @@ export function HoldTracks({ c, change, select }: { c: Clip; change: PoseProps['
                 const width = e.currentTarget.parentElement!.parentElement!.clientWidth
                 dragValue(e, x => setHold(c, hand, edge(hold, side, hold[side] + Math.round(x * 24 / width))), change, c)
               }} />)}
-          <button title={text} onClick={() => select(hand, start)}>{last - start >= 3 ? text : last > start ? (start + 1) + '–' + (last + 1) : start + 1}</button>
+          <button title={text} onClick={() => select(hand, start)}>{last - start >= 4 ? text : last > start ? (start + 1) + '–' + (last + 1) : ''}</button>
         </div>
       </div>
     </div>

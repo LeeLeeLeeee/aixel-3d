@@ -353,7 +353,10 @@ export function PosePanel({
         )}
       </div>
       <div className="poseActions">
-        <button className="icon" aria-label="자세 복사" title="자세 복사" onClick={() => save({ key, row })}>
+        <button className="icon" aria-label="자세 복사" title="자세 복사" onClick={() => {
+          const shown = c.handHolds ? { ...key, move: poseAt(w, c, frame).move } : key
+          save({ key: shown, row })
+        }}>
           <Icon name="dup" />
         </button>
         <button

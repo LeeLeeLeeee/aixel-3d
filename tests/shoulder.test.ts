@@ -3,6 +3,8 @@ import { BoxGeometry, Mesh } from 'three'
 import { mannequin } from './created'
 import { buildWalk, type Arm } from '../src/renderer/shoulder'
 import { suggest } from '../src/shared/walk'
+import { newClip, standingKey, type Clip } from '../src/shared/gesture'
+import { handOffset, poseAt, setHold, solve } from '../src/shared/solve'
 
 function actor(offset: number, x = 0.48, head = 1.7, left = -0.48, placed: Arm[] = []) {
   const parts = mannequin('몸통')
@@ -71,4 +73,27 @@ test('a shoulder placed by the user stays, and an arm apart at rest does not blo
   expect(other.affected).toEqual(['ArmR'])
   expect(other.reason).toBeUndefined()
   expect({ ...other.walk.rest, ArmR: other.before.ArmR }).toEqual(other.before)
+})
+
+test('자동으로 좁힌 어깨와 직접 정한 어깨에서 손은 몸통을 따라간다', () => {
+  for (const manual of [false, true]) {
+    const { walk, affected } = actor(0.1, 0.48, 1.7, -0.48, manual ? ['ArmR'] : [])
+    expect(affected).toEqual(manual ? [] : ['ArmR'])
+    const c: Clip = {
+      ...newClip('공격'),
+      keys: [standingKey(0),
+        { ...standingKey(11), stretch: 1.04, move: { ElbowR: [0, 0.15, 0.13] }, turn: { Body: [0.2, 0, 0] } },
+        { ...standingKey(16), stretch: 0.9, move: { Body: [0.1, 0.3, 0] }, turn: { Body: [0.1, -1.4, 0.2] } },
+        standingKey(23)]
+    }
+    const key = poseAt(walk, c, 11)
+    const before = solve(walk, [], key)
+    const offset = handOffset(walk, [], key, 'ElbowR', before.points.ElbowR!)
+    const pinned = setHold(c, 'ElbowR', { start: 11, last: 16, offset })
+    const local = before.points.ElbowR!.clone().applyMatrix4(before.body.clone().invert())
+    for (let i = 11; i <= 16; i += 0.25) {
+      const { points, body } = solve(walk, [], poseAt(walk, pinned, i))
+      expect(points.ElbowR!.distanceTo(local.clone().applyMatrix4(body))).toBeLessThan(1e-8)
+    }
+  }
 })

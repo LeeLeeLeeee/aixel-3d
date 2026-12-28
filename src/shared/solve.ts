@@ -32,7 +32,13 @@ function freePose(w: Walk, c: Clip, frame: number) {
   const height = Math.max(0.01, Math.abs(w.rest.Body[1]))
   function raised(at: number) {
     const { move } = samplePose(c, at)
-    const lift = (h: Handle) => Math.min(1, Math.max(0, (move[h]?.[1] ?? 0) / height))
+    // A hidden hand key must not keep pulling the torso. Use the local lift to avoid feedback.
+    const lift = (h: Hand) => {
+      const y = move[h]?.[1] ?? 0
+      const hold = c.handHolds?.[h]
+      const actual = hold ? y + (hold.offset[1] - y) * holdWeight(c, h, hold, at) : y
+      return Math.min(1, Math.max(0, actual / height))
+    }
     return ((lift('ElbowR') - lift('ElbowL')) * c.follow) / 100
   }
   // Catch up with the hands by the last cut, wherever they end.
@@ -69,7 +75,7 @@ export function heldAt(c: Clip, hand: Hand, frame: number) {
 // Use the displayed fingertip, including reach limits. solve adds moves in world space
 // after carrying the arm with the torso, so store the difference in torso axes.
 export function handOffset(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe, hand: Hand, point: Vector3) {
-  const neutral = solve(w, ends, { ...key, move: { ...key.move, [hand]: undefined } })
+  const neutral = solve(w, ends, { ...key, stretch: 1, move: { ...key.move, [hand]: undefined } })
   const rotation = new Quaternion().setFromEuler(new Euler(...(key.turn.Body ?? [0, 0, 0])))
   return point.clone().sub(neutral.points[hand]!).applyQuaternion(rotation.invert()).toArray()
 }
@@ -81,9 +87,24 @@ function holdWeight(c: Clip, hand: Hand, hold: HandHold, frame: number) {
   const keys = rowKeys(c, hand)
   const before = keys.findLast(k => k.frame < start)?.frame ?? 0
   const after = keys.find(k => k.frame > last)?.frame ?? 23
-  const gap = frame < start ? (start - frame) / Math.min(4, start - before) : (frame - last) / Math.min(4, after - last)
+  let gap = frame < start ? (start - frame) / Math.min(4, start - before) : (frame - last) / Math.min(4, after - last)
+  if (c.loop && start === 0 && last < 23) {
+    const prev = keys.findLast(k => k.frame < 23)?.frame ?? 0
+    gap = Math.min(gap, (24 - frame) / Math.min(4, 24 - prev))
+  }
+  if (c.loop && last === 23 && start > 0) {
+    const next = keys.find(k => k.frame > 0)?.frame ?? 23
+    gap = Math.min(gap, (frame + 1) / Math.min(4, next + 1))
+  }
   if (gap >= 1) return 0
   return 1 - gap * gap * (3 - 2 * gap)
+}
+
+// Stretch carries the shoulder with the skin. Counter that shift for a point fixed to the rigid torso.
+function shoulderShift(w: Walk, hand: Hand, height: number) {
+  const arm = new Vector3(...w.rest[hand === 'ElbowL' ? 'ArmL' : 'ArmR'])
+  arm.y -= (w.rest.HipL[1] + w.rest.HipR[1]) / 2
+  return arm.clone().multiply(stretchScale(height)).sub(arm)
 }
 
 export function poseAt(w: Walk, c: Clip, frame: number) {
@@ -95,12 +116,14 @@ export function poseAt(w: Walk, c: Clip, frame: number) {
     if (!hold) continue
     const weight = holdWeight(c, hand, hold, frame)
     if (!weight) continue
-    const target = new Vector3(...hold.offset).applyEuler(new Euler(...(key.turn.Body ?? [0, 0, 0])))
-    move[hand] = new Vector3(...(move[hand] ?? [0, 0, 0])).lerp(target, weight).toArray()
+    const target = new Vector3(...hold.offset)
+    if (key.stretch && key.stretch !== 1) target.sub(shoulderShift(w, hand, key.stretch))
+    target.applyEuler(new Euler(...(key.turn.Body ?? [0, 0, 0])))
+    move[hand] = weight === 1 ? target.toArray() : new Vector3(...(move[hand] ?? [0, 0, 0])).lerp(target, weight).toArray()
   }
   return { ...key, move }
 }
-// The pose to edit or copy at this cut. Between two poses it keeps the lean that is on screen.
+// The pose to edit at this cut. Between two poses it keeps the lean that is on screen.
 export function editable(w: Walk, c: Clip, frame: number, grabbed?: Handle) {
   const key = samplePose(c, frame)
   const shown = poseAt(w, c, frame).turn

@@ -981,6 +981,10 @@
   top: 6px;
   gap: 10px;
 }
+.timeline.expanded:has(.pace) .insert {
+  left: auto;
+  right: 14px;
+}
 .timeline.expanded .insert small {
   display: none;
 }
