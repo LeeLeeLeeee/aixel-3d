@@ -1310,7 +1310,7 @@ export function Motion({
                 )}
                 {walkControls
                   .filter(
-                    ([k]) => (k !== 'flare' || (links.includes('Hem') && !w.hemFollow)) && (k !== 'swing' || !w.quadruped)
+                    ([k]) => (k !== 'flare' || links.includes('Hem')) && (k !== 'swing' || !w.quadruped)
                   )
                   .map(([k, label, min, max]) => (
                     <label key={k} className="knob">
@@ -1767,7 +1767,7 @@ export function Motion({
           {Math.round((amount ?? 0) * 100)}%
         </label>
         <div>
-          <small>{!clip && links.includes('Hem') && w.flare ? '0%로 내리면 걷기의 고정 벌림을 다시 써요.' : '0%로 내리면 보정이 꺼져요.'}</small>
+          <small>{!clip && links.includes('Hem') && w.flare ? '0%로 내리면 걷기의 고정 벌림만 남아요.' : '0%로 내리면 보정이 꺼져요.'}</small>
           <button onClick={() => coatDialog.current?.close()}>취소</button>
           <button className="primary" disabled={amount === savedAmount} onClick={() => {
             const next = { ...(clip ?? w), hemFollow: amount }

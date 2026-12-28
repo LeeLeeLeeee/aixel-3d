@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { BoxGeometry, Mesh, Quaternion, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, CylinderGeometry, Mesh, Quaternion, SphereGeometry, Vector3 } from 'three'
 import {
   between,
   clip,
@@ -182,4 +182,35 @@ test('이름 없는 긴 옷은 다리를 감춰도 괜찮고 밑단 위에 크�
     return m
   })
   expect(result.filter(i => i.key)).toMatchObject([{ frame: 3, key: 'left', text: '옷 뚫림' }])
+})
+
+test('긴 옷과 치마만 옷으로 보고 둥근 몸통, 짧은 상의, 망토, 네 발은 고르지 않는다', () => {
+  const w = proposal()
+  w.rest.HipL = [-0.2, 0.75, 0]
+  w.rest.HipR = [0.2, 0.75, 0]
+  w.rest.KneeL = [-0.2, 0.5, 0]
+  w.rest.KneeR = [0.2, 0.5, 0]
+  function part(name: string, geometry: BufferGeometry, y: number, z = 0) {
+    const mesh = new Mesh(geometry)
+    mesh.name = name
+    mesh.position.set(0, y, z)
+    mesh.updateMatrixWorld()
+    return mesh
+  }
+  const long = () => part('long', new CylinderGeometry(0.4, 0.5, 1, 24), 1)
+  const skirt = () => part('skirt', new CylinderGeometry(0.3, 0.6, 0.5, 24), 0.75)
+  const torso = () => part('torso', new SphereGeometry(0.5, 24, 16), 1)
+  const top = () => part('top', new CylinderGeometry(0.5, 0.5, 0.6, 24), 1.1)
+  const cape = () => part('cape', new BoxGeometry(1.4, 1.6, 0.05), 1.2, -0.6)
+  function found(pieces: Mesh[], quadruped?: true) {
+    const links = Object.fromEntries(pieces.map((p) => [p.name, 'Body' as const]))
+    return rig(pieces).coat({ ...w, quadruped, links })
+  }
+  expect(found([long()])).toBe('long')
+  expect(found([torso(), skirt()])).toBe('skirt')
+  expect(found([cape(), long()])).toBe('long')
+  expect(found([torso()])).toBeUndefined()
+  expect(found([top()])).toBeUndefined()
+  expect(found([cape(), torso()])).toBeUndefined()
+  expect(found([long()], true)).toBeUndefined()
 })

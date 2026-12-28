@@ -5,7 +5,7 @@ import { gestureCuts, type Clip } from '../shared/gesture'
 import { readGlb } from './glb'
 import { writeGlb } from './materials'
 import type { Generated } from './compare'
-import { joints, hemWeight, parent, offset, frames, sample, type Walk } from '../shared/walk'
+import { joints, hemWeight, parent, offset, fixedFlare, frames, sample, type Walk } from '../shared/walk'
 
 // Only our generated meshes reach here. Each has its own packed POSITION and NORMAL.
 export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
@@ -160,8 +160,10 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
   }
   if (extra.length)
     clothTracks(
-      tracks.map((t) =>
-        w.hemFollow ? coatMotion(w, w.hemFollow, t.Body.matrix, t.KneeL.matrix, t.KneeR.matrix) : undefined
+      tracks.map((t, i) =>
+        w.hemFollow
+          ? coatMotion(w, w.hemFollow, t.Body.matrix, t.KneeL.matrix, t.KneeR.matrix, fixedFlare(w, i / frames))
+          : undefined
       ),
       input,
       samplers,

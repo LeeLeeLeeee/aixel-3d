@@ -3,7 +3,7 @@ import { preset } from '../shared/presets'
 import { solve, poseAt, type endpoints } from '../shared/solve'
 import type { Clip, Item } from '../shared/gesture'
 import { Box3, Mesh, Vector3, Matrix3, Matrix4 } from 'three'
-import { frames, hemWeight, sample, paws, stance, type Walk, type Joint } from '../shared/walk'
+import { fixedFlare, frames, hemWeight, sample, paws, stance, type Walk, type Joint } from '../shared/walk'
 import { inside, surface, transformedSurface } from './inspect'
 
 // Try the widest measured step first, with the least fabric expansion that clears all 24 poses.
@@ -48,8 +48,8 @@ export function rig(meshes: Mesh[]) {
   const point = new Vector3(),
     body = new Vector3()
   const identity = new Matrix4()
-  function dress(w: Walk, amount: number, torso: Matrix4, left: Matrix4, right: Matrix4) {
-    const { centre, scale, shift } = coatMotion(w, amount, torso, left, right)
+  function dress(w: Walk, amount: number, torso: Matrix4, left: Matrix4, right: Matrix4, fixed = 0) {
+    const { centre, scale, shift } = coatMotion(w, amount, torso, left, right, fixed)
     for (const { mesh, rest, position, normal, original } of parts) {
       const joint = w.links[mesh.name]
       if (joint !== 'Hem' && joint !== 'Body') continue
@@ -92,7 +92,8 @@ export function rig(meshes: Mesh[]) {
       }
       position.needsUpdate = normal.needsUpdate = true
     }
-    if (tracks && w.hemFollow) dress(w, w.hemFollow, tracks.Body.matrix, tracks.KneeL.matrix, tracks.KneeR.matrix)
+    if (tracks && phase !== undefined && w.hemFollow)
+      dress(w, w.hemFollow, tracks.Body.matrix, tracks.KneeL.matrix, tracks.KneeR.matrix, fixedFlare(w, phase))
     return tracks
   }
   // What the coat covers at rest depends only on the links, so every stride and flare shares it.
@@ -105,8 +106,9 @@ export function rig(meshes: Mesh[]) {
     const cloth = parts.filter((p) => w.links[p.mesh.name] === 'Hem')
     if (!cloth.length) cloth.push(...parts.filter((p) => w.links[p.mesh.name] === 'Body'))
     const shells = cloth.map((p) => surface(p.mesh))
-    const outer = shells.sort((a, b) => b.box.getSize(body).length() - a.box.getSize(point).length())[0]
-    const coat = outer && (w.links[outer.key] === 'Hem' || wrapsLegs(w,outer)) ? outer : undefined
+    shells.sort((a, b) => b.box.getSize(body).length() - a.box.getSize(point).length())
+    // A cape or backpack can be larger than the coat under it.
+    const coat = shells.find((s) => w.links[s.key] === 'Hem' || wrapsLegs(w, s))
     const limb = coat && w.links[coat.key] === 'Body' ? /^(Hip|Knee)/ : /^(Hip|Knee|Arm|Elbow)/
     const limbs = parts.filter((p) => limb.test(w.links[p.mesh.name]))
     const probes = coat
@@ -248,7 +250,7 @@ export function rig(meshes: Mesh[]) {
         // Estimate the exposed side silhouette, including a cuff with only one ring of vertices.
         const size = outside.getSize(body)
         const area = Math.max(size.x, size.z) * (outside.max.y - coat.box.min.y)
-        if (area < 3 * pixel * pixel) continue
+        if (area < 2.5 * pixel * pixel) continue
         warned.add(joint.slice(-1))
         issues.push({ frame, at: tip, text: '옷 뚫림', key: mesh.name })
       }

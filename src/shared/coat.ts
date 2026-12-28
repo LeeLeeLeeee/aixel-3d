@@ -12,7 +12,7 @@ export function coatWeights(w: Walk, p: Vector3) {
   return [depth * (1 - right), depth * right]
 }
 
-export function coatMotion(w: Walk, amount: number, body: Matrix4, left: Matrix4, right: Matrix4) {
+export function coatMotion(w: Walk, amount: number, body: Matrix4, left: Matrix4, right: Matrix4, fixed = 0) {
   const inverse = body.clone().invert()
   const centre = new Vector3(...w.rest.Hem)
   const offsets = [left, right].map((matrix, i) => {
@@ -24,6 +24,8 @@ export function coatMotion(w: Walk, amount: number, body: Matrix4, left: Matrix4
   const motion = MathUtils.smoothstep(Math.max(...offsets.map((v) => v.length())) / height, 0, 0.16)
   const power = amount * (0.35 + 0.65 * motion)
   const scale = new Vector3(0.19, 0, 0.26).multiplyScalar(power)
+  // Never narrower than the walk's fixed flare, or boots it already hides would show.
+  scale.max(new Vector3(fixed * 0.36, 0, fixed))
   const shift = offsets.map((v) => v.multiplyScalar(0.22 * power).multiply(scale.clone().addScalar(1)))
   return { centre, scale, shift }
 }

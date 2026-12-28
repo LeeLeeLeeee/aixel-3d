@@ -335,6 +335,13 @@ export function hemWeight(w: Walk, y: number) {
   const h = w.rest.Body[1] - w.rest.Hem[1]
   return h > 0 ? Math.min(1, Math.max(0, 1.35 - (y - w.rest.Hem[1]) / h)) : 0
 }
+// The fixed flare breathes with the step.
+function hemFlare(w: Walk, phase: number) {
+  return w.flare * (0.68 + 0.32 * Math.cos((phase % 1) * Math.PI * 2) ** 2)
+}
+export function fixedFlare(w: Walk, phase: number) {
+  return Object.values(w.links).includes('Hem') ? hemFlare(w, phase) : 0
+}
 export function stepSize(w: Walk) {
   if (w.hop) return 0.3 * w.hop.size
   return (w.stride * (w.rest.HipL[1] + w.rest.HipR[1])) / 2
@@ -400,7 +407,7 @@ export function sample(w: Walk, phase: number) {
     0.09 * w.follow * Math.sin(lag)
   )
   pose('Tail', offset(w, 'Tail'), w.follow * (0.12 + 0.12 * Math.cos(2 * lag)), 0.33 * w.follow * Math.sin(lag), 0)
-  const flare = w.hemFollow ? 0 : w.flare * (0.68 + 0.32 * Math.cos(angle) ** 2)
+  const flare = w.hemFollow ? 0 : hemFlare(w, t)
   pose('Hem', offset(w, 'Hem'), 0, 0, 0, new Vector3(1 + flare * 0.36, 1, 1 + flare))
   if (w.quadruped) {
     for (const [i, { upper, lower }] of paws.entries()) {
