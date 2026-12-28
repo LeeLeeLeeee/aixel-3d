@@ -205,7 +205,7 @@ export function PosePanel({
   preview,
   remove
 }: PoseProps & Select & { preview: (c?: Clip, frame?: number) => void; remove: () => void }) {
-  const [copy, save] = useState<Keyframe>()
+  const [copy, save] = useState<{ key: Keyframe; row?: Track }>()
   const [confirm, ask] = useState(false)
   const key = editable(w, c, frame)
   const keys = rowKeys(c, row)
@@ -354,15 +354,15 @@ export function PosePanel({
         )}
       </div>
       <div className="poseActions">
-        <button className="icon" aria-label="자세 복사" title="자세 복사" onClick={() => save(key)}>
+        <button className="icon" aria-label="자세 복사" title="자세 복사" onClick={() => save({ key, row })}>
           <Icon name="dup" />
         </button>
         <button
           className="icon"
           aria-label="붙여넣기"
-          title="붙여넣기"
-          disabled={!copy}
-          onClick={() => copy && change(putPose(c, row, { ...copy, frame }), true)}
+          title={copy?.row ? '붙여넣기 · ' + label(w, copy.row) + ' 줄에만' : '붙여넣기'}
+          disabled={!copy || (!!copy.row && copy.row !== row)}
+          onClick={() => copy && change(putPose(c, row, { ...copy.key, frame }), true)}
         >
           <Icon name="paste" />
         </button>

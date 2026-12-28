@@ -387,6 +387,15 @@ export async function createView(
       highlighted = new Set(group.map((k) => objects.get(k)!.mesh))
       active = selected
       apply(edits)
+      // A number saved by the press that began this drag arrives after the handle took its start.
+      if (handles?.dragging && target) {
+        const start = handles as unknown as Record<'_positionStart' | '_scaleStart', T.Vector3> & {
+          _quaternionStart: T.Quaternion
+        }
+        start._positionStart.copy(target.mesh.position)
+        start._quaternionStart.copy(target.mesh.quaternion)
+        start._scaleStart.copy(target.mesh.scale)
+      }
       draw()
       preview.render(scene, example)
     },

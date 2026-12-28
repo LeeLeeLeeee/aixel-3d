@@ -538,7 +538,10 @@ function Editor({
     const cmd: Command = multiple
       ? { op: 'editMany', id, values: together(model, key, others, value) }
       : { op: 'edit', id, key, value }
-    void run(cmd).finally(() => setPreview(undefined))
+    // A slider pressed while a name or number is saving already shows its own preview.
+    void run(cmd).finally(() =>
+      setPreview((shown) => (shown && Object.keys(shown).some((k) => k in value) ? undefined : shown))
+    )
   }
   useEffect(() => {
     const range = rough.current,

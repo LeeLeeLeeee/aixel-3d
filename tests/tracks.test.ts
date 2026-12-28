@@ -50,6 +50,17 @@ test('꼬리 점을 옮기고 잇는 방법을 바꿔도 다른 줄은 유지한
   }
 })
 
+test('전체 줄에서 자세를 고쳐도 부위마다 정한 잇기는 남는다', () => {
+  const c = easePose(swing(), 'Tail', rowKeys(swing(), 'Tail')[3], 'quick')
+  const key = samplePose(c, 11)
+  const edited = clip.parse(putPose(c, undefined, { ...key, move: { ...key.move, ElbowR: [0, 1, 0] } }))
+  expect(edited.keys.find((k) => k.frame === 11)?.parts).toMatchObject({ Tail: 'quick', Head: 'smooth' })
+  for (let n = 0; n < 24; n++) {
+    expect(samplePose(edited, n).tailTurn).toBe(samplePose(c, n).tailTurn)
+    expect(samplePose(edited, n).turn).toEqual(samplePose(c, n).turn)
+  }
+})
+
 test('끝을 넘는 점을 합쳐도 0으로 복구되고, 반복이면 24컷 전체가 돈다', () => {
   const c = swing()
   c.keys.splice(-1, 0, { ...standingKey(22), tailTurn: 42 })

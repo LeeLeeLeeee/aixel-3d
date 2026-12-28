@@ -147,7 +147,14 @@ function replace(c: Clip, id: Track | undefined, keys: Keyframe[]): Clip {
 
 export function putPose(c: Clip, id: Track | undefined, k: Keyframe, old = k.frame) {
   const keys = rowKeys(c, id)
-  const key = id && !k.parts ? { ...k, ease: keys.findLast((v) => v.frame <= old)!.ease } : k
+  const easeOf = (rows: Keyframe[]) => rows.findLast((v) => v.frame <= old)!.ease
+  let key = k
+  if (id && !k.parts) key = { ...k, ease: easeOf(keys) }
+  // One pose for every part must not flatten the easing each part already has.
+  if (!id && !k.parts && keys.some((v) => v.parts)) {
+    const parts = Object.fromEntries(tracks.map((t) => [t, easeOf(rowKeys(c, t))]))
+    key = new Set(Object.values(parts)).size > 1 ? { ...k, parts } : { ...k, ease: parts.Body }
+  }
   return replace(c, id, setKey({ ...c, keys }, key, old).keys)
 }
 export function easePose(c: Clip, id: Track | undefined, k: Keyframe, ease: Keyframe['ease']) {
