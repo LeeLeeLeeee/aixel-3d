@@ -52,7 +52,7 @@ test('등과 걷는 여울 · 판, 자동 저장, 두 창 잠금과 GLB 저장',
     await expect(label()).toHaveValue('sea.003')
     await label().click()
     await label().fill('등갓')
-    await label().press('Enter')
+    await save('rename.glb')
     await expect(w.locator('.parts option:checked')).toHaveText('등갓')
     await button('되돌리기').click()
     await expect(label()).toHaveValue('sea.003')

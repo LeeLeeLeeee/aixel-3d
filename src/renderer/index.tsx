@@ -63,7 +63,7 @@ function App() {
   const [saved, setSaved] = useState('')
   const [retry, setRetry] = useState(false)
   async function run(cmd: Command) {
-    if (pending) return
+    if (pending) return false
     setPending(cmd.op)
     setError('')
     setSaved('')
@@ -78,8 +78,10 @@ function App() {
       if (result.model || result.library) setModel(result.model)
       if (result.draft && model) setModel({ ...model, draft: result.draft })
       if (result.saved) setSaved(result.saved + ' 저장함')
+      return !result.error
     } catch {
       setError('작업을 마치지 못했습니다. 다시 시도해 주세요.')
+      return false
     } finally {
       setPending(undefined)
     }
@@ -173,7 +175,7 @@ function App() {
 }
 
 const colors = ['#ffbd45', '#ef7720', '#e35037', '#09958d', '#155653', '#fff2c3', '#8d77d4']
-type EditorProps = { model: Model; run: (cmd: Command) => Promise<void>; pending?: string; saved: string }
+type EditorProps = { model: Model; run: (cmd: Command) => Promise<boolean>; pending?: string; saved: string }
 
 function Editor({ model, run, pending, saved }: EditorProps) {
   const { id, name, draft, parts, bytes } = model
@@ -219,6 +221,13 @@ function Editor({ model, run, pending, saved }: EditorProps) {
       picker.onchange = null
     }
   })
+  const rename = useRef<Promise<boolean> | null>(null)
+  async function save() {
+    // Let the click finish before blur makes the editor inert.
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+    if (rename.current && !(await rename.current)) return
+    await run({ op: 'save', id })
+  }
   const saving = pending === 'save'
   return (
     <>
@@ -238,7 +247,7 @@ function Editor({ model, run, pending, saved }: EditorProps) {
           <button aria-label="다시 하기" disabled={!draft.redo} onClick={() => run({ op: 'redo', id })}>
             <Icon name="redo" />
           </button>
-          <button className="primary" disabled={!view || saving} onClick={() => run({ op: 'save', id })}>
+          <button className="primary" disabled={!view || saving} onMouseDown={(e) => e.preventDefault()} onClick={save}>
             <Icon name="save" />
             {saving ? '저장 중…' : 'GLB 저장'}
           </button>
@@ -343,7 +352,11 @@ function Editor({ model, run, pending, saved }: EditorProps) {
               <PartName
                 key={key + ':' + value.label}
                 name={value.label || value.name}
-                rename={(label) => edit({ label })}
+                rename={(label) => {
+                  rename.current = run({ op: 'edit', id, key, value: { label } }).finally(() => {
+                    rename.current = null
+                  })
+                }}
               />
             )}
           </div>
