@@ -141,8 +141,22 @@ export function Send(props: SendProps) {
   return !prop ? <Character key={game.gameId} {...options} /> : <Prop key={game.gameId} {...options} />
 }
 
-function GameScale({ value, saved, apply }: { value?: number; saved?: number; apply: (n: number) => void }) {
-  const [edit, open] = useState<string>()
+// A typed scale that is not applied yet would be left out of the send.
+const unapplied = (edit?: string, value?: number) =>
+  edit !== undefined && Number(edit) !== Number(value?.toFixed(4))
+function GameScale({
+  value,
+  saved,
+  edit,
+  open,
+  apply
+}: {
+  value?: number
+  saved?: number
+  edit?: string
+  open: (edit?: string) => void
+  apply: (n: number) => void
+}) {
   if (edit === undefined)
     return (
       <>
@@ -192,6 +206,7 @@ function GameScale({ value, saved, apply }: { value?: number; saved?: number; ap
           미리 보기에 적용
         </button>
       </div>
+      {unapplied(edit, value) && <small className="occluded">적용하거나 취소하면 보낼 수 있어요.</small>}
     </>
   )
 }
@@ -203,6 +218,7 @@ function edited(area?: Area) {
 type Panel = SendProps & { game: Game; picker: React.ReactNode }
 function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
   const [scale, rebase] = useState(game.scale ?? 64)
+  const [basis, editBasis] = useState<string>()
   const [manual, adjustCells] = useState(edited(game.area))
   const [sentArea, placed] = useState(game.area)
   function block(cells?: Area) {
@@ -284,7 +300,7 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
       <aside>
         <h2>게임에 보낼 소품</h2>
         {picker}
-        <GameScale value={scale} saved={game.scale} apply={rebase} />
+        <GameScale value={scale} saved={game.scale} edit={basis} open={editBasis} apply={rebase} />
         <label className="row">
           한 칸 너비
           <input
@@ -331,9 +347,6 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
             <div className="row">
               막는 영역<b>{area?.cells.join(' × ')}칸</b>
             </div>
-            {shifts && (
-              <small className="occluded">방에 놓은 그림이 {shifts} 밀려요. 방에서 다시 맞춰 주세요.</small>
-            )}
             <small className="hint" tabIndex={0} title="바닥 격자의 가장자리를 끌어 바꿀 수 있어요.">
               격자 크기 조절 안내
             </small>
@@ -356,6 +369,9 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
               숨긴 부위 {hidden}개도 게임에 함께 보내요.
             </small>
           )}
+          {shifts && (
+            <small className="occluded">방에 놓은 그림이 {shifts} 밀려요. 방에서 다시 맞춰 주세요.</small>
+          )}
           {message && p && <small>{message}</small>}
           <small>
             {done && saved.includes('보냄') && (
@@ -369,7 +385,7 @@ function Prop({ slot, hidden, game, model, picker, send, saved }: Panel) {
           {slot && createPortal(
             <button
               className="primary"
-              disabled={!p}
+              disabled={!p || unapplied(basis, scale)}
               onClick={async () => {
                 if (!p || !result || !area) return
                 const picture = manual ? blockCells(result, area) : p
@@ -456,6 +472,7 @@ function Character({
   const [error, fail] = useState('')
   const [playing, play] = useState(true)
   const [zoom, magnify] = useState(1)
+  const [basis, editBasis] = useState<string>()
   const [cut, select] = useState(0)
   const [done, finish] = useState(false)
   const { view, pixels, count, idle } = settings
@@ -554,6 +571,8 @@ function Character({
         <GameScale
           value={settings.scale ?? row?.scale}
           saved={game.scale}
+          edit={basis}
+          open={editBasis}
           apply={(n) =>
             set({ ...settings, scale: n, pixels: undefined, percent: row?.percent ?? settings.percent })
           }
@@ -671,7 +690,11 @@ function Character({
             <ImportHint resend={game.percent !== undefined && !done} />
           </small>
           {slot && createPortal(
-            <button className="primary" disabled={!row} onClick={async () => row && finish(await send(row))}>
+            <button
+              className="primary"
+              disabled={!row || unapplied(basis, settings.scale ?? row.scale)}
+              onClick={async () => row && finish(await send(row))}
+            >
               게임에 보내기
             </button>,
             slot

@@ -171,7 +171,7 @@ test('등과 걷는 여울 · 판, 자동 저장, 두 창 잠금과 GLB 저장',
   }
 })
 
-test('만든 모델 · 묶음과 부위 선택, 표면 바꾸기, 다시 연 제안의 비교와 적용', async ({}, info) => {
+test('새 모델 부탁 · 접어도 남고 실패하면 남고 만들면 비운다', async ({}, info) => {
   const root = info.outputPath('created')
   mkdirSync(root, { recursive: true })
   const lib = new Library(root, true)
@@ -198,6 +198,43 @@ test('만든 모델 · 묶음과 부위 선택, 표면 바꾸기, 다시 연 제
     await btn('새 모델').click()
     await expect(w.getByLabel('만들 모습')).toHaveValue('파란 장화를 신은 담비')
     await expect(surface).toHaveValue('flat')
+    // A finished request must not wait in the box to be sent again.
+    await app.evaluate(({ ipcMain }) => {
+      let tries = 0
+      ipcMain.removeHandler('studio')
+      ipcMain.handle('studio', (_, cmd) =>
+        cmd.op !== 'make' ? {} : tries++ ? { model: { id: 9, name: '새 담비' } } : { error: '답이 없어요.' }
+      )
+    })
+    await btn('모델 만들기').click()
+    await expect(w.getByRole('alert')).toContainText('답이 없어요.')
+    await expect(w.getByLabel('만들 모습')).toHaveValue('파란 장화를 신은 담비')
+    await btn('모델 만들기').click()
+    await expect(w.getByText('새 담비 만들었어요')).toBeVisible()
+    await expect(w.getByLabel('만들 모습')).toHaveValue('')
+  } finally {
+    await app.close()
+  }
+})
+
+test('만든 모델 · 묶음과 부위 선택, 표면 바꾸기, 다시 연 제안의 비교와 적용', async ({}, info) => {
+  const root = info.outputPath('created')
+  mkdirSync(root, { recursive: true })
+  const lib = new Library(root, true)
+  try {
+    const { first, next } = created()
+    lib.create(first)
+    const { id } = lib.create(first)
+    lib.propose(id, 1, next)
+  } finally {
+    lib.close()
+  }
+  const app = await electron.launch({ args: ['.', '--user-data-dir=' + info.outputPath('profile')] })
+  try {
+    const w = await app.firstWindow()
+    const btn = (name: string) => w.getByRole('button', { name, exact: true })
+    await choose(app, root)
+    await btn('보관함 열기').click()
     const previews = w.locator('.asset img[src]')
     await expect(previews).toHaveCount(2)
     const image = await previews.last().getAttribute('src')
@@ -544,6 +581,11 @@ test('보내기 · 첫 방향 대기부터 네 방향 모두 배경이 투명하
     await btn('3배').click()
     await expect.poll(async () => (await frame.boundingBox())?.width).toBe(width * 3)
     await expect(w.locator('header').getByRole('button', { name: '게임에 보내기' })).toBeInViewport()
+    await btn('기준 정하기').click()
+    await expect(btn('게임에 보내기')).toBeEnabled()
+    await w.getByLabel('게임 기준').fill('150')
+    await expect(btn('게임에 보내기')).toBeDisabled()
+    await btn('취소').click()
     await btn('게임에 보내기').click()
     await expect(w.locator('.stats')).toContainText('1판 보냄')
     const exports = join(root, 'exports')

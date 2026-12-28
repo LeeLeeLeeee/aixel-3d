@@ -6,7 +6,7 @@ import { useMemo, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { APP_NAME } from '../shared/name'
 import { type Command, type Change, type LibraryView, type Model, type Run } from '../shared/studio'
-import { Ask, Elapsed } from './Ask'
+import { Ask, clearDraft, Elapsed } from './Ask'
 import { PartName } from './PartName'
 import { family, type Pose } from '../shared/shapes'
 import type { Inspection } from './inspect'
@@ -39,9 +39,12 @@ function Brand() {
   )
 }
 
+const newModelDraft = (path: string) => 'new-model:' + path
+
 function App() {
   const [library, setLibrary] = useState<LibraryView>()
   const [creating, newModel] = useState(false)
+  const [made, countMade] = useState(0)
   const [floor, showFloor] = useState(false)
   const [model, setModel] = useState<Model>()
   const [pending, setPending] = useState<Command['op']>()
@@ -69,6 +72,11 @@ function App() {
         return false
       }
       if (!result.model && !result.draft) return false
+      if (cmd.op === 'make' && library) {
+        // The request is done. Left in the box, it would be sent again by mistake.
+        clearDraft(newModelDraft(library.path))
+        countMade((n) => n + 1)
+      }
       if (result.library) setLibrary(result.library)
       if (id)
         setModel((current) =>
@@ -253,8 +261,8 @@ function App() {
                   </div>
                   {creating && (
                     <Ask
-                      key={library.path}
-                      draftKey={'new-model:' + library.path}
+                      key={library.path + made}
+                      draftKey={newModelDraft(library.path)}
                       busy={!!job}
                       submit={(request, smooth) => run({ op: 'make', request, smooth })}
                     />

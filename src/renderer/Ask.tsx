@@ -24,6 +24,11 @@ export function Elapsed() {
   return <span>{progress?.stage ?? 'AI에 요청 중'} · {elapsed}초 · {last ? `마지막 응답 ${new Date(last).toTimeString().slice(0, 8)}` : '첫 응답 대기 중'}</span>
 }
 
+export function clearDraft(key: string) {
+  sessionStorage.removeItem(key)
+  sessionStorage.removeItem(key + ':flat')
+}
+
 export function Ask({
   busy,
   submit,
