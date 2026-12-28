@@ -95,7 +95,8 @@ export function png(c: HTMLCanvasElement) {
 export async function photograph(
   model: Model,
   { view, count, idle, pixels, referenceHeight = 192, percent = 100, scale: fixed, gameId, version }: Settings,
-  signal: AbortSignal
+  signal: AbortSignal,
+  onShot: (dir: Direction, name: string) => void
 ) {
   const w = model.draft.walk!
   const { scene, objects, apply } = await modelScene(model.bytes, true)
@@ -271,6 +272,8 @@ export async function photograph(
     const previews = []
     for (const dir of directions) {
       for (const motion of motions) {
+        signal.throwIfAborted()
+        onShot(dir, motion.name)
         const sheet = canvas(width * motion.count, height)
         const blocked: number[] = []
         const blockers = new Set<string>()

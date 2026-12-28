@@ -478,6 +478,7 @@ function Character({
   const { view, pixels, count, idle } = settings
   useEffect(() => onSideGame(view === 'side'), [onSideGame, view])
   const [restart, replay] = useState(0)
+  const [shot, setShot] = useState('')
   const [motion, switchTo] = useState<Pictures['motions'][number]['name']>('걷기')
   const current = preview?.pictures.motions.find((m) => m.name === motion)
   const walk = model.draft.walk!
@@ -485,6 +486,7 @@ function Character({
     const controller = new AbortController()
     const { signal } = controller
     show(undefined)
+    setShot('')
     fail('')
     finish(false)
     select(0)
@@ -494,7 +496,7 @@ function Character({
     }
     const timer = setTimeout(
       () =>
-        photograph(model, settings, signal).then(
+        photograph(model, settings, signal, (dir, name) => setShot(`${labels[dir]} · ${name} 찍는 중…`)).then(
           (result) => {
             if (signal.aborted) return
             switchTo((name) => (result.pictures.motions.some((m) => m.name === name) ? name : '걷기'))
@@ -729,7 +731,7 @@ function Character({
           </div>
         </div>
         {!row || !preview ? (
-          <p>{error || '방향마다 걷는 모습을 찍고 있어요…'}</p>
+          <p>{error || shot || '촬영을 준비하고 있어요…'}</p>
         ) : (
           <>
             <div className={'sheets ' + view}>
