@@ -1,5 +1,6 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three'
 import { z } from 'zod'
+import { family } from './shapes'
 import type { Part, Edits } from './studio'
 
 export const joints = [
@@ -48,7 +49,7 @@ export type Walk = z.infer<typeof walk>
 export const frames = 24
 export const sides = ['L', 'R'] as const
 const paw = /발(?!톱|가락)|다리/
-export function suggest(parts: Part[], edits: Edits): Walk | undefined {
+export function suggest(parts: Part[], edits: Edits, contacts?: ReadonlyMap<string, string[]>): Walk | undefined {
   const roots = parts.filter((p) => p.shape?.parent === 0)
   const label = (p: Part) => p.shape?.group || p.name
   const body = roots.find((p) => /몸|우비|코트|상의|옷/.test(label(p)))
@@ -128,7 +129,7 @@ export function suggest(parts: Part[], edits: Edits): Walk | undefined {
   }
   // A leg left on the body would slide. Six-legged models stay props.
   if (four && roots.some((p) => links[p.key] === 'Body' && /(발|다리)$/.test(label(p)))) return
-  return bind(
+  const w = bind(
     {
       rest,
       links,
@@ -144,6 +145,18 @@ export function suggest(parts: Part[], edits: Edits): Walk | undefined {
     },
     parts
   )
+  if (!contacts) return w
+  // Only infer unassigned ornaments above the neck. A whole sprout follows its stem.
+  const shapes = parts.map((p) => p.shape!)
+  const heads = new Set(parts.filter((p) => w.links[p.key] === 'Head').map((p) => p.key))
+  for (const root of roots) {
+    if (root === body || w.links[root.key] !== 'Body' || pose(root).at[1] <= rest.Head[1]) continue
+    const ids = family(shapes, root.shape!.id)
+    const group = parts.filter((p) => ids.has(p.shape!.id))
+    if (!group.some((p) => contacts.get(p.key)?.some((key) => heads.has(key)))) continue
+    for (const p of group) w.links[p.key] = 'Head'
+  }
+  return w
 }
 
 // Preserve explicit assignments by key. New details follow their parent.

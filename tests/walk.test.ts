@@ -12,6 +12,39 @@ import { readGlb } from '../src/core/glb'
 import { Library } from '../src/core/library'
 import { created, mannequin, proposal } from './created'
 
+test('목 위에서 머리에 닿은 묶음만 처음에 머리로 연결하고, 이미 정한 관절은 보존한다', () => {
+  const parts = mannequin()
+  for (const [name, y] of [
+    ['새싹', 2],
+    ['잎', 2.2],
+    ['단추', 0.2],
+    ['장식', 2]
+  ] as const) {
+    const id = parts.length + 1
+    const shape = {
+      ...parts[0].shape,
+      id,
+      name,
+      group: name,
+      parent: id === 9 ? 8 : 0
+    }
+    shape.at = [0, y, 0]
+    parts.push({ ...parts[0], shape, key: 'Part_' + id, name })
+  }
+  const contacts = new Map([
+    ['Part_8', ['Part_1']],
+    ['Part_10', ['Part_1']]
+  ])
+  const saved = suggest(parts, {})!
+  expect(suggest(parts, {}, contacts)?.links).toMatchObject({
+    Part_8: 'Head',
+    Part_9: 'Head',
+    Part_10: 'Body',
+    Part_11: 'Body'
+  })
+  expect(bind(saved, parts).links.Part_8).toBe('Body')
+})
+
 test('딛는 동안 양발은 눈금과 같은 속도로 움직이고 첫 자세로 돌아온다', () => {
   const w = proposal()
   for (let i = 0; i < frames; i++) {

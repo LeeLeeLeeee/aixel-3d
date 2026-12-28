@@ -351,10 +351,11 @@ function Editor({
   const [tab, open] = useState('model')
   const motion = tab === 'motion' || tab === 'sway' || tab === 'face' || tab === 'item'
   const [reason, openReason] = useState(fresh)
+  const [report, setReport] = useState<Inspection>()
   const walking = useMemo(() => {
-    const candidate = draft.walk ?? suggest(parts, draft.edits)
+    const candidate = draft.walk ?? suggest(parts, draft.edits, report?.contacts)
     return model.prop && !candidate?.quadruped ? undefined : candidate
-  }, [draft, parts, model.prop])
+  }, [draft, parts, model.prop, report])
   const canSend = !!draft.walk || (model.prop !== false && !!model.creation && (!walking || !!walking.quadruped))
   const sending = tab === 'send' && canSend
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -363,7 +364,6 @@ function Editor({
   const [view, setView] = useState<Awaited<ReturnType<typeof createView>>>()
   const [failure, setFailure] = useState('')
   const { key, group } = selection
-  const [report, setReport] = useState<Inspection>()
   const [mode, setMode] = useState<Mode | null>(null)
   const [asking, setAsking] = useState(false)
   const busy = pending === 'revise'
@@ -484,7 +484,11 @@ function Editor({
               모델
             </button>
             {walking && (
-              <button aria-pressed={motion} onClick={() => open('motion')}>
+              <button
+                aria-pressed={motion}
+                disabled={!draft.walk && !!model.creation && !report}
+                onClick={() => open('motion')}
+              >
                 동작
               </button>
             )}
