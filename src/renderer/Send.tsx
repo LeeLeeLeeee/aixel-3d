@@ -451,6 +451,7 @@ function Character({ onSideGame, game, picker, model, send, saved, onItem, onFac
   const selected = preview?.previews.filter((p) => p.name === motion)
   const warning =
     preview?.previews.find((p) => p.below.length && p.name === motion) ?? preview?.previews.find((p) => p.below.length)
+  const sideJumps = view === 'side' ? [] : (model.draft.clips ?? []).filter((c) => c.basis === '옆뷰 점프')
   const blocked = selected?.filter((p) => p.blocked.length)
   return (
     <main className="sending">
@@ -593,6 +594,11 @@ function Character({ onSideGame, game, picker, model, send, saved, onItem, onFac
                 </div>
               ))}
             </div>
+            {sideJumps.length > 0 && (
+              <div className="occluded">
+                {sideJumps.map((c) => c.name).join(', ')} · 옆뷰용이라 이 시점에서는 떠오르지 않아요
+              </div>
+            )}
             {warning && (
               <div className="occluded">
                 바닥 아래

@@ -99,8 +99,9 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
     matrices.Tail = matrices.Tail.clone().multiply(transform(rest('Body'), rest('Body'), undo))
   }
   if (key.tailTurn || key.tailLift) {
-    const rad = Math.PI / 180
-    const rotate = new Quaternion().setFromEuler(new Euler((key.tailLift ?? 0) * rad, (key.tailTurn ?? 0) * rad, 0))
+    // Multiply before dividing. The other order rounds differently and changes the bytes of older exports.
+    const rad = (degrees = 0) => (degrees * Math.PI) / 180
+    const rotate = new Quaternion().setFromEuler(new Euler(rad(key.tailLift), rad(key.tailTurn), 0))
     matrices.Tail = matrices.Tail.clone().multiply(transform(rest('Tail'), rest('Tail'), rotate))
   }
   const crown = Math.max(rest('Head').y, ...ends.filter((o) => w.links[o.key] === 'Head').map((o) => o.top))

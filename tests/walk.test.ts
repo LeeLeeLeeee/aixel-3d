@@ -204,8 +204,8 @@ test('고친 부위의 새 자식은 부모를 따르고 판별 관절과 동작
   }
 })
 
-test.each([2, 3, 4, 5, 6, 7, 8, 9])(
-  '형식 %i 보관함은 읽을 때 그대로 두고 첫 수정 때 10으로 올려 관절과 걷기를 따로 저장한다',
+test.each([2, 3, 4, 5, 6, 7, 8, 9, 10])(
+  '형식 %i 보관함은 읽을 때 그대로 두고 첫 수정 때 11로 올려 관절과 걷기를 따로 저장한다',
   (version) => {
     const dir = mkdtempSync(join(tmpdir(), 'upgrade-'))
     const file = join(dir, 'aixel-3d.sqlite')
@@ -230,7 +230,7 @@ test.each([2, 3, 4, 5, 6, 7, 8, 9])(
       next.change({ op: 'version', id })
       next.close()
       const db = new DatabaseSync(file)
-      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(10)
+      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(11)
       const h = JSON.parse(String(db.prepare('SELECT history FROM models').get()?.history))
       const step = h.versions[1]
       expect(step.rig).toMatchObject({ rest: proposal().rest, links: { Part_1: 'Head' } })

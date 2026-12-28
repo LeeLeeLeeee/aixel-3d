@@ -223,7 +223,9 @@ function Gallery({
             '손 흔들기': '몸 기울기'
           }
           const note =
-            (amount < 1 ? reduction[kind] + ' 줄임 · ' : '') +
+            (amount < 1
+              ? (basis === '옆뷰 점프' && !w.quadruped ? '다리 당김과 몸 기울기' : reduction[kind]) + ' 줄임 · '
+              : '') +
             (fewest ? '표시한 컷을 확인하세요' : amount < 1 ? '몸과 옷에 맞췄어요' : '')
           return { kind, clip: best, note, times: gestureTimes(best) }
         }),
@@ -1063,7 +1065,8 @@ export function Motion({
             clips={clips}
             choose={async (rows) => {
               const all = [...clips]
-              for (const { clip: c } of rows) {
+              const notes: string[] = []
+              for (const { clip: c, note } of rows) {
                 let name = c.name
                 for (
                   let i = 2;
@@ -1073,16 +1076,12 @@ export function Motion({
                 )
                   name = c.name + ' ' + i
                 all.push({ ...c, name, origin: newClip(name, all).origin })
+                if (note) notes.push(rows.length > 1 ? name + ': ' + note : note)
               }
               if (!(await saveClips(all))) return
               start(undefined)
               switchMotion(all[clips.length].name)
-              notify(
-                rows
-                  .map((r) => r.note)
-                  .filter(Boolean)
-                  .join(' · ')
-              )
+              notify(notes.join(' / '))
               play(true)
             }}
           />
