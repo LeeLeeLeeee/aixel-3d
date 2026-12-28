@@ -307,6 +307,7 @@ export function Motion({ model, initial, save }: Props) {
               ))}
             <small>{links.includes('Tail') ? '머리와 꼬리가' : '머리가'} 몸을 따라옵니다.</small>
             <hr />
+            {links.includes('Hem') && <small>옷 뚫림은 다리와 발의 꼭짓점, 팔과 손의 중심만 검사해요.</small>}
             {issues.length ? (
               <button
                 className="warning"

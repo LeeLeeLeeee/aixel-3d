@@ -40,6 +40,21 @@ test('딛는 동안 양발은 눈금과 같은 속도로 움직이고 첫 자세
     expect(joint.matrix.elements).toEqual(still.Body.matrix.elements)
 })
 
+test('새 우비 걷기만 팔을 벌리고, 팔 흔들기를 끄면 원래대로 내린다', () => {
+  const w = proposal()
+  w.rest.ArmL[0] = -0.5
+  w.rest.ArmR[0] = 0.5
+  expect(proposal('몸통').armSpread).toBe(0)
+  for (const arm of ['ArmL', 'ArmR'] as const) {
+    const end = new Vector3(...w.rest[arm])
+    end.y -= 0.5
+    const reach = (settings: typeof w) => Math.abs(end.clone().applyMatrix4(sample(settings, 0)[arm].matrix).x)
+    expect(reach(w)).toBeGreaterThan(0.64)
+    expect(reach({ ...w, armSpread: undefined })).toBeCloseTo(0.5)
+    expect(reach({ ...w, swing: 0 })).toBeCloseTo(0.5)
+  }
+})
+
 test('옷이 없으면 옷자락을 연결하지 않고, 우비가 있으면 첫 컷과 끝 컷의 장화 뚫림을 짚는다', () => {
   expect(Object.values(proposal('몸통').links)).not.toContain('Hem')
   const w = proposal()

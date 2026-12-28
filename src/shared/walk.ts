@@ -36,6 +36,7 @@ export const walk = z.object({
   links: z.record(z.string().regex(/^Part_\d+$/), z.enum(joints)),
   stride: z.number().min(0.1).max(2),
   rate: z.number().min(1).max(4),
+  armSpread: z.number().min(0).max(0.3).optional(),
   swing: z.number().min(0).max(1.2),
   rise: z.number().min(0).max(0.3),
   sway: z.number().min(0).max(0.22),
@@ -81,7 +82,8 @@ export function suggest(parts: Part[], edits: Edits): Walk | undefined {
   }
   for (const side of sides) {
     const which = roots.filter((p) => (side === 'L' ? /왼/ : /오른/).test(label(p)))
-    const foot = which.find((p) => /장화|신발|구두|(?<!앞)발$|부츠/.test(label(p))) ?? which.find((p) => /다리/.test(label(p)))
+    const foot =
+      which.find((p) => /장화|신발|구두|(?<!앞)발$|부츠/.test(label(p))) ?? which.find((p) => /다리/.test(label(p)))
     const arm = which.find((p) => /팔|소매/.test(label(p)))
     if (!foot || !arm) return
     const a = pose(arm),
@@ -100,7 +102,18 @@ export function suggest(parts: Part[], edits: Edits): Walk | undefined {
     }
   }
   return bind(
-    { rest, links, stride: 0.78, rate: 2.5, swing: 0.56, rise: 0.14, sway: 0.11, follow: 1, flare: 0.28 },
+    {
+      rest,
+      links,
+      armSpread: links[body.key] === 'Hem' ? 0.3 : 0,
+      stride: 0.78,
+      rate: 2.5,
+      swing: 0.56,
+      rise: 0.14,
+      sway: 0.11,
+      follow: 1,
+      flare: 0.28
+    },
     parts
   )
 }
@@ -181,7 +194,9 @@ export function sample(w: Walk, phase: number) {
     const lift = Math.max(0, -Math.sin(2 * Math.PI * u)) ** 2
     const arm = `Arm${s}` as const,
       elbow = `Elbow${s}` as const
-    pose(arm, offset(w, arm), w.swing * c)
+    // Leave saved walks unchanged. Bring the arms back to rest when swing is zero.
+    const spread = Math.min(w.armSpread ?? 0, w.swing) * Math.sign(w.rest[arm][0] - w.rest.Body[0])
+    pose(arm, offset(w, arm), w.swing * c, 0, spread)
     pose(elbow, offset(w, elbow), -w.swing * (0.36 - 0.3 * c))
     const hip = `Hip${s}` as const,
       knee = `Knee${s}` as const
