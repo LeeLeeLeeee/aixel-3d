@@ -1,4 +1,5 @@
 import { Box3, Mesh, Ray, Raycaster, Triangle, Vector2, Vector3, type Camera } from 'three'
+import type { Part } from '../shared/studio'
 
 export function surface(mesh: Mesh) {
   const { index, attributes } = mesh.geometry
@@ -69,6 +70,17 @@ export function inspect(meshes: Mesh[], eyes: string[], camera: Camera) {
   for (const id of attached) for (const other of contacts.get(id)!) attached.add(other)
   const detached = parts.map((p) => p.key).filter((k) => !attached.has(k))
   return { detached, contacts, blockers: eyeBlockers(meshes, eyes, camera) }
+}
+
+export function ancestors(parts: Part[], key: string) {
+  const keys: string[] = []
+  let part = parts.find((p) => p.key === key)
+  while (part?.shape?.parent) {
+    const id = part.shape.parent
+    part = parts.find((p) => p.shape?.id === id)
+    if (part) keys.push(part.key)
+  }
+  return keys
 }
 
 export function eyeBlockers(meshes: Mesh[], eyes: string[], camera: Camera, checkUpper = false) {

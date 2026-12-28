@@ -3,7 +3,7 @@ import { angle, views, type Direction, type Pictures } from '../shared/pictures'
 import type { Model } from '../shared/studio'
 import { rig } from './pose'
 import { dispose, modelScene } from './view'
-import { eyeBlockers } from './inspect'
+import { ancestors, eyeBlockers } from './inspect'
 
 export type Settings = Pick<Pictures, 'view' | 'count'> & { pixels: number }
 function canvas(width: number, height: number) {
@@ -33,10 +33,11 @@ export async function photograph(model: Model, { view, count, pixels }: Settings
     scene.updateMatrixWorld()
     const meshes = Array.from(objects.values(), (o) => o.mesh)
     const eyes = model.parts.filter((p) => p.shape?.eye).map((p) => p.key)
-    const visible = meshes.filter((mesh) => {
-      const parent = model.parts.find((part) => part.key === mesh.name)?.shape?.parent
-      return eyes.includes(mesh.name) || !eyes.includes('Part_' + parent)
-    })
+    const above = new Map(eyes.map((key) => [key, ancestors(model.parts, key)]))
+    // Highlights belong to the eye at any depth. The face an eye sits on hides it only by turning away.
+    const visible = meshes.filter((mesh) => !ancestors(model.parts, mesh.name).some((key) => eyes.includes(key)))
+    const covers = () =>
+      eyes.flatMap((key) => eyeBlockers(visible, [key], camera, true).filter((hit) => !above.get(key)!.includes(hit)))
     const { pose } = rig(meshes)
     const directions = views[view].directions
     const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000)
@@ -99,7 +100,7 @@ export async function photograph(model: Model, { view, count, pixels }: Settings
           turn(dir, i)
           renderer.setViewport(j * width * factor, 0, width * factor, height * factor)
           renderer.render(scene, camera)
-          const hits = dir.startsWith('s') ? eyeBlockers(visible, eyes, camera, true) : []
+          const hits = dir.startsWith('s') ? covers() : []
           if (hits.length) blocked.push(i)
           for (const key of hits) blockers.add(key)
         }

@@ -3,12 +3,12 @@ import { frames, hemWeight, sample, sides, type Walk } from '../shared/walk'
 import { inside, surface } from './inspect'
 
 // Try the widest measured step first, with the least fabric expansion that clears all 24 poses.
-export function firstWalk(w: Walk, check: (candidate: Walk) => Issue[]) {
+export function firstWalk(w: Walk, check: (candidate: Walk, first: boolean) => Issue[]) {
   const skirt = Object.values(w.links).includes('Hem')
   for (const stride of [1.16, 1.08, 1, 0.88, w.stride]) {
     for (const flare of skirt ? [w.flare, 0.42, 0.56] : [w.flare]) {
       const candidate = { ...w, stride, flare }
-      if (!check(candidate).length) return candidate
+      if (!check(candidate, true).length) return candidate
     }
   }
   return w
@@ -56,15 +56,17 @@ export function rig(meshes: Mesh[]) {
     }
     return tracks
   }
-  function check(w: Walk) {
+  // What the coat covers at rest depends only on the links, so every stride and flare shares it.
+  let known: { links: string; coat?: ReturnType<typeof surface>; probes: Probe[] } | undefined
+  function probing(w: Walk) {
+    const links = JSON.stringify(w.links)
+    if (known?.links === links) return known
     pose(w)
     for (const { mesh } of parts) mesh.updateMatrixWorld(true)
     const cloth = parts.filter((p) => w.links[p.mesh.name] === 'Hem')
     const shells = cloth.map((p) => surface(p.mesh))
     const coat = shells.sort((a, b) => b.box.getSize(body).length() - a.box.getSize(point).length())[0]
-    const legs = parts.filter((p) => /^(Hip|Knee)/.test(w.links[p.mesh.name]))
     const limbs = parts.filter((p) => /^(Hip|Knee|Arm|Elbow)/.test(w.links[p.mesh.name]))
-    const margin = Math.abs(w.rest.Body[1]) * 0.005
     const probes = coat
       ? limbs.map(({ mesh, rest }) => {
           // Flat faces repeat every corner. Test each place once.
@@ -74,6 +76,14 @@ export function rig(meshes: Mesh[]) {
           return { mesh, rest, covered, attached: covered.some(Boolean) }
         })
       : []
+    known = { links, coat, probes }
+    return known
+  }
+  // Trying a candidate only needs to know whether anything is wrong. Stop at the first issue.
+  function check(w: Walk, first = false) {
+    const { coat, probes } = probing(w)
+    const legs = parts.filter((p) => /^(Hip|Knee)/.test(w.links[p.mesh.name]))
+    const margin = Math.abs(w.rest.Body[1]) * 0.005
     const issues: Issue[] = []
     // Without a foot there is nothing to measure. Do not let that pass.
     for (const side of sides)
@@ -84,6 +94,7 @@ export function rig(meshes: Mesh[]) {
           text: (side === 'L' ? '왼발' : '오른발') + '에 연결한 부위 없음'
         })
     for (let frame = 0; frame < frames; frame++) {
+      if (first && issues.length) break
       const tracks = pose(w, frame / frames)!
       for (const side of sides) {
         const low = new Vector3(0, Infinity, 0)
@@ -99,10 +110,11 @@ export function rig(meshes: Mesh[]) {
         if (low.y < -margin || (planted && low.y > margin && isFinite(low.y)))
           issues.push({ frame, at: low, text: (side === 'L' ? '왼발' : '오른발') + (low.y < 0 ? ' 바닥 아래' : ' 뜸') })
       }
-      if (!coat) continue
+      if (!coat || (first && issues.length)) continue
       const shell = surface(meshes.find((m) => m.name === coat.key)!)
       const inv = tracks.Body.matrix.clone().invert()
       for (const { mesh, rest, covered, attached } of probes) {
+        if (first && issues.length) break
         const joint = w.links[mesh.name]
         // Exclude the open bottom and the seams already present in the rest pose.
         for (const [i, p] of rest.entries()) {
@@ -121,3 +133,4 @@ export function rig(meshes: Mesh[]) {
   return { pose, check }
 }
 export type Issue = { frame: number; at: Vector3; text: string; key?: string }
+type Probe = { mesh: Mesh; rest: Vector3[]; covered: boolean[]; attached: boolean }

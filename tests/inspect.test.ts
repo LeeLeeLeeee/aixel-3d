@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { BoxGeometry, type BufferGeometry, Mesh, OrthographicCamera, SphereGeometry } from 'three'
-import { eyeBlockers, inspect } from '../src/renderer/inspect'
+import { ancestors, eyeBlockers, inspect } from '../src/renderer/inspect'
+import { mannequin } from './created'
 
 function box(name: string, x: number, z: number, size = 1) {
   const mesh = new Mesh<BufferGeometry>(new BoxGeometry(size, size, size))
@@ -41,4 +42,11 @@ test('보내기에서는 눈 중심을 비켜 눈 위쪽만 덮는 챙도 알린
   brim.updateMatrixWorld()
   expect(eyeBlockers([eye, brim], ['눈'], camera)).toEqual([])
   expect(eyeBlockers([eye, brim], ['눈'], camera, true)).toEqual(['모자챙'])
+})
+
+test('반짝임 위의 반짝임도 눈에 딸린 부위로 찾는다', () => {
+  const [head, eye, shine, dot] = mannequin().map((p, i) => ({ ...p, shape: { ...p.shape, parent: i } }))
+  const parts = [head, eye, shine, dot]
+  expect(ancestors(parts, dot.key)).toEqual([shine.key, eye.key, head.key])
+  expect(ancestors(parts, head.key)).toEqual([])
 })

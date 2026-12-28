@@ -176,3 +176,18 @@ test('새 걸음은 검사에 통과한 가장 넓은 보폭과 그때 가장 �
   const plain = proposal('몸통')
   expect(firstWalk(plain, () => [])).toEqual({ ...plain, stride: 1.16 })
 })
+
+test('걸음을 고를 때는 문제가 나온 컷에서 멈추고, 통과 여부는 전체 검사와 같다', () => {
+  const w = proposal()
+  const boots = ['Part_5', 'Part_6'].map((name, i) => {
+    const mesh = new Mesh(new BoxGeometry(0.2, 0.2, 0.3))
+    mesh.name = name
+    mesh.position.set(i ? 0.2 : -0.2, 0.4, 0)
+    mesh.updateMatrixWorld()
+    return mesh
+  })
+  const { check } = rig(boots)
+  const all = check(w)
+  expect(all.some((i) => i.frame > 0)).toBe(true)
+  expect(check(w, true)).toEqual(all.filter((i) => i.frame === 0))
+})
