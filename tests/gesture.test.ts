@@ -1,5 +1,6 @@
 import { measureGrips } from '../src/renderer/grips'
-import { pinHand, poseAt, rotateHold, setHold, solve } from '../src/shared/solve'
+import { editable, gripRotation, pinHand, poseAt, rotateHold, setHold, solve } from '../src/shared/solve'
+import { putPose } from '../src/shared/tracks'
 import { pairGesture, newClip, standingKey, type Clip } from '../src/shared/gesture'
 import * as T from 'three'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -350,4 +351,64 @@ test('고정 구간 양쪽에서 179도와 -179도 사이를 짧게 잇는다', 
     expect(a.angleTo(b)).toBeCloseTo(Math.PI / 90, 6)
     expect(q.angleTo(a) + q.angleTo(b)).toBeCloseTo(a.angleTo(b), 6)
   }
+})
+
+test('몸을 돌리고 늘여도 고정한 팔은 팔꿈치에서 벌어지지 않는다', () => {
+  const { stage, walk } = actor()
+  const c: Clip = {
+    ...newClip('막기'), follow: 0, strike: 11,
+    keys: [standingKey(0), { ...standingKey(9), stretch: 1.05, turn: { Body: [0, -0.3, 0] } },
+      { ...standingKey(15), stretch: 0.95, turn: { Body: [0, 1.5, 0] } }, standingKey(23)]
+  }
+  const pinned = pinHand(walk, stage.ends, c, 'ElbowL', 9)
+  for (let i = 5; i <= 18; i += 0.5) {
+    const { matrices } = solve(walk, stage.ends, poseAt(walk, pinned, i, stage.ends))
+    const elbow = (joint: 'ArmL' | 'ElbowL') => new T.Vector3(...walk.rest.ElbowL).applyMatrix4(matrices[joint])
+    expect(elbow('ArmL').distanceTo(elbow('ElbowL'))).toBeLessThan(0.05 * walk.rest.Body[1])
+  }
+})
+
+test('고정 구간 옆 컷에서 머리를 고쳐도 손과 든 물건은 그대로다', () => {
+  const { stage, walk } = actor()
+  const c: Clip = {
+    ...newClip('막기'), follow: 0, strike: 11, item: { ...letter, hand: 'left' },
+    keys: [{ ...standingKey(0), ease: 'even' },
+      { ...standingKey(11), ease: 'even', move: { ElbowL: [0, 0.2, 0.3] }, turn: { Body: [0, 1.2, 0], ElbowL: [0.3, 0.4, 0] } },
+      standingKey(23)]
+  }
+  const pinned = pinHand(walk, stage.ends, c, 'ElbowL', 11)
+  const read = (clip: Clip, i: number) => [
+    new T.Quaternion().setFromRotationMatrix(solve(walk, stage.ends, poseAt(walk, clip, i, stage.ends)).matrices.ElbowL),
+    gripRotation(walk, clip, 'ElbowL', i)
+  ]
+  for (const frame of [9, 18]) {
+    const key = editable(walk, pinned, frame, 'Head', stage.ends)
+    const next = putPose(pinned, undefined, { ...key, turn: { ...key.turn, Head: [0, 0.3, 0] } })
+    expect(poseAt(walk, next, frame).turn.Head).toEqual([0, 0.3, 0])
+    read(next, frame).forEach((q, j) => expect(q.angleTo(read(pinned, frame)[j])).toBeLessThan(1e-6))
+    const own = putPose(pinned, 'ElbowL', editable(walk, pinned, frame, undefined, stage.ends))
+    expect(read(own, frame)[0].angleTo(read(pinned, frame)[0])).toBeLessThan(1e-6)
+    expect(poseAt(walk, own, frame).move.ElbowL).toEqual(poseAt(walk, pinned, frame).move.ElbowL)
+  }
+})
+
+test('때리기가 아닌 동작에서 던진 물건도 고정한 동안 몸통을 따르고 놓은 뒤에는 돌지 않는다', () => {
+  const { stage, walk, pose } = actor()
+  const c: Clip = {
+    ...newClip('던지기'), follow: 0, item: { ...letter, hand: 'left', start: 0, release: 13, tail: 5 },
+    keys: [standingKey(0), { ...standingKey(9), move: { ElbowL: [0, 0.2, 0.3] } },
+      { ...standingKey(16), turn: { Body: [0.2, 1.4, 0] } }, standingKey(23)]
+  }
+  const read = (clip: Clip, i: number) => {
+    pose(walk)
+    stage.act(walk, clip, i, false)
+    return stage.holder.quaternion.clone()
+  }
+  const pinned = pinHand(walk, stage.ends, c, 'ElbowL', 9)
+  const body = (i: number) => new T.Quaternion().setFromRotationMatrix(solve(walk, stage.ends, poseAt(walk, pinned, i, stage.ends)).body).invert()
+  expect(read(pinned, 9).angleTo(read(c, 9))).toBeLessThan(1e-6)
+  expect(read(pinned, 3).angleTo(read(c, 3))).toBeLessThan(1e-6)
+  const start = body(9).multiply(read(pinned, 9))
+  for (const i of [10, 11, 12, 13]) expect(body(i).multiply(read(pinned, i)).angleTo(start)).toBeLessThan(1e-6)
+  for (const i of [14, 16, 18]) expect(read(pinned, i).angleTo(read(pinned, 13))).toBeLessThan(1e-6)
 })

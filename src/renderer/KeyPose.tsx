@@ -7,6 +7,7 @@ import {
   type Track,
   eases,
   handles,
+  hands,
   standingKey,
   type Clip,
   type Keyframe,
@@ -355,8 +356,12 @@ export function PosePanel({
       </div>
       <div className="poseActions">
         <button className="icon" aria-label="자세 복사" title="자세 복사" onClick={() => {
-          const shown = c.handHolds ? poseAt(w, c, frame, ends) : key
-          save({ key: shown, row })
+          // Copy both hands as shown, but leave the delayed lean out as other copies do.
+          const { parts, ...rest } = key
+          const { move, turn: all } = poseAt(w, c, frame, ends)
+          const turn = { ...key.turn }
+          for (const hand of hands) if (all[hand]) turn[hand] = all[hand]
+          save({ key: c.handHolds ? { ...rest, move, turn } : key, row })
         }}>
           <Icon name="dup" />
         </button>

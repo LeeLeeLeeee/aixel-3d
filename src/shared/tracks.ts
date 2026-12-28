@@ -149,7 +149,10 @@ export function putPose(c: Clip, id: Track | undefined, k: Keyframe, old = k.fra
   const keys = rowKeys(c, id)
   const easeOf = (rows: Keyframe[]) => rows.findLast((v) => v.frame <= old)!.ease
   let key = k
-  if (id && !k.parts) key = { ...k, ease: easeOf(keys) }
+  if (id) {
+    const { parts, ...rest } = k
+    key = { ...rest, ease: easeOf(keys) }
+  }
   // One pose for every part must not flatten the easing each part already has.
   if (!id && !k.parts && keys.some((v) => v.parts)) {
     const parts = Object.fromEntries(tracks.map((t) => [t, easeOf(rowKeys(c, t))]))

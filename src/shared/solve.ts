@@ -1,7 +1,7 @@
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three'
 import { jointTip, stretchScale, type Joint, type Walk } from './walk'
 import { ownPose, rowKeys, samplePose } from './tracks'
-import { hands, type Clip, type Hand, type HandHold, type Handle, type Keyframe } from './gesture'
+import { hands, tracks, type Clip, type Hand, type HandHold, type Handle, type Keyframe } from './gesture'
 
 const limbs = [
   ['ArmL', 'ElbowL'],
@@ -145,11 +145,15 @@ function shoulderShift(w: Walk, hand: Hand, height: number) {
   return arm.clone().multiply(stretchScale(height)).sub(arm)
 }
 
-export function poseAt(w: Walk, c: Clip, frame: number, ends: ReturnType<typeof endpoints> = []) {
+// Where held hands face in the world. Only for this sampled pose, never saved in a key.
+type Sampled = Keyframe & { facing?: Partial<Record<Handle, Quaternion>> }
+
+export function poseAt(w: Walk, c: Clip, frame: number, ends: ReturnType<typeof endpoints> = []): Sampled {
   const key = freePose(w, c, frame)
   if (!c.handHolds || w.quadruped) return key
   const move = { ...key.move }
   const turn = { ...key.turn }
+  const facing: Sampled['facing'] = {}
   for (const hand of hands) {
     const hold = c.handHolds[hand]
     if (!hold) continue
@@ -167,14 +171,15 @@ export function poseAt(w: Walk, c: Clip, frame: number, ends: ReturnType<typeof 
       const from = orientation(solve(w, ends, other).matrices[hand])
       local.slerp(from.premultiply(rotation(other, 'Body').invert()), 1 - weight)
     }
-    // solve applies the authored turn before the forearm rotation. Cancel that
-    // rotation only in this sampled pose, leaving the underlying key intact.
+    facing[hand] = rotation(key, 'Body').multiply(local)
+    // The same direction as an authored turn, for a copy pasted outside the hold. solve applies
+    // that turn before the forearm rotation, so cancel the forearm here.
     const bare = solve(w, ends, { ...key, move, turn: { ...key.turn, [hand]: undefined } })
-    const desired = rotation(key, 'Body').multiply(local).multiply(orientation(bare.matrices[hand]).invert())
+    const desired = facing[hand].clone().multiply(orientation(bare.matrices[hand]).invert())
     const { x, y, z } = new Euler().setFromQuaternion(desired)
     turn[hand] = [x, y, z]
   }
-  return { ...key, move, turn }
+  return { ...key, move, turn, facing }
 }
 // The pose to edit at this cut. Between two poses it keeps the lean that is on screen.
 export function editable(w: Walk, c: Clip, frame: number, grabbed?: Handle, ends?: ReturnType<typeof endpoints>) {
@@ -184,17 +189,23 @@ export function editable(w: Walk, c: Clip, frame: number, grabbed?: Handle, ends
   for (const id of ['Body', 'Head'] as const)
     if (shown.turn[id] && (id === grabbed || key.move[id] || key.turn[id])) turn[id] = shown.turn[id]
   if (!c.handHolds || w.quadruped) return { ...key, turn }
-  // A new pose here ends the easing around a hold, so it has to keep the hand where it is on screen.
-  // Inside the hold the authored position and rotation stay hidden.
   const move = { ...key.move }
-  for (const hand of hands) {
-    if (heldAt(c, hand, frame)) continue
-    if (shown.move[hand]) move[hand] = shown.move[hand]
-    if (shown.turn[hand]) turn[hand] = shown.turn[hand]
+  const easing = hands.filter((hand) => c.handHolds![hand] && !heldAt(c, hand, frame) && holdBlend(c, hand, c.handHolds![hand]!, frame).weight)
+  for (const hand of easing) {
+    move[hand] = shown.move[hand]
+    turn[hand] = shown.turn[hand]
   }
-  return { ...key, move, turn }
+  const left = easing.filter((hand) => hand !== grabbed)
+  if (!left.length) return { ...key, move, turn }
+  // A new hand pose here would end the easing around its hold, and one turn cannot keep both the hand
+  // and an attached item as they are. Leave that hand out of a pose for every part. A pose for its own row
+  // still takes the position on screen.
+  const parts = Object.fromEntries(
+    tracks.filter((t) => !left.some((hand) => hand === t)).map((t) => [t, rowKeys(c, t).findLast((k) => k.frame <= frame)!.ease])
+  )
+  return { ...key, move, turn, parts }
 }
-export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe) {
+export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Sampled) {
   const rest = (j: Joint) => new Vector3(...w.rest[j])
   const move = (id: Handle) => new Vector3(...(key.move[id] ?? [0, 0, 0]))
   const turn = (id: Handle) => new Quaternion().setFromEuler(new Euler(...(key.turn[id] ?? [0, 0, 0])))
@@ -263,18 +274,24 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
     const side = id.endsWith('L') ? -1 : 1
     // Bend knees forward and elbows away from the ribs. The boot stays flat on the floor.
     const pole = new Vector3(leg ? 0 : side * 0.8, 0, id.startsWith('Knee') ? 1 : -1).projectOnPlane(line).normalize()
-    const middle = base.clone().addScaledVector(line, along).addScaledVector(pole, bend)
     const end = leg ? target : base.clone().addScaledVector(line, d)
+    const facing = key.facing?.[id]
+    if (facing) {
+      // Bend a held arm towards the elbow of its fixed forearm, so the two halves stay joined as the torso turns.
+      const held = elbow.clone().sub(tip).applyQuaternion(facing).add(end).sub(base).projectOnPlane(line)
+      if (held.length() > b * 0.01) pole.copy(held.normalize())
+    }
+    const middle = base.clone().addScaledVector(line, along).addScaledVector(pole, bend)
     const align = (a: Vector3, b: Vector3) => new Quaternion().setFromUnitVectors(a.normalize(), b.normalize())
     const unchanged = tip.clone().applyMatrix4(torso).distanceToSquared(target) < 1e-12
-    const rotation = unchanged ? turn('Body') : align(elbow.clone().sub(root), middle.clone().sub(base))
+    const rotation = unchanged && !facing ? turn('Body') : align(elbow.clone().sub(root), middle.clone().sub(base))
     matrices[upper] = transform(root, base, rotation)
     const lower = leg
       ? new Quaternion()
       : unchanged
         ? turn('Body')
         : align(tip.clone().sub(elbow), end.clone().sub(middle))
-    matrices[id] = transform(tip, end, turn(id).multiply(lower))
+    matrices[id] = transform(tip, end, facing ?? turn(id).multiply(lower))
     points[upper] = base
     points[id] = end
   }
