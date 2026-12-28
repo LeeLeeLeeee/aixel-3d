@@ -154,6 +154,8 @@ export function pictureShift(from: Area, to: Area) {
 export interface Game {
   gameId: string
   name: string
+  referenceHeight?: number
+  screenHeight?: number
   view: View
   tileSize: number
   version?: number

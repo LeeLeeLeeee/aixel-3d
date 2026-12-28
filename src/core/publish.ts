@@ -16,7 +16,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { PNG } from 'pngjs'
 import { z } from 'zod'
 import { isWalk, isIdle, views, type Pictures, type PropPicture } from '../shared/pictures'
-import { games, remember } from './targets'
+import { games, madeFor, remember } from './targets'
 
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2) + '\n')
 const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
@@ -104,7 +104,8 @@ function destination(
   if (previous) rmSync(backup, { recursive: true, force: true })
   for (const name of readdirSync(parent))
     if (name.startsWith('.tmp-')) rmSync(join(parent, name), { recursive: true, force: true })
-  return { libraryId, assetId, exportVersion, parent, dest, backup, previous, old, kind, p }
+  const creationHeight = 'motions' in p ? madeFor(db, game, p, old?.creationHeight) : undefined
+  return { libraryId, assetId, exportVersion, parent, dest, backup, previous, old, kind, p, creationHeight, referenceHeight: game.referenceHeight }
 }
 
 // Model IDs begin at 1. Each library has one yard with a separate draft per game.
@@ -228,6 +229,7 @@ function writeBundle(
     name,
     goal: kind === 'character' ? 'move' : undefined,
     profile: null,
+    creationHeight: target.creationHeight,
     targetProfile: p.gameId ? { gameId: p.gameId, version: p.version } : undefined,
     targetCamera: p.gameId && 'view' in p ? p.view : undefined,
     materials:
@@ -252,7 +254,7 @@ function writeBundle(
       if (previous) renameSync(backup, dest)
       throw error
     }
-    if ('scale' in p) remember(db, id, name, p)
+    if ('scale' in p) remember(db, id, name, p, target.referenceHeight)
     db.prepare('UPDATE publications SET edition=? WHERE model=?').run(exportVersion, id)
     if (previous) rmSync(backup, { recursive: true })
     return exportVersion

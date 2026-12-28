@@ -139,7 +139,9 @@ test('같은 게임은 m당 크기를 함께 쓰고 모델마다 컷 수와 소�
     const target = { gameId: 'yard', version: 2 }
     const folder = join(dir, 'profiles')
     mkdirSync(folder, { recursive: true })
-    const game = { ...target, schemaVersion: 1, name: '마당', camera: 'quarter', tileSize: { width: 64, height: 64 } }
+    const game = {
+      ...target, schemaVersion: 1, name: '마당', camera: 'quarter', tileSize: { width: 64, height: 64 }, referenceHeight: 72
+    }
     writeFileSync(join(folder, 'yard.json'), JSON.stringify(game))
     writeFileSync(join(folder, 'other.json'), JSON.stringify({ ...game, gameId: 'other' }))
     const { id } = lib.create(created().first)
@@ -168,13 +170,21 @@ test('같은 게임은 m당 크기를 함께 쓰고 모델마다 컷 수와 소�
     lib.prop(prop.id, shot)
     lib.close()
     lib = new Library(dir, false)
-    expect(lib.games(id)[0]).toMatchObject({ ...target, view: 'quarter', count: 6, idle: 8, scale: 100 })
+    expect(lib.games(id)[0]).toMatchObject({
+      ...target, view: 'quarter', count: 6, idle: 8, scale: 100, referenceHeight: 72
+    })
     const games = lib.games(prop.id)
     expect(games[0]).toMatchObject({ ...target, percent: 200, scale: 100, guide: { ground: 7 } })
     expect(games.slice(1).every((g) => !g.scale && !g.guide)).toBe(true)
     const out = join(dir, 'exports-by-game', 'yard')
     const dirs = readdirSync(out)
     expect(dirs).toHaveLength(2)
+    const character = dirs.find((d) => existsSync(join(out, d, '기준그림.png')))!
+    expect(JSON.parse(readFileSync(join(out, character, 'export.json'), 'utf8'))).toMatchObject({
+      kind: 'character',
+      targetProfile: target,
+      creationHeight: 72
+    })
     const path = join(
       out,
       dirs.find((d) => existsSync(join(out, d, 'prop.png')))!
@@ -441,6 +451,61 @@ test('대소문자만 다른 옛 동작 두 개는 저마다 보내던 ID를 쓴
       const { motions } = JSON.parse(readFileSync(join(exports, readdirSync(exports)[0], 'export.json'), 'utf8'))
       expect(motions[name].motionId).toBe(ids[name])
     }
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('예전 기준 크기나 소품이 정한 크기에는 지금 게임의 기준 키를 붙이지 않는다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'heights-'))
+  let lib = new Library(dir, true)
+  try {
+    mkdirSync(join(dir, 'profiles'), { recursive: true })
+    const profile = (gameId: string, referenceHeight?: number) =>
+      writeFileSync(
+        join(dir, 'profiles', gameId + '.json'),
+        JSON.stringify({
+          schemaVersion: 1, gameId, version: 2, camera: 'quarter', tileSize: { width: 64, height: 64 }, referenceHeight
+        })
+      )
+    const model = () => {
+      const { id } = lib.create(created().first)
+      const walk = proposal()
+      walk.links = { Part_1: 'Head', Part_2: 'ArmL', Part_3: 'Tail' }
+      lib.change({ op: 'walk', id, walk })
+      return id
+    }
+    const send = (id: number, gameId: string, change = {}) => {
+      lib.load(id)
+      const known = new Set(sent(gameId).map((m) => m.assetId + m.exportVersion))
+      lib.send(id, { ...sheets('quarter', 6), gameId, version: 2, ...change })
+      return sent(gameId).find((m) => !known.has(m.assetId + m.exportVersion)).creationHeight
+    }
+    const sent = (gameId: string) => {
+      const out = join(dir, 'exports-by-game', gameId)
+      return existsSync(out) ? readdirSync(out).map((d) => JSON.parse(readFileSync(join(out, d, 'export.json'), 'utf8'))) : []
+    }
+    const [one, two] = [model(), model()]
+    // An earlier app saved a scale without a height.
+    profile('old')
+    expect(send(one, 'old')).toBeUndefined()
+    profile('old', 72)
+    expect(send(one, 'old')).toBeUndefined()
+    expect(send(two, 'old')).toBeUndefined()
+    // A size chosen by hand was judged against the game.
+    expect(send(two, 'old', { percent: 37.5 })).toBe(72)
+    // A later change of the game's height must not relabel pictures of the same size.
+    profile('new', 72)
+    expect(send(one, 'new')).toBe(72)
+    expect(send(two, 'new', { percent: 50 })).toBe(72)
+    profile('new', 64)
+    lib.close()
+    lib = new Library(dir, false)
+    expect(send(one, 'new')).toBe(72)
+    expect(send(two, 'new', { percent: 50 })).toBe(72)
+    expect(send(two, 'new', { percent: 40 })).toBe(64)
+    expect(send(one, 'new', { previousScale: 100, scale: 80 })).toBe(64)
   } finally {
     lib.close()
     rmSync(dir, { recursive: true, force: true })

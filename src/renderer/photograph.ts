@@ -29,6 +29,7 @@ import { dispose, modelScene } from './view'
 import { ancestors, eyeBlockers } from './inspect'
 
 export type Settings = Pick<Pictures, 'view' | 'gameId' | 'version'> & {
+  referenceHeight?: number
   pixels?: number
   scale?: number
   percent?: number
@@ -93,7 +94,7 @@ export function png(c: HTMLCanvasElement) {
 
 export async function photograph(
   model: Model,
-  { view, count, idle, pixels, percent = 100, scale: fixed, gameId, version }: Settings,
+  { view, count, idle, pixels, referenceHeight = 192, percent = 100, scale: fixed, gameId, version }: Settings,
   signal: AbortSignal
 ) {
   const w = model.draft.walk!
@@ -209,6 +210,7 @@ export async function photograph(
       point = new T.Vector3(),
       transform = new T.Matrix4()
     let scale = 0,
+      baseScale = 0,
       standingHeight = 0
     const below = new Map<MotionPictures, number[]>()
     function measure(list: T.Mesh[]) {
@@ -233,7 +235,8 @@ export async function photograph(
           // The game scale comes from the body. A tall held item must not shrink the character.
           if (!scale) {
             standingHeight = box.max.y - box.min.y
-            scale = pixels === undefined ? (fixed ?? 192 / standingHeight) * (percent / 100) : pixels / standingHeight
+            baseScale = fixed ?? referenceHeight / standingHeight
+            scale = pixels === undefined ? baseScale * (percent / 100) : pixels / standingHeight
           }
           if (action?.holder.visible && parts) measure(parts)
         }
@@ -298,8 +301,8 @@ export async function photograph(
         width,
         height,
         ground,
-        scale: fixed ?? 192 / standingHeight,
-        percent: pixels === undefined ? percent : (scale / (fixed ?? 192 / standingHeight)) * 100,
+        scale: baseScale,
+        percent: pixels === undefined ? percent : (scale / baseScale) * 100,
         motions
       },
       previews,

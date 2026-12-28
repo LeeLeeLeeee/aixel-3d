@@ -10,6 +10,8 @@ const profile = z.object({
   name: z.string().optional(),
   folderName: z.string().optional(),
   version: z.int().positive(),
+  referenceHeight: z.number().positive().optional().catch(undefined),
+  screenHeight: z.int().positive().optional().catch(undefined),
   camera: z.enum(['quarter', 'top-down', 'side']),
   tileSize: z.object({ width: z.int().min(8).max(64) })
 })
@@ -27,6 +29,8 @@ export function games(root: string, db: DatabaseSync, id: number) {
           name: p.name || p.folderName || p.gameId,
           version: p.version,
           view: p.camera,
+          referenceHeight: p.referenceHeight,
+          screenHeight: p.screenHeight,
           tileSize: p.tileSize.width
         })
       } catch {
@@ -70,7 +74,23 @@ export function games(root: string, db: DatabaseSync, id: number) {
   return result.sort((a, b) => Number(b.gameId === last?.game) - Number(a.gameId === last?.game))
 }
 
-export function remember(db: DatabaseSync, id: number, name: string, p: Pictures | PropPicture) {
+// The shared px per metre may come from an earlier app (192px) or from a prop. Only a recorded height says who fits it.
+export function madeFor(db: DatabaseSync, game: Game, p: Pictures, sent?: number) {
+  const percent = p.percent ?? 100
+  if (p.scale !== game.scale) return game.referenceHeight
+  if (percent !== 100) return (percent === game.percent ? sent : undefined) ?? game.referenceHeight
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='scale_heights'").get()) return
+  const row = db.prepare('SELECT height FROM scale_heights WHERE game=? AND scale=?').get(p.gameId, p.scale)
+  return row ? Number(row.height) : undefined
+}
+
+export function remember(
+  db: DatabaseSync,
+  id: number,
+  name: string,
+  p: Pictures | PropPicture,
+  referenceHeight?: number
+) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS game_scale(game TEXT PRIMARY KEY, scale REAL, name TEXT, ground INTEGER, image BLOB); CREATE TABLE IF NOT EXISTS send_settings(model INTEGER,game TEXT,view TEXT,walk INTEGER,idle INTEGER,percent INTEGER,tile INTEGER,PRIMARY KEY(model,game))'
   )
@@ -85,6 +105,13 @@ export function remember(db: DatabaseSync, id: number, name: string, p: Pictures
     db.exec(
       'BEGIN; INSERT OR IGNORE INTO block_areas SELECT model,game,footprint FROM send_settings WHERE footprint IS NOT NULL; ALTER TABLE send_settings DROP COLUMN footprint; COMMIT'
     )
+  const before = db.prepare('SELECT scale FROM game_scale WHERE game=?').get(p.gameId)
+  if (before?.scale !== p.scale) {
+    db.exec('CREATE TABLE IF NOT EXISTS scale_heights(game TEXT PRIMARY KEY, scale REAL, height REAL)')
+    if ('motions' in p && referenceHeight)
+      db.prepare('INSERT OR REPLACE INTO scale_heights VALUES(?,?,?)').run(p.gameId, p.scale, referenceHeight)
+    else db.prepare('DELETE FROM scale_heights WHERE game=?').run(p.gameId)
+  }
   if ('motions' in p) {
     const base = p.motions.find((m) => m.name === '기준그림')!
     db.prepare('INSERT OR REPLACE INTO game_scale VALUES(?,?,?,?,?)').run(

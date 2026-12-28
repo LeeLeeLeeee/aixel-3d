@@ -384,6 +384,7 @@ function Character({ onSideGame, game, picker, model, send, saved, onItem, onFac
     view: game.view,
     gameId: game.gameId,
     version: game.version,
+    referenceHeight: game.referenceHeight,
     scale: game.scale,
     percent: game.percent ?? 100,
     count: game.count ?? 12,
