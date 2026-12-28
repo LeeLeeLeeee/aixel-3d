@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
-import { frames, paws, sample, suggest, reposition, stepSize } from '../src/shared/walk'
+import { bind, frames, paws, sample, suggest, reposition, stepSize } from '../src/shared/walk'
 import { firstWalk, rig } from '../src/renderer/pose'
 import { standing, idleTimes } from '../src/renderer/idle'
 import { readGlb } from '../src/core/glb'
@@ -115,7 +115,7 @@ test('고친 부위의 새 자식은 부모를 따르고 판별 관절과 동작
   }
 })
 
-test.each([2, 3])('형식 %i 보관함은 읽을 때 그대로 두고 첫 수정 때 4로 올려 관절과 걷기를 따로 저장한다', (version) => {
+test.each([2, 3, 4])('형식 %i 보관함은 읽을 때 그대로 두고 첫 수정 때 5로 올려 관절과 걷기를 따로 저장한다', (version) => {
   const dir = mkdtempSync(join(tmpdir(), 'upgrade-'))
   const file = join(dir, 'aixel-3d.sqlite')
   try {
@@ -139,7 +139,7 @@ test.each([2, 3])('형식 %i 보관함은 읽을 때 그대로 두고 첫 수정
     next.change({ op: 'version', id })
     next.close()
     const db = new DatabaseSync(file)
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(4)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(5)
     const h = JSON.parse(String(db.prepare('SELECT history FROM models').get()?.history))
     const step = h.versions[1]
     expect(step.rig).toMatchObject({ rest: proposal().rest, links: { Part_1: 'Head' } })
@@ -286,4 +286,27 @@ test('네발은 서 있을 때 네 발바닥의 가운데를 모든 방향의 �
   expect(at.z).toBeCloseTo(-0.161)
   r.pose(w, 0.4)
   expect(r.ground(w)).toEqual(at)
+})
+
+test('두 발로 선 동물의 앞발은 손으로 두고, 새로 만든 네발 다리의 발은 발목을 따른다', () => {
+  const [first] = mannequin()
+  const part = (id: number, name: string, parent = 0) => ({
+    ...first,
+    key: 'Part_' + id,
+    name,
+    shape: { ...first.shape, id, name, parent, group: parent ? undefined : name }
+  })
+  const torso = [part(1, '머리'), part(2, '몸통')]
+  const upright = ['왼팔', '오른팔', '왼앞발', '오른앞발', '왼뒷발', '오른뒷발'].map((n, i) => part(3 + i, n))
+  const biped = suggest([...torso, ...upright], {})!
+  expect(biped.quadruped).toBeUndefined()
+  expect(biped.links).toMatchObject({ Part_3: 'ArmL', Part_5: 'ElbowL', Part_7: 'KneeL' })
+  const legs = ['왼앞다리', '오른앞다리', '왼뒷다리', '오른뒷다리'].map((n, i) => part(3 + i, n))
+  const four = suggest([...torso, ...legs, part(7, '발톱', 3), ...[3, 4, 5, 6].map((p) => part(p + 5, '발', p))], {})!
+  expect(four.links).toMatchObject({ Part_7: 'ArmL', Part_8: 'ElbowL', Part_10: 'KneeL' })
+  expect(suggest([...torso, ...legs, part(30, '왼가운뎃다리'), part(31, '오른가운뎃다리')], {})).toBeUndefined()
+  expect(bind(four, [...torso, ...legs, part(20, '발', 3), part(21, '발', 5)]).links).toMatchObject({
+    Part_20: 'ElbowL',
+    Part_21: 'KneeL'
+  })
 })

@@ -47,6 +47,7 @@ export const walk = z.object({
 export type Walk = z.infer<typeof walk>
 export const frames = 24
 export const sides = ['L', 'R'] as const
+const paw = /발(?!톱|가락)|다리/
 export function suggest(parts: Part[], edits: Edits): Walk | undefined {
   const roots = parts.filter((p) => p.shape?.parent === 0)
   const label = (p: Part) => p.shape?.group || p.name
@@ -81,7 +82,11 @@ export function suggest(parts: Part[], edits: Edits): Walk | undefined {
             ? 'Head'
             : 'Body'
   }
-  const four = roots.some((p) => /앞발|앞다리/.test(label(p))) && roots.some((p) => /뒷발|뒷다리|뒤다리/.test(label(p)))
+  // A character standing on its hind paws has arms, and its front paws are hands.
+  const four =
+    !roots.some((p) => /팔|소매/.test(label(p))) &&
+    roots.some((p) => /앞발|앞다리/.test(label(p))) &&
+    roots.some((p) => /뒷발|뒷다리|뒤다리/.test(label(p)))
   for (const side of sides) {
     const which = roots.filter((p) => (side === 'L' ? /왼/ : /오른/).test(label(p)))
     if (four) {
@@ -95,7 +100,7 @@ export function suggest(parts: Part[], edits: Edits): Walk | undefined {
           size
         } = pose(leg)
         rest[upper] = [x, y + size[1] * 0.37, z]
-        const ankle = parts.find((p) => p.shape?.parent === leg.shape?.id && /발|다리/.test(p.name))
+        const ankle = parts.find((p) => p.shape?.parent === leg.shape?.id && paw.test(p.name))
         rest[lower] = ankle ? [...pose(ankle).at] : [x, y * 0.55, z]
         links[leg.key] = ankle ? upper : lower
         if (ankle) links[ankle.key] = lower
@@ -121,6 +126,8 @@ export function suggest(parts: Part[], edits: Edits): Walk | undefined {
       if (p === foot || /장화|신발|구두|(?<!앞)발$|부츠/.test(n)) links[p.key] = `Knee${side}`
     }
   }
+  // A leg left on the body would slide. Six-legged models stay props.
+  if (four && roots.some((p) => links[p.key] === 'Body' && /(발|다리)$/.test(label(p)))) return
   return bind(
     {
       rest,
@@ -148,6 +155,8 @@ export function bind(w: Walk, parts: Part[]): Walk {
     const inherited = above ? joint(above) : 'Body'
     if ((inherited === 'ArmL' || inherited === 'ArmR') && /손|장갑|앞발|아래팔|소매 끝/.test(p.name))
       return inherited === 'ArmL' ? 'ElbowL' : 'ElbowR'
+    // A remade leg can bring a paw with a new key.
+    if (w.quadruped && paw.test(p.name)) return paws.find((q) => q.upper === inherited)?.lower ?? inherited
     return inherited
   }
   for (const p of parts) links[p.key] = joint(p)

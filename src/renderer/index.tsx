@@ -292,7 +292,7 @@ function Editor({
   const [tab, open] = useState('model')
   const motion = tab === 'motion' || tab === 'sway'
   const [reason, openReason] = useState(fresh)
-  const walking = useMemo(() => draft.walk ?? suggest(parts, draft.edits), [draft, parts])
+  const walking = useMemo(() => draft.walk ?? (model.prop ? undefined : suggest(parts, draft.edits)), [draft, parts])
   const sending = tab === 'send' && (!!draft.walk || (!walking && !!model.creation))
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<HTMLCanvasElement>(null)

@@ -49,6 +49,7 @@ export interface Model {
   parts: Part[]
   triangles: number
   clips: string[]
+  prop?: boolean
   creation?: { request: string; explanation?: string; original: boolean }
   proposal?: { model: Model; target: number; untouched: number }
   draft: Draft

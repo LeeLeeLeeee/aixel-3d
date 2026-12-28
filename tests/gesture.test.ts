@@ -1,9 +1,13 @@
 import * as T from 'three'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { expect, test } from 'vitest'
+import { Library } from '../src/core/library'
 import { performancePose } from '../src/renderer/gesture'
 import { rig } from '../src/renderer/pose'
 import { firstGesture, gestureTimes } from '../src/shared/gesture'
-import { mannequin, proposal } from './created'
+import { created, mannequin, proposal } from './created'
 
 function actor(four = false) {
   const parts = mannequin()
@@ -80,4 +84,27 @@ test('반기기 마지막에는 앞발을 내려놓고 웃으며 다음 대사�
   expect(mouth.matrix.equals(rest)).toBe(false)
   frame()
   expect(mouth.matrix.equals(rest)).toBe(true)
+})
+
+test('다시 연 뒤 같은 걷기를 저장하면 다시 하기와 판 표시가 남고, 동작을 넣었다 빼도 같은 판이다', () => {
+  const path = mkdtempSync(join(tmpdir(), 'gesture-'))
+  let lib = new Library(path, true)
+  try {
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'Head', Part_2: 'Head', Part_3: 'KneeL' }
+    lib.change({ op: 'walk', id, walk })
+    lib.change({ op: 'version', id })
+    lib.change({ op: 'gesture', id, gesture: firstGesture })
+    lib.change({ op: 'undo', id })
+    lib.close()
+    lib = new Library(path, false)
+    const same = lib.load(id).draft.walk!
+    expect(lib.change({ op: 'walk', id, walk: same })).toMatchObject({ redo: true, current: 1 })
+    expect(lib.change({ op: 'redo', id }).gesture).toEqual(firstGesture)
+    expect(lib.change({ op: 'gesture', id, gesture: null }).current).toBe(1)
+  } finally {
+    lib.close()
+    rmSync(path, { recursive: true })
+  }
 })

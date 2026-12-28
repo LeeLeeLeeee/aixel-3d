@@ -22,7 +22,8 @@ import { inspectGlb, MAX_GLB_BYTES } from './glb'
 const rig = walk.pick({ rest: true, links: true })
 const gait = walk.omit({ rest: true, links: true })
 function split({ rest, links, ...settings }: Walk, action?: Gesture) {
-  return { rig: { rest, links }, motions: { walk: settings, gesture: action } }
+  // An undefined key would differ from the same step read back from JSON.
+  return { rig: { rest, links }, motions: { walk: settings, ...(action && { gesture: action }) } }
 }
 const snapshot = z.object({
   build: z.int().nonnegative(),
@@ -99,10 +100,10 @@ export class Library {
       this.db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')
       if (create)
         this.db.exec(
-          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=4; COMMIT'
+          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=5; COMMIT'
         )
       const format = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (format !== 2 && format !== 3 && format !== 4)
+      if (format !== 2 && format !== 3 && format !== 4 && format !== 5)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
@@ -130,7 +131,7 @@ export class Library {
   // Older apps reset character scale on send. Keep browsing existing libraries read-only.
   private prepareWrite() {
     this.checkFile()
-    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 4) this.db.exec('PRAGMA user_version=4')
+    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 5) this.db.exec('PRAGMA user_version=5')
   }
 
   list(): LibraryView {
@@ -199,8 +200,15 @@ export class Library {
       bytes,
       ...info,
       draft: state,
+      prop: this.sentAsProp(id),
       creation: { request: String(build.request), explanation: plan.explanation, original: h.original === state.build }
     }
+  }
+
+  // Only props are remembered without a walk count. A bundle cannot change its kind later.
+  private sentAsProp(id: number) {
+    if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE name='send_settings'").get()) return false
+    return !!this.db.prepare('SELECT 1 FROM send_settings WHERE model=? AND walk IS NULL').get(id)
   }
 
   load(id: number): Model {
@@ -353,14 +361,14 @@ export class Library {
       append(h, next)
     }
     if (cmd.op === 'walk') {
-      if (!this.active.model.creation) throw new Error('앱에서 만든 캐릭터을 고르세요.')
+      if (!this.active.model.creation) throw new Error('앱에서 만든 캐릭터를 고르세요.')
       const { rig, motions, ...step } = h.steps[h.cursor]
       append(h, cmd.walk ? { ...step, ...split(bind(cmd.walk, this.active.model.parts), motions?.gesture) } : step)
     }
     if (cmd.op === 'gesture') {
       const step = h.steps[h.cursor]
       if (!step.motions?.walk) throw new Error('걷기를 먼저 만들어 주세요.')
-      append(h, { ...step, motions: { ...step.motions, gesture: cmd.gesture ?? undefined } })
+      append(h, { ...step, motions: { walk: step.motions.walk, ...(cmd.gesture && { gesture: cmd.gesture }) } })
     }
     if (cmd.op === 'shade' && this.active.model.creation) append(h, { ...h.steps[h.cursor], smooth: cmd.smooth })
     if (cmd.op === 'edit') {
