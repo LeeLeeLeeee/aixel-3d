@@ -1,6 +1,6 @@
 import { Box3, Matrix3, Matrix4, Quaternion, Vector3 } from 'three'
 import { endpoints, poseAt, solve } from '../shared/solve'
-import { gestureTimes, type Clip } from '../shared/gesture'
+import { gestureCuts, type Clip } from '../shared/gesture'
 import { readGlb } from './glb'
 import { writeGlb } from './materials'
 import type { Generated } from './compare'
@@ -129,8 +129,8 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
   }
   for (const clip of clips) {
     const times = [0]
-    const tracks = gestureTimes(clip).map((ms, i) => {
-      times.push(times[i] + ms / 1000)
+    const tracks = gestureCuts(clip).map(({ ms, frame: i }, cut) => {
+      times.push(times[cut] + ms / 1000)
       const { matrices, body, scale } = solve(w, ends, poseAt(w, clip, i))
       // Undo inverse bind, then express each joint relative to its animated parent.
       const world = (j: (typeof joints)[number]) =>

@@ -104,7 +104,9 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
       const result = dialog.showMessageBoxSync(win, {
         type: 'warning',
         message: '이 보관함을 새 형식으로 저장할까요?',
-        detail: '부위별 박자와 반복 설정을 저장하면 이전 버전에서는 이 보관함 전체를 열 수 없어요. 되돌려도 형식은 유지돼요.',
+        detail: cmd.clips.some(c => c.pace)
+          ? '공격 빠르기를 저장하면 이전 버전에서는 이 보관함 전체를 열 수 없어요. 되돌려도 형식은 유지돼요.'
+          : '부위별 박자와 반복 설정을 저장하면 이전 버전에서는 이 보관함 전체를 열 수 없어요. 되돌려도 형식은 유지돼요.',
         buttons: ['새 형식으로 저장', '취소'],
         defaultId: 1,
         cancelId: 1

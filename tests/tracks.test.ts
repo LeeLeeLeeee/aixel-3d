@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { Library } from '../src/core/library'
-import { between, clip, newClip, standingKey, type Clip } from '../src/shared/gesture'
+import { between, clip, gestureCuts, letter, newClip, standingKey, type Clip } from '../src/shared/gesture'
 import { delay, delayChanges, deletePose, easePose, putPose, rowKeys, samplePose } from '../src/shared/tracks'
 import { created, proposal } from './created'
 
@@ -102,6 +102,16 @@ test('부위 편집과 형식 변경은 함께 저장하고, 되돌려도 기록
     lib = new Library(root, false)
     lib.load(id)
     expect(lib.change({ op: 'redo', id }).clips).toEqual(changed.clips)
+    const paced = { ...basic, clips: [{ ...changed.clips[0], pace: 'fast' as const }] }
+    expect(lib.needsTrackFormat(paced.clips)).toBe(true)
+    lib.change(paced)
+    expect(lib['db'].prepare('PRAGMA user_version').get()?.user_version).toBe(14)
+    expect(lib.change({ op: 'undo', id }).clips).toEqual(changed.clips)
+    expect(lib.needsTrackFormat(paced.clips)).toBe(false)
+    lib.close()
+    lib = new Library(root, false)
+    lib.load(id)
+    expect(lib.change({ op: 'redo', id }).clips).toEqual(paced.clips)
   } finally {
     lib.close()
     rmSync(root, { recursive: true, force: true })
@@ -120,4 +130,14 @@ test('같은 자세를 옮기면 알리고, 실제 회전이나 반복 경계가
   expect(delayChanges({ ...c, loop: true }, 'Tail', 2)).toBe(true)
   c.keys[2].tailTurn = 20
   expect(delayChanges(c, 'Tail', 2)).toBe(true)
+})
+
+test('표정, 들고 놓는 때, 늦춘 꼬리는 원본 컷에서 읽는다', () => {
+  const c = delay(swing(), 'Tail', 2)
+  c.item = { ...letter, start: 2, release: 17, tail: 4 }
+  c.expression = { start: 3, last: 14, smile: true, closed: false, surprise: false }
+  const fast = clip.parse({ ...c, pace: 'fast' })
+  const cuts = gestureCuts(fast)
+  expect(cuts.map(cut => cut.frame)).toEqual([0, 2, 3, 10, 11, 12, 14, 17, 21, 23])
+  for (const { frame } of cuts) expect(samplePose(fast, frame)).toEqual(samplePose(c, frame))
 })

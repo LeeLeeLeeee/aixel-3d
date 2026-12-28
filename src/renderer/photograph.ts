@@ -16,7 +16,7 @@ import { itemModel } from './heldModel'
 import {
   type Gesture,
   custom,
-  gestureTimes,
+  gestureCuts,
   gestureName,
   pairTitle,
   pairGesture,
@@ -130,17 +130,20 @@ export async function photograph(
     const g = model.draft.gesture
     const acts = new Map<MotionPictures, Gesture>()
     function add(name: string, gesture: Gesture) {
+      const cuts = gestureCuts(gesture)
+      const strike = custom(gesture) ? gesture.strike : undefined
       const row: MotionPictures = {
         name,
         origin: custom(gesture) ? gesture.origin : undefined,
-        count: 24,
-        durations: gestureTimes(gesture),
+        count: cuts.length as MotionPictures['count'],
+        ...(cuts.length < 24 && { sourceFrames: cuts.map(c => c.frame) }),
+        durations: cuts.map(c => c.ms),
         grounded:
           view === 'side' && custom(gesture) && gesture.basis === '옆뷰 점프'
-            ? Array.from({ length: 24 }, (_, i) => i === 0 || i === 23)
+            ? cuts.map(({ frame }) => frame === 0 || frame === 23)
             : undefined,
         ...(custom(gesture) && gesture.loop && { loop: true }),
-        strike: custom(gesture) ? gesture.strike : undefined,
+        strike: strike === undefined ? undefined : cuts.findIndex(c => c.frame === strike),
         directions: []
       }
       acts.set(row, gesture)
@@ -183,6 +186,7 @@ export async function photograph(
     const front = (w.hop?.front ?? 0) * Math.PI / 2
     function turn(dir: Direction, motion: MotionPictures, i: number) {
       const { yaw, elevation } = angle(view, dir)
+      i = motion.sourceFrames?.[i] ?? i
       const gesture = acts.get(motion)
       const side = view === 'quarter' && custom(gesture) ? (samplePose(gesture, i).quarterTurn ?? 0) : 0
       const swing = Math.sign(Math.sin(2 * yaw)) * T.MathUtils.degToRad(side)

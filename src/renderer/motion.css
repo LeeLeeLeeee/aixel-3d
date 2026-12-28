@@ -973,3 +973,29 @@
     height: 26px;
   }
 }
+.timeline .pace {
+  display: flex;
+  border-left: 1px solid var(--line);
+  padding-left: 8px;
+}
+.timeline .row .pace button,
+.timeline .row .reachHint {
+  font-size: 12px;
+  height: 24px;
+  padding: 0 7px;
+}
+.timeline .pace button {
+  border: 0;
+  background: transparent;
+}
+.timeline .pace button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--selected);
+}
+
+.timeline button[data-skipped]:not(:hover, :focus-visible, [aria-pressed='true']) {
+  opacity: 0.42;
+}
+.timeline .ticks button[data-skipped][aria-pressed='true'] {
+  text-decoration: line-through;
+}

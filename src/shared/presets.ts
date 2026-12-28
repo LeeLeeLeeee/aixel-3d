@@ -52,6 +52,7 @@ function swing(clip: Clip, w: Walk, ends: ReturnType<typeof endpoints>, item?: I
     peak: 160,
     recover: 440,
     strike: hit.frame,
+    pace: 'normal',
     item: item
       ? { ...item, hand: right ? 'right' : 'left', start: 0, release: 23, tail: 0, carry: false, pair: false }
       : null,

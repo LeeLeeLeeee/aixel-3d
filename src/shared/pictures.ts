@@ -47,7 +47,8 @@ const motion = z
       .or(extraName),
     origin: actionName.or(z.uuid()).optional(),
     cycle: z.enum(['대기', '걷기']).optional(),
-    count: z.literal([1, ...counts]),
+    count: z.literal([1, ...counts, 10, 16]),
+    sourceFrames: z.array(z.int().min(0).max(23)).optional(),
     grounded: z.array(z.boolean()).optional(),
     loop: z.literal(true).optional(),
     strike: z.int().min(0).max(23).optional(),
@@ -57,6 +58,7 @@ const motion = z
   .refine(
     (m) =>
       (m.name === '기준그림' ? m.count === 1 : !isWalk(m.cycle ?? m.name) || m.count > 1) &&
+      (!m.sourceFrames || (m.sourceFrames.length === m.count && m.sourceFrames.every((n, i, a) => !i || n > a[i - 1]))) &&
       (m.strike === undefined || m.strike < m.count) &&
       (!m.grounded || m.grounded.length === m.count) &&
       m.durations.length === m.count &&

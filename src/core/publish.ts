@@ -154,6 +154,7 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
       origin,
       cycle,
       count: frameCount,
+      sourceFrames,
       directions,
       durations,
       loop,
@@ -198,7 +199,7 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
       const reuse = !owner || (cycle && owner.name === key)
       const motionId = z.uuid().parse(saved?.uuid ?? (reuse ? prior : undefined) ?? randomUUID())
       if (!saved) addMotion.run(id, source, motionId)
-      refs[key] = { motionId, cutIds: Array.from({ length: frameCount }, (_, j) => 'phase-' + (24 * j) / frameCount) }
+      refs[key] = { motionId, cutIds: Array.from({ length: frameCount }, (_, j) => 'phase-' + (sourceFrames?.[j] ?? (24 * j) / frameCount)) }
     }
   }
   const directions =
