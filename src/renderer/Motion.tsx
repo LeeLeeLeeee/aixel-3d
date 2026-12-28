@@ -706,6 +706,7 @@ export function Motion({
       if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing || dragging()) return
       if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],[inert]'))
         return
+      if (e.code === 'Space' && e.target instanceof Element && e.target.closest('button,summary')) return
       if (e.code === 'ArrowLeft') step(-1)
       else if (e.code === 'ArrowRight') step(1)
       else if (e.code === 'Space' && !e.repeat) togglePlayback()
