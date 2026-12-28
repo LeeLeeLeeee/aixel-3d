@@ -1,0 +1,151 @@
+import { spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { z } from 'zod'
+import { prompt, readDesign, type Target } from './design'
+import { finish } from './materials'
+
+function execute(program: string, args: string[], cwd: string, signal: AbortSignal, input?: string) {
+  signal.throwIfAborted()
+  const ai = input !== undefined
+  return new Promise<string>((resolve, reject) => {
+    const child = spawn(program, args, { cwd, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] })
+    let output = '',
+      error = '',
+      reason = ''
+    function stop() {
+      if (!child.pid) return
+      try {
+        if (process.platform === 'win32') child.kill()
+        else process.kill(-child.pid, 'SIGKILL')
+      } catch {
+        /* already exited */
+      }
+    }
+    const timer = setTimeout(
+      () => {
+        reason = '시간이 너무 오래 걸려 멈췄습니다.'
+        stop()
+      },
+      ai ? 360000 : 90000
+    )
+    signal.addEventListener('abort', stop, { once: true })
+    child.on('error', () => {
+      reason = ai
+        ? 'Codex를 설치하고 로그인해 주세요.'
+        : 'Blender를 설치한 뒤 다시 만들어 주세요. 기존 모델은 그대로 편집하고 저장할 수 있습니다.'
+    })
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      if (output.length > 2_000_000) {
+        reason = '답이 너무 깁니다. 부위를 줄여 주세요.'
+        stop()
+        return
+      }
+      output += chunk
+    })
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      error = (error + chunk).slice(-2000)
+    })
+    child.stdin.on('error', () => {})
+    child.stdin.end(input)
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', stop)
+      if (signal.aborted) return reject(new Error('멈췄습니다.'))
+      if (reason) return reject(new Error(reason))
+      if (!code) return resolve(output)
+      if (!ai) return reject(new Error('Blender가 모델을 만들지 못했습니다. 설치 버전과 도형을 확인해 주세요.'))
+      reject(
+        new Error(
+          /quota|usage limit|rate.limit/i.test(error + output)
+            ? 'Codex 사용 한도에 닿았습니다. 잠시 후 다시 시도해 주세요.'
+            : 'Codex 답을 받지 못했습니다. 로그인과 연결을 확인해 주세요.'
+        )
+      )
+    })
+  })
+}
+
+function privateText(text: string) {
+  return text
+    .replaceAll(homedir(), '[개인 폴더]')
+    .replaceAll(process.env.USER || homedir(), '[사용자]')
+    .replace(/(?:[A-Za-z]:[\\/]|\/|~\/)[^\s"\\,]*/g, '[경로]')
+}
+
+// Text-only, standalone subset of aixel's codexArgs. No project, tools or file attachments.
+const flags = [
+  'plugins',
+  'apps',
+  'hooks',
+  'skill_mcp_dependency_install',
+  'shell_tool',
+  'unified_exec',
+  'image_generation'
+]
+const args = [
+  'exec',
+  '--json',
+  '--skip-git-repo-check',
+  '--ephemeral',
+  '--ignore-user-config',
+  '--no-subagents',
+  '--no-read-memories',
+  '-c',
+  'developer_instructions="이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다."',
+  '-c',
+  'model_reasoning_effort="medium"',
+  '-c',
+  'approval_policy="never"',
+  '-c',
+  'web_search="disabled"',
+  ...flags.flatMap((f) => ['--disable', f]),
+  '-s',
+  'read-only',
+  '--',
+  '-'
+]
+const event = z.object({
+  type: z.literal('item.completed'),
+  item: z.object({ type: z.literal('agent_message'), text: z.string() })
+})
+
+export async function make(request: string, script: string, signal: AbortSignal, target?: Target) {
+  const blender = [
+    '/Applications/Blender.app/Contents/MacOS/Blender',
+    '/opt/homebrew/bin/blender',
+    ...(process.env.PATH || '')
+      .split(delimiter)
+      .filter(Boolean)
+      .map((dir) => join(dir, process.platform === 'win32' ? 'blender.exe' : 'blender'))
+  ].find((p) => existsSync(p))
+  if (!blender)
+    throw new Error('Blender를 설치한 뒤 다시 만들어 주세요. 기존 모델은 그대로 편집하고 저장할 수 있습니다.')
+  const cwd = mkdtempSync(process.platform === 'win32' ? join(process.env.TEMP!, 'model-') : '/tmp/model-')
+  try {
+    const output = await execute('codex', args, cwd, signal, privateText(prompt(request, target)))
+    let answer = ''
+    for (const line of output.split('\n')) {
+      if (!line.startsWith('{')) continue
+      const parsed = event.safeParse(JSON.parse(line))
+      if (parsed.success) answer = parsed.data.item.text
+    }
+    if (!answer) throw new Error('Codex가 도형 목록을 보내지 않았습니다.')
+    const design = readDesign(answer, target)
+    writeFileSync(
+      join(cwd, 'parts.json'),
+      JSON.stringify(design.parts.map(({ id, shape, profile }) => ({ id, shape, profile })))
+    )
+    await execute(
+      blender,
+      ['--background', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', '--python', script],
+      cwd,
+      signal
+    )
+    const glb = finish(readFileSync(join(cwd, 'model.glb')), design)
+    return { design, glb, request }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+}

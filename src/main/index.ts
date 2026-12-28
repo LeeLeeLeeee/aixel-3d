@@ -2,12 +2,14 @@ import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
 import { join, basename } from 'node:path'
 import { APP_NAME } from '../shared/name'
 import { command, type Command, type Reply } from '../shared/studio'
+import { make } from '../core/make'
 import { Library } from '../core/library'
 
 app.setName(APP_NAME)
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(app.getPath('appData'), APP_NAME))
 let library: Library | undefined
 let busy = false
+let task: AbortController | undefined
 const filters = [{ name: 'GLB', extensions: ['glb'] }]
 
 async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
@@ -23,6 +25,19 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
     return { library: library.list() }
   }
   if (!library) throw new Error('보관함을 먼저 열어 주세요.')
+  if (cmd.op === 'make') {
+    task = new AbortController()
+    try {
+      const result = await make(cmd.request, join(app.getAppPath(), 'resources/model.py'), task.signal)
+      task.signal.throwIfAborted()
+      return { model: library.create(result), library: library.list() }
+    } catch (error) {
+      if (task.signal.aborted) return {}
+      throw error
+    } finally {
+      task = undefined
+    }
+  }
   if (cmd.op === 'list') return { library: library.list() }
   if (cmd.op === 'import') {
     const choice = await dialog.showOpenDialog(win, { properties: ['openFile'], filters })
@@ -76,6 +91,10 @@ app.whenReady().then(() => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   ipcMain.handle('studio', async (event, value: unknown) => {
+    if (event.senderFrame === win.webContents.mainFrame && task && command.safeParse(value).data?.op === 'stop') {
+      task.abort()
+      return {}
+    }
     if (busy || event.senderFrame !== win.webContents.mainFrame)
       return { error: '앞 작업이 끝나면 다시 시도해 주세요.' }
     busy = true
@@ -92,4 +111,7 @@ app.whenReady().then(() => {
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
 })
 app.on('window-all-closed', () => app.quit())
-app.on('will-quit', () => library?.close())
+app.on('will-quit', () => {
+  task?.abort()
+  library?.close()
+})

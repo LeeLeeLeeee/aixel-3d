@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { APP_NAME } from '../shared/name'
 import { type Command, type Change, type LibraryView, type Model, type Run } from '../shared/studio'
+import { Ask } from './Ask'
 import { PartName } from './PartName'
 import { createView } from './view'
 import './style.css'
@@ -86,12 +87,12 @@ function App() {
 
   return (
     <>
-      <div className="app" inert={!!pending}>
+      <div className="app" inert={!!pending && pending !== 'make'}>
         {model ? (
           <Editor key={model.id} model={model} run={run} pending={pending} saved={saved} />
         ) : (
           <>
-            <header>
+            <header inert={!!pending}>
               <Brand />
               <div className="end">
                 <button onClick={() => run({ op: 'open' })}>보관함 열기</button>
@@ -115,7 +116,7 @@ function App() {
                 </div>
               ) : (
                 <>
-                  <div className="row">
+                  <div className="row" inert={!!pending}>
                     <div>
                       <h1>내 보관함</h1>
                       <small>{library.path}</small>
@@ -125,9 +126,21 @@ function App() {
                       GLB 열기
                     </button>
                   </div>
-                  {!library.assets.length && <p className="empty">GLB를 열어 첫 모델을 보관함에 담아 보세요.</p>}
+                  <Ask
+                    busy={pending === 'make'}
+                    submit={(request) => run({ op: 'make', request })}
+                    stop={() => void window.studio({ op: 'stop' })}
+                  />
+                  {!library.assets.length && !pending && (
+                    <p className="empty">한 줄로 모델을 부탁하거나 GLB를 열어 보세요.</p>
+                  )}
                   {library.assets.map((a) => (
-                    <button className="asset" key={a.id} onClick={() => run({ op: 'load', id: a.id })}>
+                    <button
+                      disabled={!!pending}
+                      className="asset"
+                      key={a.id}
+                      onClick={() => run({ op: 'load', id: a.id })}
+                    >
                       <Icon name="box" />
                       {a.name}
                       <small>
@@ -276,6 +289,12 @@ function Editor({ model, run, pending, saved }: EditorProps) {
             </div>
           )}
           <hr />
+          {model.creation?.explanation && (
+            <div className="reason">
+              <b>AI의 설명</b>
+              {model.creation.explanation}
+            </div>
+          )}
           <h2>
             <Icon name="clock" />판 기록
           </h2>
@@ -331,7 +350,7 @@ function Editor({ model, run, pending, saved }: EditorProps) {
         </section>
         <footer>
           {!value ? (
-            <b>모델에서 고칠 부위를 눌러 보세요.</b>
+            <b>{model.creation?.request || '모델에서 고칠 부위를 눌러 보세요.'}</b>
           ) : (
             <>
               <div className="palette">

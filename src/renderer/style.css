@@ -485,3 +485,43 @@ footer {
 .parts option:disabled {
   display: none;
 }
+.ask {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #a5c5b6;
+  border-radius: 15px;
+  background: white;
+  width: 100%;
+  box-sizing: border-box;
+}
+.home .ask {
+  margin: 20px 0 30px;
+  box-shadow: 0 5px 14px #163c3a0a;
+}
+.ask input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  font: inherit;
+  color: inherit;
+  padding: 9px;
+  border-radius: 7px;
+}
+.ask b {
+  color: var(--green);
+}
+.ask button:not(.primary) {
+  background: #fff1ea;
+  color: #9c401f;
+}
+.reason {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.reason b {
+  display: block;
+  color: var(--mut);
+}

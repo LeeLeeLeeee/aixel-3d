@@ -1,11 +1,12 @@
-import { Color } from 'three'
+import { Color, Euler, Quaternion, MathUtils } from 'three'
+import type { Design, Pose } from '../shared/shapes'
 import type { Edits, Part } from '../shared/studio'
 import { inspectGlb, readGlb } from './glb'
 
 // Fields we use after inspectGlb validates indices. Keep every other property intact.
 interface Material {
   name?: string
-  pbrMetallicRoughness?: { baseColorFactor?: number[]; roughnessFactor?: number }
+  pbrMetallicRoughness?: { baseColorFactor?: number[]; roughnessFactor?: number; metallicFactor?: number }
 }
 interface Document {
   scenes: { nodes?: number[] }[]
@@ -83,4 +84,34 @@ export function exportModel(source: Buffer, edits: Edits) {
     if (edit.roughness !== undefined) pbr.roughnessFactor = edit.roughness
   }
   return writeGlb(doc, bin)
+}
+
+export function finish(bytes: Buffer, design: Design) {
+  const { json, bin } = readGlb(bytes)
+  const doc = json as unknown as Document
+  if (doc.nodes.length !== design.parts.length) throw new Error('만든 부위 수가 맞지 않습니다.')
+  for (const shape of design.parts) {
+    const node = doc.nodes.find((n) => n.name === 'Part_' + shape.id)
+    if (node?.mesh === undefined) throw new Error(shape.name + ' 부위가 없습니다.')
+    const primitive = doc.meshes[node.mesh].primitives[0]
+    const material = doc.materials![primitive.material!]
+    material.pbrMetallicRoughness = {
+      baseColorFactor: [...new Color(shape.color).toArray(), 1],
+      roughnessFactor: shape.roughness,
+      metallicFactor: 0
+    }
+    Object.assign(node, transform(shape))
+  }
+  const result = writeGlb(doc, bin)
+  describe(result)
+  return result
+}
+
+function transform(pose: Pose) {
+  const [x, y, z] = pose.turn.map(MathUtils.degToRad)
+  return {
+    translation: pose.at,
+    scale: pose.size,
+    rotation: new Quaternion().setFromEuler(new Euler(x, y, z)).toArray()
+  }
 }

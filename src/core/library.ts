@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { edits, type Command, type Draft, type Edits, type LibraryView, type Model } from '../shared/studio'
 import { describe, exportModel } from './materials'
+import { design, type Design } from '../shared/shapes'
 import { inspectGlb, MAX_GLB_BYTES } from './glb'
 
 const history = z.object({ steps: z.array(edits).min(1), cursor: z.int().nonnegative(), versions: z.array(edits) })
@@ -52,6 +53,9 @@ export class Library {
       if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 1)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
+      this.db.exec(
+        'CREATE TABLE IF NOT EXISTS builds(id INTEGER PRIMARY KEY, model INTEGER, request TEXT, design TEXT, glb BLOB, pending INTEGER DEFAULT 0)'
+      )
     } catch (error) {
       this.close()
       if (error instanceof Error && error.message.includes('locked'))
@@ -86,8 +90,43 @@ export class Library {
     return this.activate(Number(result.lastInsertRowid), name, source, h, info)
   }
 
+  create({ design, glb, request }: { design: Design; glb: Buffer; request: string }) {
+    const h: History = { steps: [{}], cursor: 0, versions: [] }
+    this.db.exec('BEGIN')
+    try {
+      const result = this.db.prepare('INSERT INTO models(name,history) VALUES(?,?)').run(design.name, JSON.stringify(h))
+      const id = Number(result.lastInsertRowid)
+      this.db
+        .prepare('INSERT INTO builds(model,request,design,glb) VALUES(?,?,?,?)')
+        .run(id, request, JSON.stringify(design), glb)
+      const model = this.load(id)
+      this.db.exec('COMMIT')
+      return model
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
   load(id: number) {
     const row = this.db.prepare('SELECT name,glb,history FROM models WHERE id=?').get(id)
+    if (row && row.glb === null) {
+      const build = this.db.prepare('SELECT * FROM builds WHERE model=? ORDER BY id LIMIT 1').get(id)
+      if (!build || !(build.glb instanceof Uint8Array)) throw new Error('만든 모델을 찾을 수 없습니다.')
+      const plan = design.parse(JSON.parse(String(build.design)))
+      const source = Buffer.from(build.glb)
+      const info = describe(source)
+      for (const part of info.parts) {
+        const shape = plan.parts.find((p) => part.name === 'Part_' + p.id)
+        if (!shape) throw new Error('부위 목록이 맞지 않습니다.')
+        part.name = shape.name
+        part.shape = shape
+      }
+      const h = history.parse(JSON.parse(String(row.history)))
+      const model = this.activate(id, String(row.name), source, h, info)
+      model.creation = { request: String(build.request), explanation: plan.explanation, revision: Number(build.id) }
+      return model
+    }
     if (!row || !(row.glb instanceof Uint8Array)) throw new Error('모델을 찾을 수 없습니다.')
     const source = Buffer.from(row.glb)
     const h = history.parse(JSON.parse(String(row.history)))
@@ -96,7 +135,7 @@ export class Library {
   }
 
   private activate(id: number, name: string, source: Buffer, history: History, info: ReturnType<typeof describe>) {
-    const model = { id, name, bytes: source, ...info, draft: draft(history) }
+    const model: Model = { id, name, bytes: source, ...info, draft: draft(history) }
     this.active = { model, history, source }
     return model
   }
