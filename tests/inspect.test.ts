@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { BoxGeometry, type BufferGeometry, Mesh, OrthographicCamera, SphereGeometry } from 'three'
-import { inspect } from '../src/renderer/inspect'
+import { eyeBlockers, inspect } from '../src/renderer/inspect'
 
 function box(name: string, x: number, z: number, size = 1) {
   const mesh = new Mesh<BufferGeometry>(new BoxGeometry(size, size, size))
@@ -32,4 +32,13 @@ test('예시 장면에서 눈 중심을 가린 부위를 찾는다', () => {
   const brim = box('챙', 0, 2)
   expect(inspect([eye, brim], ['눈'], camera).blockers).toEqual(['챙'])
   expect(inspect([eye], ['눈'], camera).blockers).toEqual([])
+})
+
+test('보내기에서는 눈 중심을 비켜 눈 위쪽만 덮는 챙도 알린다', () => {
+  const eye = box('눈', 0, 1)
+  const brim = box('모자챙', 0, 2, 0.15)
+  brim.position.y = 0.325
+  brim.updateMatrixWorld()
+  expect(eyeBlockers([eye, brim], ['눈'], camera)).toEqual([])
+  expect(eyeBlockers([eye, brim], ['눈'], camera, true)).toEqual(['모자챙'])
 })

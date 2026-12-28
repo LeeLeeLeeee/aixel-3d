@@ -1,3 +1,4 @@
+import { pictures } from './pictures'
 import { walk, type Walk } from './walk'
 import { pose, type Shape } from './shapes'
 import { z } from 'zod'
@@ -55,6 +56,7 @@ export interface LibraryView {
 }
 
 export const command = z.union([
+  z.object({ op: z.literal('send'), id: z.int().positive(), pictures }),
   z.object({ op: z.literal('make'), smooth: z.boolean(), request: z.string().trim().min(1).max(500) }),
   z.object({
     op: z.literal('revise'),
@@ -80,6 +82,7 @@ export interface Reply {
   library?: LibraryView
   model?: Model
   draft?: Draft
+  sent?: number
   saved?: string
   error?: string
 }

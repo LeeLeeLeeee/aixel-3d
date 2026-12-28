@@ -1,10 +1,10 @@
 import { Library } from '../src/core/library'
-import { created } from './created'
+import { created, proposal } from './created'
 import { test, expect } from '@playwright/test'
 import { _electron as electron, type ElectronApplication } from 'playwright'
 import { PNG } from 'pngjs'
 import { resolve, join } from 'node:path'
-import { mkdirSync, readFileSync, copyFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, copyFileSync, readdirSync } from 'node:fs'
 
 async function choose(app: ElectronApplication, file: string) {
   await app.evaluate(({ dialog }, path) => {
@@ -203,6 +203,42 @@ test('만든 모델 · 묶음과 부위 선택, 표면 바꾸기, 다시 연 제
     await expect(w.getByLabel('부위', { exact: true }).locator('option')).toContainText(['묶음 전체', '얼굴', '코'])
     await btn('되돌리기').click()
     await expect(w.getByLabel('부위', { exact: true }).locator('option')).toContainText(['묶음 전체', '얼굴', '눈'])
+  } finally {
+    await app.close()
+  }
+})
+
+test('보내기 · 첫 방향 대기부터 네 방향 모두 배경이 투명하다', async ({}, info) => {
+  const root = info.outputPath('send')
+  mkdirSync(root, { recursive: true })
+  const lib = new Library(root, true)
+  try {
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'Head', Part_2: 'Head', Part_3: 'Body' }
+    lib.change({ op: 'walk', id, walk })
+  } finally {
+    lib.close()
+  }
+  const app = await electron.launch({ args: ['.', '--user-data-dir=' + info.outputPath('profile')] })
+  try {
+    const w = await app.firstWindow()
+    const btn = (name: string) => w.getByRole('button', { name, exact: true })
+    await choose(app, root)
+    await btn('보관함 열기').click()
+    await w.locator('.asset').click()
+    await btn('보내기').click()
+    await btn('게임에 보내기').click()
+    await expect(w.locator('.stats')).toContainText('1판 보냄')
+    const exports = join(root, 'exports')
+    const dir = join(exports, readdirSync(exports)[0])
+    const files = readdirSync(dir).filter((f) => f.endsWith('.png'))
+    expect(files).toHaveLength(12)
+    for (const file of files) {
+      const { data } = PNG.sync.read(readFileSync(join(dir, file)))
+      expect(data[3], file).toBe(0)
+      expect(data.some((v, i) => i % 4 === 3 && v === 255), file).toBe(true)
+    }
   } finally {
     await app.close()
   }

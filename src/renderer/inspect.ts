@@ -68,16 +68,29 @@ export function inspect(meshes: Mesh[], eyes: string[], camera: Camera) {
   const attached = new Set([largest.key])
   for (const id of attached) for (const other of contacts.get(id)!) attached.add(other)
   const detached = parts.map((p) => p.key).filter((k) => !attached.has(k))
+  return { detached, contacts, blockers: eyeBlockers(meshes, eyes, camera) }
+}
+
+export function eyeBlockers(meshes: Mesh[], eyes: string[], camera: Camera, checkUpper = false) {
   const caster = new Raycaster()
-  const blockers = eyes.flatMap((key) => {
-    const center = parts
-      .find((p) => p.key === key)!
-      .box.getCenter(new Vector3())
-      .project(camera)
-    caster.setFromCamera(new Vector2(center.x, center.y), camera)
-    const first = caster.intersectObjects(meshes, false)[0]?.object.name
-    return first && first !== key ? [first] : []
+  return eyes.flatMap((key) => {
+    const eye = meshes.find((mesh) => mesh.name === key)!
+    const center = new Box3().setFromObject(eye, true).getCenter(new Vector3()).project(camera)
+    const at = (y: number) => {
+      caster.setFromCamera(new Vector2(center.x, y), camera)
+      const first = caster.intersectObjects(meshes, false)[0]?.object.name
+      return first && first !== key ? first : undefined
+    }
+    const middle = at(center.y)
+    if (middle || !checkUpper) return middle ? [middle] : []
+    const point = new Vector3()
+    let top = center.y
+    for (let i = 0; i < eye.geometry.attributes.position.count; i++) {
+      eye.getVertexPosition(i, point).applyMatrix4(eye.matrixWorld).project(camera)
+      top = Math.max(top, point.y)
+    }
+    const upper = at(center.y + (top - center.y) * 0.65)
+    return upper ? [upper] : []
   })
-  return { detached, contacts, blockers }
 }
 export type Inspection = ReturnType<typeof inspect>

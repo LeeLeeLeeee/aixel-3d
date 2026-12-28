@@ -1,0 +1,133 @@
+.sending {
+  height: calc(100vh - 64px);
+  display: grid;
+  grid-template-columns: 304px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.sending aside {
+  grid-row: 1;
+}
+.sending small {
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.sending input {
+  font: inherit;
+  color: inherit;
+  padding: 8px;
+  width: 86px;
+  margin-left: auto;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.sending .row button,
+.cuts button {
+  padding: 0 10px;
+  height: 34px;
+}
+.sending .stats {
+  display: grid;
+  gap: 12px;
+}
+.proof {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  background: radial-gradient(ellipse at center, #fffdf3, #e0eee9);
+}
+.proof p {
+  margin: auto;
+}
+.sheets {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(max-content, 360px));
+  justify-content: safe center;
+  align-content: safe center;
+  gap: 12px 22px;
+  overflow: auto;
+}
+.sheets.side {
+  grid-template-columns: max-content;
+}
+.sheets > div {
+  text-align: center;
+}
+.sheets canvas {
+  display: block;
+  margin: auto;
+}
+.occluded,
+.cuts .warn {
+  color: #994819;
+}
+.proof > .occluded,
+.cuts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  background: #ffffffbd;
+  border-radius: 14px;
+  padding: 8px;
+}
+.proof > .occluded {
+  background: #ffefe0;
+  font-size: 14px;
+  max-height: 110px;
+  overflow: auto;
+}
+.occluded button {
+  height: auto;
+  min-height: 30px;
+  padding: 5px 9px;
+  background: #fffc;
+}
+.cuts .warn {
+  background: #ffebd4;
+}
+.cuts button {
+  min-width: 26px;
+  padding: 0 7px;
+}
+.sending [aria-pressed='true'] {
+  background: var(--green);
+  color: white;
+}
+.end .soft {
+  min-width: 142px;
+  margin-left: 14px;
+}
+@keyframes hideHint {
+  to {
+    opacity: 0;
+  }
+}
+.saveHint {
+  animation: hideHint 0.5s 6s forwards;
+  position: fixed;
+  right: 16px;
+  top: 66px;
+  z-index: 2;
+  background: #fff8df;
+  padding: 10px 16px;
+  border-radius: 10px;
+  pointer-events: none;
+}
+@media (max-width: 1180px) {
+  header:has(nav.tab) .end small {
+    max-width: 92px;
+  }
+  header:has(nav.tab) .title {
+    max-width: 145px;
+  }
+  nav.tab button {
+    padding: 0 13px;
+  }
+  .proof {
+    padding: 14px;
+    gap: 8px;
+  }
+}

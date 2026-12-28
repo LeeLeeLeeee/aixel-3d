@@ -8,6 +8,8 @@ import { family } from '../shared/shapes'
 import type { Inspection } from './inspect'
 import { createView, type CameraState, type Mode } from './view'
 import './style.css'
+import type { Settings } from './photograph'
+import { Send } from './Send'
 import { Motion } from './Motion'
 import { suggest } from '../shared/walk'
 
@@ -83,6 +85,7 @@ function App() {
       if (result.model) setFresh(cmd.op === 'make' || cmd.op === 'revise')
       if (result.model || result.library) setModel(result.model)
       if (result.draft && model) setModel({ ...model, draft: result.draft })
+      if (result.sent) setSaved(result.sent + '판 보냄')
       if (result.saved) setSaved(result.saved + ' 저장함')
       return !result.error
     } catch {
@@ -239,7 +242,10 @@ function Editor({
   setBefore
 }: PanelProps) {
   const { id, name, draft, parts, bytes } = model
-  const [motion, openMotion] = useState(false)
+  const [tab, open] = useState('model')
+  const [settings, setSettings] = useState<Settings>({ view: 'quarter', pixels: 192, count: 12 })
+  const motion = tab === 'motion' || tab === 'sway'
+  const sending = tab === 'send' && !!draft.walk
   const [reason, openReason] = useState(fresh)
   const walking = useMemo(() => draft.walk ?? suggest(parts, draft.edits), [draft, parts])
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -288,7 +294,7 @@ function Editor({
   const color = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (motion) return
+    if (motion || sending) return
     let closed = false
     const creating = createView(bytes, !!model.creation, canvas.current!, game.current!, marker.current!, camera, (k) =>
       pick.current(k)
@@ -306,7 +312,7 @@ function Editor({
         () => {}
       )
     }
-  }, [bytes, motion])
+  }, [bytes, motion, sending])
   useEffect(() => {
     const edits = preview ? { ...draft.edits, [key]: { ...draft.edits[key], ...preview } } : draft.edits
     view?.update(
@@ -363,11 +369,19 @@ function Editor({
         <b className="title">{name}</b>
         {walking && !proposal ? (
           <nav className="tab">
-            <button aria-pressed={!motion} onClick={() => openMotion(false)}>
+            <button aria-pressed={!motion && !sending} onClick={() => open('model')}>
               모델
             </button>
-            <button aria-pressed={motion} onClick={() => openMotion(true)}>
+            <button aria-pressed={motion} onClick={() => open('motion')}>
               동작
+            </button>
+            <button
+              aria-pressed={sending}
+              disabled={!draft.walk}
+              title={draft.walk ? '게임에 보내기' : '동작에서 걷기를 먼저 만드세요'}
+              onClick={() => open('send')}
+            >
+              보내기
             </button>
           </nav>
         ) : (
@@ -392,8 +406,8 @@ function Editor({
             <Icon name="redo" />
           </button>
           <button
-            className="primary"
-            disabled={(!view && !motion) || saving || (motion && !draft.walk)}
+            className={sending ? 'soft' : 'primary'}
+            disabled={(!view && !motion && !sending) || saving || (motion && !draft.walk)}
             onMouseDown={(e) => e.preventDefault()}
             onClick={save}
           >
@@ -402,8 +416,25 @@ function Editor({
           </button>
         </div>
       </header>
-      {motion && walking ? (
+      {/\.glb 저장함$/i.test(saved) && draft.walk && (
+        <div className="saveHint">Godot에서 발이 뜨면 가져오기 설정의 애니메이션 최적화를 꺼 보세요.</div>
+      )}
+      {sending ? (
+        <Send
+          settings={settings}
+          set={setSettings}
+          onSway={() => open('sway')}
+          onPart={(key) => {
+            choose(key)
+            open('model')
+          }}
+          model={model}
+          saved={saved}
+          send={(pictures) => run({ op: 'send', id, pictures })}
+        />
+      ) : motion && walking ? (
         <Motion
+          focusSway={tab === 'sway'}
           key={JSON.stringify(draft.edits)}
           model={model}
           initial={walking}

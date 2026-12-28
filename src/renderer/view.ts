@@ -56,7 +56,7 @@ function shadow(radius: number) {
   return plane
 }
 
-function dispose(scene: T.Object3D) {
+export function dispose(scene: T.Object3D) {
   scene.traverse((o) => {
     if (o instanceof T.SkinnedMesh) o.skeleton.dispose()
     if (!(o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Points)) return
@@ -72,23 +72,7 @@ function dispose(scene: T.Object3D) {
   })
 }
 
-export type Mode = 'translate' | 'rotate' | 'scale'
-export interface CameraState {
-  angle: number
-  elevation: number
-  zoom: number
-  focus?: T.Vector3
-  frame?: { center: T.Vector3; span: number }
-}
-export async function createView(
-  bytes: Uint8Array,
-  generated: boolean,
-  canvas: HTMLCanvasElement,
-  game: HTMLCanvasElement,
-  marker: HTMLDivElement | null,
-  state: CameraState,
-  pick: (key: string) => void
-) {
+export async function modelScene(bytes: Uint8Array, generated: boolean) {
   const gltf = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
   const scene = new T.Scene()
   scene.add(gltf.scene)
@@ -119,6 +103,53 @@ export async function createView(
     })
   })
   if (!objects.size) throw new Error('이 모델에서 재질을 고를 수 없습니다.')
+  scene.add(new T.AmbientLight(0xfff8f1, Math.PI * (generated ? 0.56 : 0.7)))
+  for (const [yaw, energy] of [
+    [-28, 0.96],
+    [150, 0.64]
+  ]) {
+    const sun = new T.DirectionalLight(0xffffff, Math.PI * energy * (generated ? 0.55 : 1))
+    sun.position.setFromSphericalCoords(1, Math.PI / 4, T.MathUtils.degToRad(yaw))
+    scene.add(sun)
+  }
+
+  function apply(edits: Edits) {
+    for (const [key, obj] of objects) {
+      const edit = edits[key]
+      if (generated) obj.matrix.decompose(obj.mesh.position, obj.mesh.quaternion, obj.mesh.scale)
+      if (edit?.pose) {
+        const { at, size, turn } = edit.pose
+        obj.mesh.position.fromArray(at)
+        obj.mesh.scale.fromArray(size)
+        const [x, y, z] = turn.map(T.MathUtils.degToRad)
+        obj.mesh.rotation.set(x, y, z)
+      }
+      obj.material.color.copy(obj.color)
+      if (edit?.color) obj.material.color.set(edit.color)
+      if ('roughness' in obj.material) obj.material.roughness = edit?.roughness ?? obj.roughness
+    }
+  }
+  return { gltf, scene, objects, apply }
+}
+
+export type Mode = 'translate' | 'rotate' | 'scale'
+export interface CameraState {
+  angle: number
+  elevation: number
+  zoom: number
+  focus?: T.Vector3
+  frame?: { center: T.Vector3; span: number }
+}
+export async function createView(
+  bytes: Uint8Array,
+  generated: boolean,
+  canvas: HTMLCanvasElement,
+  game: HTMLCanvasElement,
+  marker: HTMLDivElement | null,
+  state: CameraState,
+  pick: (key: string) => void
+) {
+  const { gltf, scene, objects, apply } = await modelScene(bytes, generated)
   const box = new T.Box3().setFromObject(gltf.scene, true)
 
   const size = box.getSize(new T.Vector3())
@@ -128,15 +159,7 @@ export async function createView(
   })
   const floor = shadow(Math.max(size.x, size.z, span * 0.3) * 1.55)
   floor.position.set(center.x, box.min.y, center.z)
-  scene.add(floor, new T.AmbientLight(0xfff8f1, Math.PI * 0.7))
-  for (const [yaw, energy] of [
-    [-28, 0.96],
-    [150, 0.64]
-  ]) {
-    const sun = new T.DirectionalLight(0xffffff, Math.PI * energy)
-    sun.position.setFromSphericalCoords(1, Math.PI / 4, T.MathUtils.degToRad(yaw))
-    scene.add(sun)
-  }
+  scene.add(floor)
 
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true })
   const outline = createOutline(renderer)
@@ -287,20 +310,7 @@ export async function createView(
       } else handles?.detach()
       highlighted = new Set(group.map((k) => objects.get(k)!.mesh))
       active = selected
-      for (const [key, obj] of objects) {
-        const edit = edits[key]
-        if (generated) obj.matrix.decompose(obj.mesh.position, obj.mesh.quaternion, obj.mesh.scale)
-        if (edit?.pose) {
-          const { at, size, turn } = edit.pose
-          obj.mesh.position.fromArray(at)
-          obj.mesh.scale.fromArray(size)
-          const [x, y, z] = turn.map(T.MathUtils.degToRad)
-          obj.mesh.rotation.set(x, y, z)
-        }
-        obj.material.color.copy(obj.color)
-        if (edit?.color) obj.material.color.set(edit.color)
-        if ('roughness' in obj.material) obj.material.roughness = edit?.roughness ?? obj.roughness
-      }
+      apply(edits)
       draw()
       preview.render(scene, fixed)
     },

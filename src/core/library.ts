@@ -1,3 +1,5 @@
+import { createManifest, publish } from './publish'
+import type { Pictures } from '../shared/pictures'
 import { animate } from './animate'
 import { bind, reposition, walk, type Walk } from '../shared/walk'
 import { shade } from './shading'
@@ -41,7 +43,7 @@ function initial(build: number): History {
   return { original: build, steps: [{ build, smooth: null, edits: {} }], cursor: 0, versions: [] }
 }
 type History = z.infer<typeof history>
-type Mutation = Exclude<Extract<Command, { id: number }>, { op: 'load' | 'save' | 'revise' | 'apply' | 'discard' }>
+type Mutation = Exclude<Extract<Command, { id: number }>, { op: 'load' | 'send' | 'save' | 'revise' | 'apply' | 'discard' }>
 
 function draft({ steps, cursor, versions }: History): Draft {
   const step = steps[cursor]
@@ -76,6 +78,8 @@ export class Library {
     create: boolean
   ) {
     const file = join(path, 'aixel-3d.sqlite')
+    if (create && statSync(join(path, 'library.json'), { throwIfNoEntry: false }))
+      throw new Error('이미 보관함이 있습니다. 새 폴더를 골라 주세요.')
     // An interrupted create leaves an empty file. Reuse it.
     if (create && statSync(file, { throwIfNoEntry: false })?.size !== 0) closeSync(openSync(file, 'wx'))
     const stat = statSync(file, { throwIfNoEntry: false })
@@ -98,6 +102,7 @@ export class Library {
         'CREATE TABLE IF NOT EXISTS builds(id INTEGER PRIMARY KEY, model INTEGER, request TEXT, design TEXT, glb BLOB, pending INTEGER DEFAULT 0)'
       )
       // The new fields are optional. Block older writers before the first edit.
+      if (create) createManifest(path)
       if (format === 2) this.db.exec('PRAGMA user_version=3')
     } catch (error) {
       this.close()
@@ -364,6 +369,13 @@ export class Library {
     this.active.history = h
     this.active.model.draft = draft(h)
     return this.active.model.draft
+  }
+
+  send(id: number, pictures: Pictures) {
+    this.checkFile()
+    const model = this.model
+    if (!model?.draft.walk || model.id !== id || model.proposal) throw new Error('먼저 걷기를 만들어 주세요.')
+    return publish(this.path, this.db, id, model.name, model.draft.walk, pictures)
   }
 
   save(id: number, file: string) {
