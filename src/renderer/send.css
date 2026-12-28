@@ -131,3 +131,34 @@
     gap: 8px;
   }
 }
+.sending input[type='range'] {
+  margin: 0;
+  width: 100%;
+  padding: 0;
+  accent-color: var(--green);
+}
+.pair {
+  display: flex;
+  flex: 1;
+  overflow: auto;
+}
+.paired {
+  display: flex;
+  flex: none;
+  margin: auto;
+  align-items: flex-start;
+  gap: 14px;
+}
+.paired > div,
+.paired img {
+  flex: none;
+}
+.proof:has(.pair) {
+  min-height: 0;
+}
+.paired canvas {
+  display: block;
+}
+.sending aside .row {
+  gap: 6px;
+}

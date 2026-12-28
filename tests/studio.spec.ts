@@ -234,10 +234,16 @@ test('보내기 · 첫 방향 대기부터 네 방향 모두 배경이 투명하
     await btn('보관함 열기').click()
     await w.locator('.asset').click()
     await btn('보내기').click()
+    await btn('대기').click()
+    await expect(btn('24')).toBeVisible()
     await btn('게임에 보내기').click()
     await expect(w.locator('.stats')).toContainText('1판 보냄')
     const exports = join(root, 'exports')
     const dir = join(exports, readdirSync(exports)[0])
+    const idle = JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8')).motions['대기']
+    expect(idle.frameCount).toBe(24)
+    expect(idle.durations.at(-1)).toBe(100)
+    expect(idle.durations.reduce((a: number, b: number) => a + b, 0)).toBe(3000)
     const files = readdirSync(dir).filter((f) => f.endsWith('.png'))
     expect(files).toHaveLength(12)
     for (const file of files) {

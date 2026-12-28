@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { frames, sample, suggest, reposition, stepSize } from '../src/shared/walk'
 import { firstWalk, rig } from '../src/renderer/pose'
+import { standing, idleTimes } from '../src/renderer/idle'
 import { readGlb } from '../src/core/glb'
 import { Library } from '../src/core/library'
 import { created, mannequin, proposal } from './created'
@@ -190,4 +191,35 @@ test('걸음을 고를 때는 문제가 나온 컷에서 멈추고, 통과 여�
   const all = check(w)
   expect(all.some((i) => i.frame > 0)).toBe(true)
   expect(check(w, true)).toEqual(all.filter((i) => i.frame === 0))
+})
+
+test('감은 눈은 곡선으로 남고 눈에 딸린 반짝임은 눈을 뜰 때 돌아온다', () => {
+  const parts = mannequin()
+    .slice(0, 4)
+    .map((p, i) => ({ ...p, shape: { ...p.shape, parent: i, eye: i === 1 } }))
+  const meshes = parts.map((p) => {
+    const mesh = new Mesh(new BoxGeometry(1, 1, 1, 2))
+    mesh.name = p.key
+    return mesh
+  })
+  const { blink } = standing(meshes, parts, proposal())
+  const eye = meshes[1].geometry
+  const open = eye.getAttribute('position')
+  blink(true)
+  expect(meshes.map((m) => m.visible)).toEqual([true, true, false, false])
+  const closed = eye.getAttribute('position')
+  const vertices = Array.from({ length: closed.count }, (_, i) => new Vector3().fromBufferAttribute(closed, i))
+  const top = (x: number) => Math.max(...vertices.filter((v) => v.x === x).map((v) => v.y))
+  expect(top(0)).toBeGreaterThan(top(-0.5))
+  expect(top(0)).toBeGreaterThan(top(0.5))
+  blink(false)
+  expect(meshes.every((m) => m.visible)).toBe(true)
+  expect(eye.getAttribute('position')).toBe(open)
+})
+
+test('대기 컷 수를 바꿔도 한 숨은 3초, 눈을 감는 시간은 0.1초다', () => {
+  for (const n of [6, 8, 12, 24]) {
+    expect(idleTimes(n).at(-1)).toBe(100)
+    expect(idleTimes(n).reduce((a, b) => a + b)).toBe(3000)
+  }
 })

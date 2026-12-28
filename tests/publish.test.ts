@@ -1,29 +1,40 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PNG } from 'pngjs'
 import { expect, test } from 'vitest'
 import { Library } from '../src/core/library'
-import { pictures, timing, views, type Pictures } from '../src/shared/pictures'
+import { propPicture, pictures, timing, views, type Count, type Pictures } from '../src/shared/pictures'
 import { created, proposal } from './created'
 
-function sheets(view: Pictures['view'], count: Pictures['count']) {
+function sheets(view: Pictures['view'], count: Count) {
   const image = (width: number) => PNG.sync.write(new PNG({ width, height: 8 }))
   return pictures.parse({
     view,
-    count,
+    gameId: '',
     width: 8,
     height: 8,
     ground: 7,
     scale: 100,
-    sheets: views[view].directions.map(() => ({ idle: image(8), walk: image(8 * count) }))
+    motions: ['기준그림', '대기', '걷기'].map((name, i) => {
+      const n = [1, 8, count][i]
+      return {
+        name,
+        count: n,
+        durations: Array(n).fill(i === 1 ? 251 : 83),
+        directions: views[view].directions.map(() => ({
+          png: image(8 * n),
+          strides: i === 2 ? Array(n).fill(4) : undefined
+        }))
+      }
+    })
   })
 }
 
 test('방향과 컷 수에 따라 두 걸음의 거리와 시간이 맞는다', () => {
   const w = proposal()
-  const p = sheets('quarter', 12)
+  const p = { ...sheets('quarter', 12), count: 12 }
   const base = timing(w, p, 'se')
   for (const dir of views.quarter.directions) {
     const t = timing(w, { ...p, count: 24 }, dir)
@@ -31,7 +42,7 @@ test('방향과 컷 수에 따라 두 걸음의 거리와 시간이 맞는다', 
     expect(t.strides?.reduce((a, b) => a + b, 0)).toBeCloseTo(2 * base.step)
     expect(t.durations.reduce((a, b) => a + b, 0)).toBe(Math.round(2000 / w.rate))
   }
-  const top = sheets('top-down', 8)
+  const top = { ...sheets('top-down', 8), count: 8 }
   expect(timing(w, top, 'e').step).toBeCloseTo(timing(w, top, 's').step * Math.SQRT2)
   expect(timing(w, { ...p, scale: 0.1 }, 'sw').strides).toBeUndefined()
 })
@@ -59,8 +70,14 @@ test('시점을 바꿨다가 돌아와도 같은 캐릭터와 동작으로 보�
     const first = read('export.json')
     expect(first.libraryId).toBe(JSON.parse(readFileSync(manifest, 'utf8')).libraryId)
     expect(read('asset.json')).toMatchObject({ display: 'smooth', directions: { drawn: views.quarter.directions } })
-    expect(first.files['걷기.png']).toBe(createHash('sha256').update(p.sheets[0].walk).digest('hex'))
-    p.sheets[1].walk = p.sheets[1].idle
+    expect(first.files['걷기.png']).toBe(createHash('sha256').update(p.motions[2].directions[0].png).digest('hex'))
+    expect(read('asset.json').motions['대기-sw']).toMatchObject({
+      frameCount: 8,
+      durations: Array(8).fill(251),
+      loop: true
+    })
+    expect(read('asset.json').motions['걷기-ne'].strides).toEqual(Array(12).fill(4))
+    p.motions[2].directions[1].png = p.motions[0].directions[1].png
     expect(() => lib.send(id, p)).toThrow(/크기/)
     expect(read('export.json')).toEqual(first)
     expect(lib.send(id, sheets('side', 6))).toBe(2)
@@ -69,6 +86,68 @@ test('시점을 바꿨다가 돌아와도 같은 캐릭터와 동작으로 보�
     expect(last.assetId).toBe(first.assetId)
     expect(last.motions['걷기-sw'].motionId).toBe(first.motions['걷기-sw'].motionId)
     expect(last.motions['걷기-sw'].cutIds[2]).toBe(first.motions['걷기-sw'].cutIds[1])
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('같은 게임은 m당 크기를 함께 쓰고 모델마다 컷 수와 소품 배율을 기억한다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'games-'))
+  let lib = new Library(dir, true)
+  try {
+    const target = { gameId: 'yard', version: 2 }
+    const folder = join(dir, 'profiles')
+    mkdirSync(folder, { recursive: true })
+    const game = { ...target, schemaVersion: 1, name: '마당', camera: 'quarter', tileSize: { width: 64, height: 64 } }
+    writeFileSync(join(folder, 'yard.json'), JSON.stringify(game))
+    writeFileSync(join(folder, 'other.json'), JSON.stringify({ ...game, gameId: 'other' }))
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'Head', Part_2: 'ArmL', Part_3: 'Tail' }
+    lib.change({ op: 'walk', id, walk })
+    const p = { ...sheets('quarter', 6), ...target }
+    expect(() => lib.send(id, { ...p, version: 1 })).toThrow(/게임 설정/)
+    lib.send(id, p)
+    const prop = lib.create(created().first)
+    expect(lib.games(prop.id)[0]).toMatchObject({ ...target, scale: 100, guide: { ground: 7 } })
+    const shot = propPicture.parse({
+      ...target,
+      scale: 100,
+      percent: 200,
+      width: 8,
+      height: 8,
+      tileSize: 64,
+      footprint: [11, 10],
+      anchor: [4, 8],
+      collision: { x: 1, y: 6, width: 6, height: 2 },
+      bakedShadow: true,
+      image: p.motions[0].directions[0].png
+    })
+    expect(() => lib.prop(prop.id, { ...shot, scale: 57 })).toThrow(/기준 크기/)
+    lib.prop(prop.id, shot)
+    lib.close()
+    lib = new Library(dir, false)
+    expect(lib.games(id)[0]).toMatchObject({ ...target, view: 'quarter', count: 6, idle: 8, scale: 100 })
+    const games = lib.games(prop.id)
+    expect(games[0]).toMatchObject({ ...target, percent: 200, scale: 100, guide: { ground: 7 } })
+    expect(games.slice(1).every((g) => !g.scale && !g.guide)).toBe(true)
+    const out = join(dir, 'exports-by-game', 'yard')
+    const dirs = readdirSync(out)
+    expect(dirs).toHaveLength(2)
+    const path = join(
+      out,
+      dirs.find((d) => existsSync(join(out, d, 'prop.png')))!
+    )
+    expect(JSON.parse(readFileSync(join(path, 'export.json'), 'utf8'))).toMatchObject({
+      kind: 'prop',
+      targetProfile: target
+    })
+    expect(JSON.parse(readFileSync(join(path, 'prop.json'), 'utf8'))).toMatchObject({
+      display: 'smooth',
+      footprint: [11, 10],
+      bakedShadow: true
+    })
   } finally {
     lib.close()
     rmSync(dir, { recursive: true, force: true })

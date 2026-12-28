@@ -1,0 +1,93 @@
+import { lstatSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import type { DatabaseSync } from 'node:sqlite'
+import { z } from 'zod'
+import { counts, type Game, type Pictures, type PropPicture } from '../shared/pictures'
+
+const profile = z.object({
+  schemaVersion: z.literal(1),
+  gameId: z.string().regex(/^[a-zA-Z0-9_-]+$/),
+  name: z.string().optional(),
+  folderName: z.string().optional(),
+  version: z.int().positive(),
+  camera: z.enum(['quarter', 'top-down', 'side']),
+  tileSize: z.object({ width: z.int().min(8).max(64) })
+})
+export function games(root: string, db: DatabaseSync, id: number) {
+  const result: Game[] = []
+  const folder = join(root, 'profiles')
+  if (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+      try {
+        const p = profile.parse(JSON.parse(readFileSync(join(folder, entry.name), 'utf8')))
+        if (entry.name !== p.gameId + '.json') continue
+        result.push({
+          gameId: p.gameId,
+          name: p.name || p.folderName || p.gameId,
+          version: p.version,
+          view: p.camera,
+          tileSize: p.tileSize.width
+        })
+      } catch {
+        continue
+      }
+    }
+  }
+  result.push({ gameId: '', name: '보관함 공통', view: 'quarter', tileSize: 64 })
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS game_scale(game TEXT PRIMARY KEY, scale REAL, name TEXT, ground INTEGER, image BLOB); CREATE TABLE IF NOT EXISTS send_settings(model INTEGER,game TEXT,view TEXT,walk INTEGER,idle INTEGER,percent INTEGER,tile INTEGER,PRIMARY KEY(model,game))'
+  )
+  const scale = db.prepare('SELECT * FROM game_scale WHERE game=?')
+  const settings = db.prepare('SELECT * FROM send_settings WHERE model=? AND game=?')
+  for (const game of result) {
+    const row = scale.get(game.gameId)
+    if (row) {
+      game.scale = Number(row.scale)
+      if (row.image instanceof Uint8Array)
+        game.guide = {
+          name: String(row.name),
+          ground: Number(row.ground),
+          url: 'data:image/png;base64,' + Buffer.from(row.image).toString('base64')
+        }
+    }
+    const saved = settings.get(id, game.gameId)
+    if (!saved) continue
+    game.percent = Number(saved.percent)
+    if (!game.gameId && saved.tile) game.tileSize = Number(saved.tile)
+    if (!game.gameId && (saved.view === 'quarter' || saved.view === 'top-down' || saved.view === 'side'))
+      game.view = saved.view
+    game.count = counts.find((n) => n === saved.walk)
+    game.idle = counts.find((n) => n === saved.idle)
+  }
+  const last =
+    db.prepare('SELECT game FROM send_settings WHERE model=? ORDER BY rowid DESC LIMIT 1').get(id) ??
+    db.prepare('SELECT game FROM send_settings ORDER BY rowid DESC LIMIT 1').get()
+  return result.sort((a, b) => Number(b.gameId === last?.game) - Number(a.gameId === last?.game))
+}
+
+export function remember(db: DatabaseSync, id: number, name: string, p: Pictures | PropPicture) {
+  if ('motions' in p) {
+    const base = p.motions.find((m) => m.name === '기준그림')!
+    db.prepare('INSERT OR REPLACE INTO game_scale VALUES(?,?,?,?,?)').run(
+      p.gameId,
+      p.scale,
+      name,
+      p.ground,
+      p.view === 'quarter' ? base.directions[0].png : null
+    )
+  } else {
+    db.prepare('INSERT OR IGNORE INTO game_scale(game,scale) VALUES(?,?)').run(p.gameId, p.scale)
+  }
+  const walk = 'motions' in p ? p.motions.find((m) => m.name === '걷기')?.count : null
+  const idle = 'motions' in p ? p.motions.find((m) => m.name === '대기')?.count : null
+  db.prepare('INSERT OR REPLACE INTO send_settings VALUES(?,?,?,?,?,?,?)').run(
+    id,
+    p.gameId,
+    'view' in p ? p.view : 'quarter',
+    walk ?? null,
+    idle ?? null,
+    'percent' in p ? p.percent : 100,
+    'tileSize' in p ? p.tileSize : null
+  )
+}

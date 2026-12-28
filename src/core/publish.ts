@@ -4,8 +4,8 @@ import { basename, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { PNG } from 'pngjs'
 import { z } from 'zod'
-import { timing, views, type Pictures } from '../shared/pictures'
-import type { Walk } from '../shared/walk'
+import { views, type Pictures, type PropPicture } from '../shared/pictures'
+import { games, remember } from './targets'
 
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2) + '\n')
 const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
@@ -53,13 +53,30 @@ function png(bytes: Uint8Array, width: number, height: number) {
   return data
 }
 
-export function publish(root: string, db: DatabaseSync, id: number, name: string, w: Walk, p: Pictures) {
-  const { width: frameWidth, height: frameHeight, ground: directionGroundY, count, view } = p
-  const { directions: drawn } = views[view]
+function destination(
+  root: string,
+  db: DatabaseSync,
+  id: number,
+  kind: 'character' | 'prop',
+  p: Pictures | PropPicture
+) {
+  const game = games(root, db, id).find((g) => g.gameId === p.gameId)
+  if (
+    !game ||
+    game.version !== p.version ||
+    (p.gameId &&
+      (game.view !== ('view' in p ? p.view : 'quarter') || ('tileSize' in p && game.tileSize !== p.tileSize)))
+  )
+    throw new Error('게임 설정이 바뀌었습니다. 보내기를 다시 열어 주세요.')
+  if ('percent' in p && game.scale !== undefined && p.scale !== game.scale)
+    throw new Error('게임의 기준 크기가 바뀌었습니다. 보내기를 다시 열어 주세요.')
   const { libraryId, assetId, edition } = identity(root, db, id)
-  const parent = join(root, 'exports')
-  if (!stat(parent)) mkdirSync(parent)
-  if (!stat(parent)?.isDirectory()) throw new Error('보관함의 exports 폴더를 확인해 주세요.')
+  let parent = root
+  for (const folder of p.gameId ? ['exports-by-game', p.gameId] : ['exports']) {
+    parent = join(parent, folder)
+    if (!stat(parent)) mkdirSync(parent)
+    if (!stat(parent)?.isDirectory()) throw new Error('보관함의 내보내기 폴더를 확인해 주세요.')
+  }
   const dest = join(parent, assetId),
     backup = join(parent, '.old-' + assetId)
   if (!stat(dest) && stat(backup)?.isDirectory()) renameSync(backup, dest)
@@ -69,6 +86,33 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
   if (previous && (old?.assetId !== assetId || old.libraryId !== libraryId || !Number.isSafeInteger(old.exportVersion)))
     throw new Error('앞서 보낸 묶음 정보를 확인해 주세요.')
   const exportVersion = Math.max(edition, old?.exportVersion ?? 0) + 1
+
+  if (old && old.kind !== kind) throw new Error('이미 다른 종류로 보낸 모델입니다.')
+  return { libraryId, assetId, exportVersion, parent, dest, backup, previous, old, kind, p }
+}
+
+export function publishProp(root: string, db: DatabaseSync, id: number, name: string, p: PropPicture) {
+  const target = destination(root, db, id, 'prop', p)
+  const { image, width, height, anchor, collision, footprint, bakedShadow, tileSize } = p
+  return writeBundle(
+    db,
+    id,
+    name,
+    target,
+    {
+      'prop.png': png(image, width, height),
+      'prop.json': json({ anchor, collision, footprint, bakedShadow, tileSize, display: 'smooth' }),
+      'asset.json': json({ version: 1, kind: 'prop' })
+    },
+    {}
+  )
+}
+
+export function publish(root: string, db: DatabaseSync, id: number, name: string, p: Pictures) {
+  const { width: frameWidth, height: frameHeight, ground: directionGroundY, view } = p
+  const { directions: drawn } = views[view]
+  const target = destination(root, db, id, 'character', p)
+  const { old } = target
   const files: Record<string, Buffer> = {}
   const motions: Record<string, object> = {}
   const refs: Record<string, object> = {}
@@ -76,21 +120,19 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
   const findMotion = db.prepare('SELECT uuid FROM publication_motions WHERE model=? AND name=?')
   const addMotion = db.prepare('INSERT INTO publication_motions VALUES(?,?,?)')
   for (const [i, dir] of drawn.entries()) {
-    const idle = png(p.sheets[i].idle, frameWidth, frameHeight)
-    const walk = png(p.sheets[i].walk, frameWidth * count, frameHeight)
-    for (const ofName of ['기준그림', '대기', '걷기']) {
+    for (const { name: ofName, count: frameCount, directions, durations } of p.motions) {
       const key = ofName + (i ? '-' + dir : '')
-      const walking = ofName === '걷기'
-      files[key + '.png'] = walking ? walk : idle
+      const { png: sheet, strides } = directions[i]
+      files[key + '.png'] = png(sheet, frameWidth * frameCount, frameHeight)
       if (i && ofName === '기준그림') continue
-      const frameCount = walking ? count : 1
-      const { durations, strides } = timing(w, p, dir)
       motions[key] = {
         frameWidth,
         frameHeight,
         frameCount,
         directionGroundY,
-        ...(walking ? { loop: true, durations, strides } : {}),
+        durations,
+        strides,
+        loop: frameCount > 1 || undefined,
         ...(i ? { of: ofName, dir } : {})
       }
       const saved = findMotion.get(id, key)
@@ -111,6 +153,17 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
         }
   const kind = 'character'
   files['asset.json'] = json({ version: 1, kind, display: 'smooth', directions, motions })
+  return writeBundle(db, id, name, target, files, refs)
+}
+function writeBundle(
+  db: DatabaseSync,
+  id: number,
+  name: string,
+  target: ReturnType<typeof destination>,
+  files: Record<string, Buffer>,
+  refs: Record<string, object>
+) {
+  const { libraryId, assetId, exportVersion, parent, dest, backup, previous, kind, p } = target
   const hashes = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, digest(v)]))
   files['export.json'] = json({
     version: 2,
@@ -120,10 +173,12 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
     exportedAt: new Date().toISOString(),
     kind,
     name,
-    goal: 'move',
+    goal: kind === 'character' ? 'move' : undefined,
     profile: null,
+    targetProfile: p.gameId ? { gameId: p.gameId, version: p.version } : undefined,
+    targetCamera: p.gameId ? ('view' in p ? p.view : 'quarter') : undefined,
     motions: refs,
-    rig: { body: 'biped', weaponPart: false, hasPartRig: false },
+    rig: { body: kind === 'character' ? 'biped' : null, weaponPart: false, hasPartRig: false },
     files: hashes
   })
   const temp = mkdtempSync(join(parent, '.tmp-'))
@@ -139,6 +194,7 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
       if (previous) renameSync(backup, dest)
       throw error
     }
+    remember(db, id, name, p)
     db.prepare('UPDATE publications SET edition=? WHERE model=?').run(exportVersion, id)
     if (previous) rmSync(backup, { recursive: true })
     return exportVersion

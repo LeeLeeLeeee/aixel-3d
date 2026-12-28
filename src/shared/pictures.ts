@@ -19,18 +19,36 @@ export const labels = {
   w: '왼쪽'
 }
 export const counts = [6, 8, 12, 24] as const
+export type Count = (typeof counts)[number]
+const target = { gameId: z.string(), version: z.int().positive().optional(), scale: z.number().positive() }
+const motion = z
+  .object({
+    name: z.enum(['기준그림', '대기', '걷기']),
+    count: z.literal([1, ...counts]),
+    durations: z.array(z.int().min(20).max(60000)),
+    directions: z.array(z.object({ png: z.instanceof(Uint8Array), strides: z.array(z.number().min(1)).optional() }))
+  })
+  .refine(
+    (m) =>
+      (m.name === '기준그림' ? m.count === 1 : m.name !== '걷기' || m.count > 1) &&
+      m.durations.length === m.count &&
+      m.directions.every((d) => !d.strides || d.strides.length === m.count)
+  )
+export type MotionPictures = z.infer<typeof motion>
 export const pictures = z
   .object({
     view: z.enum(['quarter', 'top-down', 'side']),
-    count: z.literal(counts),
+    ...target,
     width: z.int().positive().max(2048),
     height: z.int().positive().max(1024),
     ground: z.int().nonnegative(),
-    scale: z.number().positive(),
-    sheets: z.array(z.object({ idle: z.instanceof(Uint8Array), walk: z.instanceof(Uint8Array) })).max(4)
+    motions: z.array(motion).length(3)
   })
   .refine(
-    (p) => p.width * p.count <= 16384 && p.ground < p.height && p.sheets.length === views[p.view].directions.length
+    (p) =>
+      p.ground < p.height &&
+      new Set(p.motions.map((m) => m.name)).size === p.motions.length &&
+      p.motions.every((m) => p.width * m.count <= 16384 && m.directions.length === views[p.view].directions.length)
   )
 export type Pictures = z.infer<typeof pictures>
 
@@ -50,7 +68,7 @@ export function angle(view: View, dir: Direction) {
   }[dir]
   return { yaw, elevation }
 }
-export function timing(w: Walk, p: Pick<Pictures, 'view' | 'scale' | 'count'>, dir: Direction) {
+export function timing(w: Walk, p: Pick<Pictures, 'view' | 'scale'> & { count: number }, dir: Direction) {
   const { yaw, elevation } = angle(p.view, dir)
   const step = stepSize(w) * p.scale * Math.hypot(Math.sin(yaw), Math.cos(yaw) * Math.sin(elevation))
   const distance = (step * 2) / p.count
@@ -62,4 +80,39 @@ export function timing(w: Walk, p: Pick<Pictures, 'view' | 'scale' | 'count'>, d
     durations,
     strides: distance >= 1 ? durations.map(() => distance) : undefined
   }
+}
+
+const coord = z.int().nonnegative()
+const span = z.int().min(1).max(2048)
+const cells = z.int().min(1).max(32)
+export const propPicture = z
+  .object({
+    ...target,
+    percent: z.int().min(5).max(500),
+    width: span,
+    height: span,
+    tileSize: z.int().min(8).max(64),
+    footprint: z.tuple([cells, cells]),
+    anchor: z.tuple([coord, coord]),
+    collision: z.object({ x: coord, y: coord, width: span, height: span }),
+    bakedShadow: z.literal(true),
+    image: z.instanceof(Uint8Array)
+  })
+  .refine(
+    ({ anchor, collision: b, width, height }) =>
+      anchor[0] <= width && anchor[1] <= height && b.x + b.width <= width && b.y + b.height <= height
+  )
+export type PropPicture = z.infer<typeof propPicture>
+
+export interface Game {
+  gameId: string
+  name: string
+  view: View
+  tileSize: number
+  version?: number
+  scale?: number
+  guide?: { name: string; ground: number; url: string }
+  percent?: number
+  count?: Count
+  idle?: Count
 }

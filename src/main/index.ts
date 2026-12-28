@@ -56,6 +56,8 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
     return { model: library.import(choice.filePaths[0]), library: library.list() }
   }
   if (cmd.op === 'load') return { model: library.load(cmd.id) }
+  if (cmd.op === 'games') return { games: library.games(cmd.id) }
+  if (cmd.op === 'prop') return { sent: library.prop(cmd.id, cmd.picture) }
   if (cmd.op === 'send') return { sent: library.send(cmd.id, cmd.pictures) }
   if (cmd.op === 'save') {
     const asset = library.list().assets.find((a) => a.id === cmd.id)

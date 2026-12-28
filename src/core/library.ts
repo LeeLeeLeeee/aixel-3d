@@ -1,5 +1,6 @@
-import { createManifest, publish } from './publish'
-import type { Pictures } from '../shared/pictures'
+import { games } from './targets'
+import { createManifest, publish, publishProp } from './publish'
+import type { Pictures, PropPicture } from '../shared/pictures'
 import { animate } from './animate'
 import { bind, reposition, walk, type Walk } from '../shared/walk'
 import { shade } from './shading'
@@ -43,7 +44,10 @@ function initial(build: number): History {
   return { original: build, steps: [{ build, smooth: null, edits: {} }], cursor: 0, versions: [] }
 }
 type History = z.infer<typeof history>
-type Mutation = Exclude<Extract<Command, { id: number }>, { op: 'load' | 'send' | 'save' | 'revise' | 'apply' | 'discard' }>
+type Mutation = Exclude<
+  Extract<Command, { id: number }>,
+  { op: 'load' | 'games' | 'prop' | 'send' | 'save' | 'revise' | 'apply' | 'discard' }
+>
 
 function draft({ steps, cursor, versions }: History): Draft {
   const step = steps[cursor]
@@ -371,11 +375,22 @@ export class Library {
     return this.active.model.draft
   }
 
+  games(id: number) {
+    this.checkFile()
+    return games(this.path, this.db, id)
+  }
+  prop(id: number, picture: PropPicture) {
+    this.checkFile()
+    const model = this.model
+    if (!model?.creation || model.id !== id || model.proposal || model.draft.walk)
+      throw new Error('소품 모델을 다시 열어 주세요.')
+    return publishProp(this.path, this.db, id, model.name, picture)
+  }
   send(id: number, pictures: Pictures) {
     this.checkFile()
     const model = this.model
     if (!model?.draft.walk || model.id !== id || model.proposal) throw new Error('먼저 걷기를 만들어 주세요.')
-    return publish(this.path, this.db, id, model.name, model.draft.walk, pictures)
+    return publish(this.path, this.db, id, model.name, pictures)
   }
 
   save(id: number, file: string) {

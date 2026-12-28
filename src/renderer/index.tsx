@@ -8,7 +8,6 @@ import { family } from '../shared/shapes'
 import type { Inspection } from './inspect'
 import { createView, type CameraState, type Mode } from './view'
 import './style.css'
-import type { Settings } from './photograph'
 import { Send } from './Send'
 import { Motion } from './Motion'
 import { suggest } from '../shared/walk'
@@ -243,11 +242,10 @@ function Editor({
 }: PanelProps) {
   const { id, name, draft, parts, bytes } = model
   const [tab, open] = useState('model')
-  const [settings, setSettings] = useState<Settings>({ view: 'quarter', pixels: 192, count: 12 })
   const motion = tab === 'motion' || tab === 'sway'
-  const sending = tab === 'send' && !!draft.walk
   const [reason, openReason] = useState(fresh)
   const walking = useMemo(() => draft.walk ?? suggest(parts, draft.edits), [draft, parts])
+  const sending = tab === 'send' && (!!draft.walk || (!walking && !!model.creation))
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<HTMLCanvasElement>(null)
   const marker = useRef<HTMLDivElement>(null)
@@ -367,18 +365,20 @@ function Editor({
           보관함
         </button>
         <b className="title">{name}</b>
-        {walking && !proposal ? (
+        {(walking || model.creation) && !proposal ? (
           <nav className="tab">
             <button aria-pressed={!motion && !sending} onClick={() => open('model')}>
               모델
             </button>
-            <button aria-pressed={motion} onClick={() => open('motion')}>
-              동작
-            </button>
+            {walking && (
+              <button aria-pressed={motion} onClick={() => open('motion')}>
+                동작
+              </button>
+            )}
             <button
               aria-pressed={sending}
-              disabled={!draft.walk}
-              title={draft.walk ? '게임에 보내기' : '동작에서 걷기를 먼저 만드세요'}
+              disabled={!!walking && !draft.walk}
+              title={!walking || draft.walk ? '게임에 보내기' : '동작에서 걷기를 먼저 만드세요'}
               onClick={() => open('send')}
             >
               보내기
@@ -421,8 +421,6 @@ function Editor({
       )}
       {sending ? (
         <Send
-          settings={settings}
-          set={setSettings}
           onSway={() => open('sway')}
           onPart={(key) => {
             choose(key)
@@ -430,7 +428,9 @@ function Editor({
           }}
           model={model}
           saved={saved}
-          send={(pictures) => run({ op: 'send', id, pictures })}
+          send={(pictures) =>
+            'motions' in pictures ? run({ op: 'send', id, pictures }) : run({ op: 'prop', id, picture: pictures })
+          }
         />
       ) : motion && walking ? (
         <Motion
