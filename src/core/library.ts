@@ -10,7 +10,7 @@ import { shade } from './shading'
 import { DatabaseSync } from 'node:sqlite'
 import { closeSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { edits, type Command, type Draft, type LibraryView, type Model } from '../shared/studio'
@@ -61,6 +61,7 @@ type Mutation = Exclude<
     op:
       | 'item'
       | 'load'
+      | 'thumbnail'
       | 'games'
       | 'floor'
       | 'paint'
@@ -162,12 +163,22 @@ export class Library {
   list(): LibraryView {
     const rows = this.db
       .prepare(
-        "SELECT id,name,CASE WHEN json_valid(history) THEN json_array_length(history,'$.versions') END AS versions FROM models ORDER BY id DESC"
+        `SELECT id,name,
+           CASE WHEN json_valid(history) THEN json_array_length(history,'$.versions') END AS versions,
+           CASE WHEN json_valid(history) THEN
+             json_extract(history,'$.steps[' || max(0, CAST(json_extract(history,'$.cursor') AS INTEGER)) || ']')
+           END AS step
+         FROM models ORDER BY id DESC`
       )
       .all()
     return {
       path: this.path,
-      assets: rows.map((r) => ({ id: Number(r.id), name: String(r.name), versions: Number(r.versions) }))
+      assets: rows.map((r) => ({
+        id: Number(r.id),
+        name: String(r.name),
+        versions: Number(r.versions),
+        thumbnailKey: createHash('sha256').update(this.inode + ':' + String(r.step)).digest('hex')
+      }))
     }
   }
 
@@ -282,16 +293,24 @@ export class Library {
     }
   }
 
-  private read(id: number): Model {
+  // Browsing the library must not activate another model or inspect pending proposals.
+  thumbnail(id: number): Model {
+    return this.read(id, true)
+  }
+
+  private read(id: number, thumbnail = false): Model {
     const row = this.db.prepare('SELECT name,glb,history FROM models WHERE id=?').get(id)
     if (!row) throw new Error('모델을 찾을 수 없습니다.')
     const h = history.parse(JSON.parse(String(row.history)))
     if (!h.steps[h.cursor]) throw new Error('변경 기록의 순서가 맞지 않습니다.')
     if (row.glb instanceof Uint8Array) {
       const source = Buffer.from(row.glb)
-      return this.activate(id, String(row.name), source, h, describe(source))
+      const info = describe(source)
+      if (thumbnail) return { id, name: String(row.name), bytes: source, ...info, draft: draft(h) }
+      return this.activate(id, String(row.name), source, h, info)
     }
     const model = this.built(id, String(row.name), h)
+    if (thumbnail) return model
     const pending = this.db.prepare('SELECT id,pending FROM builds WHERE model=? AND pending>0').get(id)
     if (pending) {
       const target = Number(pending.pending)

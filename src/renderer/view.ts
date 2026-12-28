@@ -17,36 +17,13 @@ function partKey(object: T.Object3D, gltf: GLTF) {
   }
 }
 
-function placeLabel(marker: HTMLDivElement, mesh: T.Mesh, camera: T.Camera, width: number, height: number) {
-  // An annular part can have another surface at its center. Point to the outer edge.
-  const projection = new T.Matrix4()
-    .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-    .multiply(mesh.matrixWorld)
-  const point = new T.Vector3()
-  const left = new T.Vector3(Infinity)
-  const right = new T.Vector3(-Infinity)
-  const { count } = mesh.geometry.attributes.position
-  // This runs on every drag. Sampling is enough to place the label on a dense part.
-  for (let i = 0; i < count; i += Math.ceil(count / 5000)) {
-    mesh.getVertexPosition(i, point).applyMatrix4(projection)
-    if (point.x < left.x) left.copy(point)
-    if (point.x > right.x) right.copy(point)
-  }
-  const x = ((right.x + 1) * width) / 2
-  const flip = x > width - 265 && ((left.x + 1) * width) / 2 > 265
-  const edge = flip ? left : right
-  marker.classList.toggle('flip', flip)
-  marker.style.left = T.MathUtils.clamp(((edge.x + 1) * width) / 2, flip ? 255 : 15, width - (flip ? 15 : 255)) + 'px'
-  marker.style.top = T.MathUtils.clamp(((1 - edge.y) * height) / 2, 115, height - 54) + 'px'
-}
-
 function shadow(radius: number) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 128
   const ctx = canvas.getContext('2d')!
   const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
-  gradient.addColorStop(0, '#19392f73')
-  gradient.addColorStop(1, '#19392f00')
+  gradient.addColorStop(0, '#00000073')
+  gradient.addColorStop(1, '#00000000')
   ctx.fillStyle = gradient
   ctx.fillRect(0, 0, 128, 128)
   const plane = new T.Mesh(
@@ -146,7 +123,7 @@ export async function createView(
   generated: boolean,
   canvas: HTMLCanvasElement,
   game: HTMLCanvasElement,
-  marker: HTMLDivElement | null,
+  editing: boolean,
   state: CameraState,
   pick: (key: string) => void
 ) {
@@ -161,6 +138,12 @@ export async function createView(
   const floor = shadow(Math.max(size.x, size.z, span * 0.3) * 1.55)
   floor.position.set(center.x, box.min.y, center.z)
   scene.add(floor)
+  const grid = editing ? new T.GridHelper(span * 12, 60, 0x404040, 0x282828) : undefined
+  if (grid) {
+    grid.position.copy(floor.position)
+    grid.layers.set(1)
+    scene.add(grid)
+  }
 
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true })
   const outline = createOutline(renderer)
@@ -175,10 +158,11 @@ export async function createView(
   }
   const fixed = camera(0.68, 0.55, span * 2.1, 16 / 9)
   let example = fixed
-  const handles = generated && marker ? new TransformControls(fixed, canvas) : undefined
+  const handles = generated && editing ? new TransformControls(fixed, canvas) : undefined
   const overlay = new T.Scene()
   if (handles) overlay.add(handles.getHelper())
-  handles?.setSize(0.74)
+  handles?.setSize(0.62)
+  handles?.setColors(0xff7078, 0x6eda93, 0x79abff, 0xffc89e)
   let commit: ((pose: Pose) => void) | undefined
   let moved = false
   handles?.addEventListener('objectChange', () => {
@@ -203,17 +187,18 @@ export async function createView(
   let motionFrame: { center: T.Vector3; zoom: number } | undefined
   let active: string | null = null
   let free: T.OrthographicCamera
+  let zoomChanged: ((percent: number) => void) | undefined
   function draw() {
     Object.assign(state, { angle, elevation, zoom, focus })
     const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1)
-    free = camera(angle, elevation, (span * 1.33) / zoom / Math.min(1, aspect), aspect)
+    free = camera(angle, elevation, (span * (editing ? 1.23 : 1.33)) / zoom / Math.min(1, aspect), aspect)
     if (focus) free.position.add(focus).sub(center)
+    free.layers.enable(1)
+    zoomChanged?.(Math.round(zoom * 100))
     renderer.render(scene, free)
     const selected = active && objects.get(active)
     for (const { meshes, color } of marks) outline.draw(scene, free, meshes, color)
-    if (!marker) return
-    marker.hidden = !selected
-    if (!selected) return
+    if (!editing || !selected) return
     outline.draw(scene, free, highlighted)
     if (handles?.object) {
       handles.camera = free
@@ -222,7 +207,6 @@ export async function createView(
       renderer.render(overlay, free)
       renderer.autoClear = true
     }
-    placeLabel(marker, selected.mesh, free, canvas.clientWidth, canvas.clientHeight)
   }
   const resize = new ResizeObserver(() => {
     renderer.setPixelRatio(window.devicePixelRatio)
@@ -269,11 +253,21 @@ export async function createView(
   }
   canvas.onwheel = (e) => {
     e.preventDefault()
-    zoom = T.MathUtils.clamp(zoom * Math.exp(-e.deltaY * 0.002), 0.4, 5)
+    zoomBy(Math.exp(-e.deltaY * 0.002))
+  }
+  function zoomBy(factor: number) {
+    zoom = T.MathUtils.clamp(zoom * factor, 0.4, 5)
     draw()
   }
   return {
     objects,
+    grid,
+    zoomBy,
+    onZoom(fn: (percent: number) => void) {
+      zoomChanged = fn
+      fn(Math.round(zoom * 100))
+      return () => { zoomChanged = undefined }
+    },
     scene,
     floor,
     draw,
@@ -358,8 +352,8 @@ export async function createView(
     },
     rotate(yaw?: number) {
       focus = motionFrame?.center
-      angle = yaw ?? 0.48
-      elevation = yaw === undefined ? 0.23 : marker ? 0 : 0.14
+      angle = yaw ?? (editing ? 0.42 : 0.48)
+      elevation = editing ? (yaw === undefined ? 0.125 : 0) : yaw === undefined ? 0.23 : 0.14
       zoom = motionFrame?.zoom ?? 1
       draw()
     },

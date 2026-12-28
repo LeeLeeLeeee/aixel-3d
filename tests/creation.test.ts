@@ -9,6 +9,29 @@ import { prompt } from '../src/core/design'
 import { readGlb } from '../src/core/glb'
 import { created } from './created'
 
+test('보관함 그림은 다른 모델을 열거나 제안을 적용하지 않고 현재 작업본을 따라간다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gallery-'))
+  const lib = new Library(dir, true)
+  try {
+    const { first, next } = created()
+    const { id } = lib.create(first)
+    const key = () => lib.list().assets.find((a) => a.id === id)?.thumbnailKey
+    const original = key()
+    lib.change({ op: 'edit', id, key: 'Part_1', value: { color: '#ff0000' } })
+    expect(key()).not.toBe(original)
+    lib.change({ op: 'undo', id })
+    expect(key()).toBe(original)
+    lib.propose(id, 1, next)
+    const other = lib.create(first)
+    expect(lib.thumbnail(id).proposal).toBeUndefined()
+    expect(lib.model?.id).toBe(other.id)
+    expect(lib.load(id).proposal).toBeDefined()
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('부위의 순서와 구성이 바뀌어도 다른 부위의 이름·재질·위치와 판별 모양이 남는다', () => {
   const dir = mkdtempSync(join(tmpdir(), 'shape-'))
   let lib = new Library(dir, true)

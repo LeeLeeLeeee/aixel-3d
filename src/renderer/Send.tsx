@@ -45,6 +45,22 @@ type SendProps = {
   onFace: () => void
   onPart: (key: string) => void
 }
+function ImportHint({ resend }: { resend: boolean }) {
+  return (
+    <span
+      className="hint"
+      tabIndex={0}
+      title={
+        resend
+          ? '이미 보낸 그림도 다시 보내고 게임에서 가져오면 가장자리가 매끈해져요.'
+          : '게임 앱의 「aixel에서 가져오기」에서 이 보관함을 고르세요.'
+      }
+    >
+      {resend ? '다시 보내기 안내' : '가져오기 안내'}
+    </span>
+  )
+}
+
 export function Send(props: SendProps) {
   const [chosen, asProp] = useState(!!props.model.prop)
   // Undo can take the walk away while this screen is open.
@@ -92,7 +108,9 @@ export function Send(props: SendProps) {
       )}
       {props.chooseKind && (
         <small>
-          {props.model.prop ? '캐릭터는 소품과 별도 묶음으로 보내요.' : '캐릭터로 먼저 보내면 소품으로 바꿀 수 없어요.'}
+          {props.model.prop
+            ? '캐릭터는 소품과 별도 묶음으로 보내요.'
+            : '캐릭터로 먼저 보내면 소품으로 바꿀 수 없어요.'}
         </small>
       )}
       {props.onHop && <button onClick={props.onHop}>캐릭터로 쓰기 · 통째로 뛰기 ›</button>}
@@ -129,20 +147,24 @@ function GameScale({ value, saved, apply }: { value?: number; saved?: number; ap
           <small>
             1m당 <b>{value?.toFixed(2) ?? '…'}px</b>
           </small>
-          <button onClick={() => open(value?.toFixed(4) ?? '')}>{saved ? '기준 바꾸기' : '기준 정하기'}</button>
+          <button onClick={() => open(value?.toFixed(4) ?? '')}>
+            {saved ? '기준 바꾸기' : '기준 정하기'}
+          </button>
         </div>
         {value !== saved && (
-          <small>
-            {saved
-              ? '다음에 보낼 때부터 이 게임의 모든 캐릭터와 소품에 적용해요.'
-              : '처음 보낼 때 이 게임의 기준으로 저장해요.'}
-          </small>
+          <small>{saved ? '다음 전송부터 게임 전체에 적용' : '첫 전송 때 게임 기준으로 저장'}</small>
         )}
       </>
     )
   return (
     <>
-      <small>이 게임의 모든 캐릭터와 소품이 다음에 보낼 때부터 함께 바뀌어요. 이미 보낸 그림은 그대로예요.</small>
+      <small
+        className="hint"
+        tabIndex={0}
+        title="이 게임의 모든 캐릭터와 소품이 다음에 보낼 때부터 함께 바뀌어요. 이미 보낸 그림은 그대로예요."
+      >
+        다음 전송부터 게임 전체에 적용
+      </small>
       <label className="row">
         1m당
         <input
@@ -202,7 +224,9 @@ function Prop({ game, model, picker, send, saved }: Panel) {
       adjust(
         Math.min(
           100,
-          Math.floor(100 * Math.min(box.clientWidth / content.offsetWidth, box.clientHeight / content.offsetHeight))
+          Math.floor(
+            100 * Math.min(box.clientWidth / content.offsetWidth, box.clientHeight / content.offsetHeight)
+          )
         )
       )
     )
@@ -304,8 +328,12 @@ function Prop({ game, model, picker, send, saved }: Panel) {
             <div className="row">
               막는 영역<b>{area?.cells.join(' × ')}칸</b>
             </div>
-            {shifts && <small className="occluded">방에 놓은 그림이 {shifts} 밀려요. 방에서 다시 맞춰 주세요.</small>}
-            <small>바닥 격자의 가장자리를 끌어 바꿀 수 있어요.</small>
+            {shifts && (
+              <small className="occluded">방에 놓은 그림이 {shifts} 밀려요. 방에서 다시 맞춰 주세요.</small>
+            )}
+            <small className="hint" tabIndex={0} title="바닥 격자의 가장자리를 끌어 바꿀 수 있어요.">
+              격자 크기 조절 안내
+            </small>
             <div className="row">
               <small>잰 값 {p.footprint.join(' × ')}칸</small>
               <button disabled={!manual} onClick={() => block()}>
@@ -328,9 +356,7 @@ function Prop({ game, model, picker, send, saved }: Panel) {
                 <br />
               </b>
             )}
-            {game.percent !== undefined && !done
-              ? '이미 보낸 그림도 다시 보내고 게임에서 가져오면 가장자리가 매끈해져요.'
-              : '게임 앱의 「aixel에서 가져오기」에서 이 보관함을 고르세요.'}
+            <ImportHint resend={game.percent !== undefined && !done} />
           </small>
           <button
             className="primary"
@@ -352,7 +378,15 @@ function Prop({ game, model, picker, send, saved }: Panel) {
       <div className="proof">
         <div className="row">
           <h2>쿼터뷰 · {actual || fit === 100 ? '게임 크기 1배' : fit + '%'}</h2>
-          <small>{guide ? guide.name + ' 옆에서 보기' : '쿼터뷰 캐릭터를 먼저 보내면 나란히 볼 수 있어요.'}</small>
+          <small>
+            {guide ? (
+              guide.name + ' 옆에서 보기'
+            ) : (
+              <span className="hint" tabIndex={0} title="쿼터뷰 캐릭터를 먼저 보내면 나란히 볼 수 있어요.">
+                나란히 보기 안내
+              </span>
+            )}
+          </small>
           {(fit < 100 || actual) && (
             <button onClick={() => toggle(!actual)}>{actual ? '전체 보기' : '1배로 보기'}</button>
           )}
@@ -382,7 +416,19 @@ function Prop({ game, model, picker, send, saved }: Panel) {
   )
 }
 
-function Character({ onFront, onSideGame, game, picker, model, send, saved, onItem, onFace, onSway, onPart }: Panel) {
+function Character({
+  onFront,
+  onSideGame,
+  game,
+  picker,
+  model,
+  send,
+  saved,
+  onItem,
+  onFace,
+  onSway,
+  onPart
+}: Panel) {
   const [settings, set] = useState<Settings>({
     view: game.view,
     gameId: game.gameId,
@@ -454,7 +500,8 @@ function Character({ onFront, onSideGame, game, picker, model, send, saved, onIt
   }
   const selected = preview?.previews.filter((p) => p.name === motion)
   const warning =
-    preview?.previews.find((p) => p.below.length && p.name === motion) ?? preview?.previews.find((p) => p.below.length)
+    preview?.previews.find((p) => p.below.length && p.name === motion) ??
+    preview?.previews.find((p) => p.below.length)
   const sideJumps = view === 'side' ? [] : (model.draft.clips ?? []).filter((c) => c.basis === '옆뷰 점프')
   const blocked = selected?.filter((p) => p.blocked.length)
   return (
@@ -493,7 +540,9 @@ function Character({ onFront, onSideGame, game, picker, model, send, saved, onIt
         <GameScale
           value={settings.scale ?? row?.scale}
           saved={game.scale}
-          apply={(n) => set({ ...settings, scale: n, pixels: undefined, percent: row?.percent ?? settings.percent })}
+          apply={(n) =>
+            set({ ...settings, scale: n, pixels: undefined, percent: row?.percent ?? settings.percent })
+          }
         />
         <label className="row">
           키 · 대기 자세
@@ -503,7 +552,9 @@ function Character({ onFront, onSideGame, game, picker, model, send, saved, onIt
             max={512}
             aria-label="출력 키"
             value={pixels === undefined ? (preview?.pixels ?? '') : pixels || ''}
-            onChange={(e) => set({ ...settings, scale: settings.scale ?? row?.scale, pixels: Number(e.target.value) })}
+            onChange={(e) =>
+              set({ ...settings, scale: settings.scale ?? row?.scale, pixels: Number(e.target.value) })
+            }
           />
           px
         </label>
@@ -558,17 +609,35 @@ function Character({ onFront, onSideGame, game, picker, model, send, saved, onIt
               i === 0 || (i === 1 && view === 'top-down') ? (
                 <div className="row" key={i}>
                   <small>
-                    {view === 'top-down' ? (i ? '좌우' : '위아래') : walk.hop ? '한 번' : walk.quadruped ? '한 바퀴' : '한 걸음'}{' '}
+                    {view === 'top-down'
+                      ? i
+                        ? '좌우'
+                        : '위아래'
+                      : walk.hop
+                        ? '한 번'
+                        : walk.quadruped
+                          ? '한 바퀴'
+                          : '한 걸음'}{' '}
                     {(walk.quadruped || walk.hop ? 2 * step : step).toFixed(1)} px
                   </small>
                   <b>{speed.toFixed(1)} px/초</b>
                 </div>
               ) : null
             )}
-            <small>
-              {costs.some((c) => c.strides) && (walk.hop ? '이동 속도에 맞춰 뛰어요. ' : '게임에서 이보다 빨리 움직이면 발도 빨라져요. ')}
-              {costs.some((c) => !c.strides) && '한 컷에 1px 미만인 방향은 시간으로 재생해요. '}
-              게임 속도는 그대로 둡니다.
+            <small
+              className="hint"
+              tabIndex={0}
+              title={
+                (costs.some((c) => c.strides)
+                  ? walk.hop
+                    ? '이동 속도에 맞춰 뛰어요. '
+                    : '게임에서 이보다 빨리 움직이면 발도 빨라져요. '
+                  : '') +
+                (costs.some((c) => !c.strides) ? '한 컷에 1px 미만인 방향은 시간으로 재생해요. ' : '') +
+                '게임 속도는 그대로 둡니다.'
+              }
+            >
+              이동 속도 안내
             </small>
           </>
         )}
@@ -580,9 +649,7 @@ function Character({ onFront, onSideGame, game, picker, model, send, saved, onIt
                 <br />
               </b>
             ) : null}
-            {game.percent !== undefined && !done
-              ? '이미 보낸 그림도 다시 보내고 게임에서 가져오면 가장자리가 매끈해져요.'
-              : '게임 앱의 「aixel에서 가져오기」에서 이 보관함을 고르세요.'}
+            <ImportHint resend={game.percent !== undefined && !done} />
           </small>
           <button className="primary" disabled={!row} onClick={async () => row && finish(await send(row))}>
             게임에 보내기

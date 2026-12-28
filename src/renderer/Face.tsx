@@ -170,7 +170,7 @@ export function FacePanel({ model, mark, mapping, map, pick, save, value, previe
                 strokeWidth="2.4"
                 strokeLinecap="round"
               >
-                <circle cx="22" cy="22" r="18" fill={active ? '#fff9ea' : '#fff'} />
+                <circle cx="22" cy="22" r="18" fill={active ? 'var(--selected)' : 'var(--panel)'} />
                 {i === 1 ? (
                   <path d="M10 20q4 -6 8 0M26 20q4 -6 8 0" />
                 ) : (

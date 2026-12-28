@@ -19,6 +19,7 @@ export interface Part {
 export interface Asset {
   id: number
   name: string
+  thumbnailKey: string
   versions: number
 }
 export interface Draft {
@@ -72,6 +73,7 @@ export const command = z.union([
   z.object({ op: z.literal('discard'), id: z.int().positive() }),
   z.object({ op: z.literal('stop') }),
   z.object({ op: z.enum(['create', 'open', 'import', 'list']) }),
+  z.object({ op: z.literal('thumbnail'), id: z.int().positive() }),
   z.object({ op: z.literal('load'), id: z.int().positive() }),
   z.object({ op: z.literal('save'), id: z.int().positive() }),
   z.object({ op: z.enum(['undo', 'redo', 'version']), id: z.int().positive() }),

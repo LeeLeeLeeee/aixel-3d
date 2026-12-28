@@ -65,7 +65,7 @@ export function Ask({
         onChange={(e) => setRequest(e.target.value)}
       />
       <button disabled={busy || !request.trim()} className="primary">
-        {part ? '이 부위만 고치기' : 'AI로 만들기'}
+        {part ? '수정 요청' : '모델 만들기'}
       </button>
     </form>
   )

@@ -371,7 +371,7 @@ export function Grip({
       {item.tail > 0 && (
         <>
           <svg className="skeleton">
-            <line ref={path} stroke="#166957" strokeWidth="2.5" strokeDasharray="5 4" />
+            <line ref={path} stroke="var(--accent)" strokeWidth="2.5" strokeDasharray="5 4" />
           </svg>
           <button ref={tip} className="joint end" aria-label="건넬 거리" onPointerDown={(e) => drag(e, true)}>
             <span>건넬 곳</span>

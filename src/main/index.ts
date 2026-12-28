@@ -75,6 +75,7 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
     return { model: library.import(choice.filePaths[0]), library: library.list() }
   }
   if (cmd.op === 'item') return { item: library.item(cmd.id, cmd.saved) }
+  if (cmd.op === 'thumbnail') return { model: library.thumbnail(cmd.id) }
   if (cmd.op === 'load') return { model: library.load(cmd.id) }
   if (cmd.op === 'games') return { games: library.games(cmd.id, cmd.character) }
   if (cmd.op === 'paint') {
@@ -123,7 +124,7 @@ app.whenReady().then(() => {
     minWidth: 1024,
     minHeight: 720,
     title: APP_NAME,
-    backgroundColor: '#f4f7f3',
+    backgroundColor: '#000000',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,

@@ -1,30 +1,21 @@
-nav.tab {
-  padding: 3px;
+.motion .tools select {
+  max-width: 170px;
+}
+.motion .modes button {
+  padding: 0 12px;
+}
+.motion summary {
+  cursor: pointer;
   display: flex;
-  gap: 4px;
-  background: #f1f5f1;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
 }
-nav.tab button {
-  height: 34px;
-  padding: 0 20px;
-}
-nav.tab [aria-pressed='true'],
-.bones [aria-pressed='true'] {
-  background: white;
-  box-shadow: 0 1px 5px #244a391f;
-  color: var(--green);
-}
-.motion {
-  grid-template-rows: minmax(0, 1fr) 203px;
-}
-.motion:not(:has(.timeline)) section {
-  grid-row: 1/3;
-}
-.motion section:before {
-  display: none;
+.motion aside > * {
+  flex-shrink: 0;
 }
 .motion aside {
-  padding: 18px 22px;
+  padding: 14px;
   gap: 7px;
 }
 .motion aside .row button {
@@ -35,15 +26,15 @@ nav.tab [aria-pressed='true'],
   grid-template-columns: 1fr 1fr;
   gap: 3px;
   padding: 5px;
-  background: #f1f5f1;
-  border-radius: 12px;
+  background: var(--panel);
+  border-radius: 6px;
 }
 .bones button {
   justify-content: start;
   gap: 8px;
   height: 30px;
   padding: 0 9px;
-  font-size: 14px;
+  font-size: 12px;
 }
 .bones i {
   height: 14px;
@@ -67,12 +58,11 @@ nav.tab [aria-pressed='true'],
   padding: 0;
   border: 3px solid white;
   transform: translate(-50%, -50%);
-  box-shadow: 0 1px 6px #12252680;
   cursor: move;
   touch-action: none;
 }
 .joint[aria-pressed='true'] {
-  outline: 2px solid #143630;
+  outline: 2px solid var(--accent);
 }
 .joint span,
 .spot span {
@@ -80,22 +70,22 @@ nav.tab [aria-pressed='true'],
   left: 24px;
   pointer-events: none;
   white-space: nowrap;
-  background: white;
-  color: #163c3a;
+  background: var(--panel);
+  color: var(--subtle);
   padding: 6px 9px;
-  border-radius: 9px;
+  border-radius: 6px;
 }
 .spot {
   z-index: 2;
   width: 35px;
   height: 35px;
-  border-color: #e54d15;
+  border-color: var(--accent);
   pointer-events: none;
 }
 .spot span {
   left: 36px;
   bottom: 16px;
-  color: #902900;
+  color: var(--accent);
 }
 .direction {
   display: flex;
@@ -104,7 +94,7 @@ nav.tab [aria-pressed='true'],
 .direction input {
   min-width: 0;
   flex: 1;
-  border: 1px solid #ccdcd3;
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0 8px;
   font: inherit;
@@ -112,7 +102,7 @@ nav.tab [aria-pressed='true'],
 .knob {
   display: grid;
   grid-template-columns: 78px 1fr 64px;
-  font-size: 14px;
+  font-size: 12px;
   align-items: center;
   gap: 4px;
   min-height: 30px;
@@ -126,39 +116,40 @@ nav.tab [aria-pressed='true'],
   min-width: 0;
   width: 100%;
   margin: 0;
-  accent-color: var(--green);
+  accent-color: white;
 }
 .warning,
 .ticks .bad {
-  color: #982f0c;
-  background: #fff0e3;
+  color: var(--accent);
+  background: var(--panel);
 }
 .remove {
-  color: var(--mut);
+  color: var(--muted);
   margin-top: auto;
 }
 .speed {
   position: absolute;
   bottom: 15px;
   left: 20px;
-  background: #fffc;
+  background: var(--panel);
   padding: 6px 12px;
   border-radius: 8px;
 }
 .timeline {
-  padding: 12px 22px;
+  grid-row: 3;
+  background: var(--canvas);
+  padding: 6px 14px;
   display: grid;
-  grid-template-rows: 34px 103px 28px;
-  gap: 7px;
-  border-top: 1px solid var(--edge);
+  grid-template-rows: 30px 86px 23px;
+  gap: 4px;
+  border-top: 1px solid var(--line);
 }
 .timeline .row {
   justify-content: start;
   gap: 16px;
 }
 .timeline .row button {
-  height: 34px;
-  min-width: 104px;
+  height: 30px;
 }
 .timeline .row small {
   margin-left: auto;
@@ -179,7 +170,7 @@ nav.tab [aria-pressed='true'],
   overflow: hidden;
 }
 .strip button {
-  background: linear-gradient(#f2f6f0, #ddece6);
+  background: var(--panel);
 }
 .strip canvas {
   width: 100%;
@@ -191,7 +182,7 @@ nav.tab [aria-pressed='true'],
   bottom: 0;
   left: 0;
   right: 0;
-  background: #116959da;
+  background: var(--panel);
   color: white;
   padding: 2px;
   font-size: 12px;
@@ -201,16 +192,40 @@ nav.tab [aria-pressed='true'],
   top: 0;
   bottom: 0;
   width: 3px;
-  background: #e28719;
+  background: var(--accent);
   pointer-events: none;
 }
-.ticks button {
-  font-size: 13px;
-  border-radius: 6px;
+.ticks {
+  gap: 0;
 }
-.ticks [aria-pressed='true'] {
-  background: var(--green);
-  color: white;
+.ticks button {
+  font-size: 12px;
+  border: 0;
+  border-radius: 0;
+  color: var(--muted);
+  background: transparent;
+  padding-top: 5px;
+}
+.ticks button:hover,
+.trackName:hover {
+  color: var(--text);
+}
+.ticks button::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1px;
+  height: 4px;
+  background: currentColor;
+}
+.ticks button:nth-of-type(4n)::before {
+  height: 6px;
+}
+.ticks button[aria-pressed='true'] {
+  background: transparent;
+  color: var(--accent);
+  font-weight: bold;
 }
 @media (max-height: 770px) {
   .motion aside {
@@ -221,130 +236,93 @@ nav.tab [aria-pressed='true'],
     min-height: 26px;
   }
 }
-.motion:has(.track) {
-  grid-template-rows: minmax(0, 1fr) 244px;
-}
 .timeline:has(.track) {
   grid-template-columns: 67px 1fr;
-  grid-template-rows: 32px 27px 27px 86px 26px;
-  gap: 5px 10px;
+  grid-template-rows: 30px 22px 22px 76px 24px;
+  gap: 2px 10px;
 }
 .timeline:has(.track) .row {
   grid-column: 1/3;
   gap: 12px;
 }
-.timeline:has(.track) .row button {
-  min-width: 88px;
-  height: 30px;
-}
 .timeline:has(.track) :is(.strip, .ticks) {
   grid-column: 2;
 }
 .timeline:has(.track) .strip i {
-  top: -64px;
+  top: -48px;
   z-index: 4;
-  box-shadow: 0 0 0 1px #fffc;
   border-radius: 3px;
   transform: translateX(-50%);
   width: 2px;
-  background: #e3781d;
+  background: var(--accent);
 }
 .timeline:has(.track) .strip i:before {
   content: '';
   position: absolute;
   top: -2px;
   left: -4px;
-  background: #e3781d;
+  background: var(--accent);
   width: 10px;
   height: 9px;
   clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 50%);
 }
-.track,
-.trackName {
-  --ink: #116957;
-  --fill: #cceede;
-  --tint: #e9f8f1;
-}
-.track.f,
-.trackName.f {
-  --ink: #704b91;
-  --fill: #e8dcf8;
-  --tint: #f4effa;
-}
 .trackName,
 .track .add {
-  color: var(--ink);
-  height: 27px;
-  font-size: 14px;
+  color: var(--subtle);
+  height: 22px;
+  background: transparent;
+  border: 0;
+  font-size: 12px;
   padding: 0;
-  border-radius: 7px;
+  border-radius: 6px;
 }
 .trackName[aria-pressed='true'] {
-  background: var(--ink);
-  color: #fff;
+  background: transparent;
+  color: var(--accent);
 }
 .track {
   display: grid;
   grid-template-columns: repeat(24, 1fr);
-  border-radius: 7px;
-  background: repeating-linear-gradient(90deg, #64777115 0 1px, transparent 1px calc(100% / 24)), #f0f4f1;
+  border-radius: 6px;
+  background: var(--panel);
 }
 .track .add {
   grid-column: 1/5;
   justify-self: start;
   padding: 0 9px;
-  background: #ffffff90;
+  background: var(--panel);
   white-space: nowrap;
 }
 .ribbon {
-  background: var(--fill);
-  color: var(--ink);
-  border: 1px solid var(--ink);
-  border-radius: 7px;
+  background: var(--border);
+  color: var(--subtle);
+  border: 1px solid var(--subtle);
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
 }
 .modes,
-.setting,
 .split {
   display: flex;
   gap: 5px;
 }
 .modes button,
-.setting button,
 .split button {
   flex: 1;
   padding: 0;
   height: 33px;
-  font-size: 14px;
+  font-size: 12px;
 }
 .modes button[aria-pressed='true'] {
   color: white;
-  background: var(--green);
+  background: var(--selected);
 }
 .modes button {
-  background: #f0f4f1;
-}
-.setting {
-  margin: 2px 0 3px;
-  border-bottom: 1px solid #dfe8e4;
-  gap: 0;
-}
-.setting button {
-  border-radius: 0;
-  color: var(--mut);
-  height: 39px;
-}
-.setting button[aria-pressed='true'] {
-  color: var(--green);
-  border-bottom: 3px solid currentColor;
-}
-.setting button:last-child[aria-pressed='true'] {
-  color: #704b91;
+  background: var(--panel);
 }
 .head {
   display: flex;
@@ -355,20 +333,20 @@ nav.tab [aria-pressed='true'],
 }
 .head button {
   height: auto;
-  font-size: 13px;
+  font-size: 12px;
   background: none;
-  color: var(--mut);
+  color: var(--muted);
   padding: 3px;
 }
 .head h2 {
-  font-size: 15px;
+  font-size: 12px;
 }
 .selectThing {
-  border: 1px solid #ccdad2;
+  border: 1px solid var(--border);
   gap: 9px;
-  font-size: 15px;
+  font-size: 12px;
   padding: 0 10px;
-  background: white;
+  background: var(--panel);
   height: 43px;
 }
 .selectThing svg:last-child {
@@ -376,22 +354,22 @@ nav.tab [aria-pressed='true'],
 }
 .split {
   padding: 3px;
-  background: #f0f4f1;
-  border-radius: 10px;
+  background: var(--panel);
+  border-radius: 6px;
 }
 .split button[aria-pressed='true'] {
-  background: white;
-  box-shadow: 0 1px 4px #244a3922;
-  color: var(--green);
+  background: var(--panel);
+  color: var(--accent);
   border-radius: 8px;
 }
 .timeline:has(.track) .row .dragNote {
   margin-left: 4px;
-  border-left: 1px solid #d5e0d8;
+  border-left: 1px solid var(--border);
   padding-left: 15px;
 }
 
 .ribbon button {
+  border: 0;
   height: 100%;
   min-width: 15px;
   cursor: ew-resize;
@@ -417,8 +395,8 @@ nav.tab [aria-pressed='true'],
   padding-left: 5px;
 }
 .ribbon.tail {
-  background: var(--tint);
-  border: 1px dashed #6db19c;
+  background: var(--selected);
+  border: 1px dashed var(--border);
 }
 .guide {
   position: absolute;
@@ -428,30 +406,29 @@ nav.tab [aria-pressed='true'],
 }
 .guide button {
   pointer-events: auto;
-  background: #12826b;
-  outline: 1px solid #116957;
+  background: var(--accent);
+  outline: 1px solid var(--subtle);
 }
 .guide .end {
-  background: white;
-  border-color: #38977d;
+  background: var(--panel);
+  border-color: var(--accent);
 }
 .guide button span {
-  font-size: 13px;
+  font-size: 12px;
   left: auto;
   right: 20px;
   top: -11px;
-  color: #116957;
-  box-shadow: 0 2px 7px #23483520;
+  color: var(--subtle);
 }
 .guide .gripNote {
   position: absolute;
   left: 24px;
   bottom: 14px;
-  color: #116957;
+  color: var(--subtle);
   padding: 5px 10px;
   border-radius: 8px;
-  background: #ffffffde;
-  font-size: 13px;
+  background: var(--panel);
+  font-size: 12px;
 }
 .pairName {
   display: flex;
@@ -469,13 +446,13 @@ nav.tab [aria-pressed='true'],
 .faces button {
   flex: 1;
   padding: 0;
-  font-size: 14px;
+  font-size: 12px;
 }
 .facePart i {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  border: 1px solid #1436304d;
+  border: 1px solid var(--accent);
 }
 .facePart {
   display: grid;
@@ -493,12 +470,12 @@ nav.tab [aria-pressed='true'],
   flex-direction: column;
   gap: 8px;
   position: relative;
-  border: 1px solid #d7e1d9;
+  border: 1px solid var(--border);
 }
 .faces button[aria-pressed='true'] {
-  color: #704b91;
-  background: #f5f0fa;
-  border-color: #815ca4;
+  color: var(--subtle);
+  background: var(--panel);
+  border-color: var(--accent);
 }
 .faces i {
   position: absolute;
@@ -506,7 +483,7 @@ nav.tab [aria-pressed='true'],
   top: 4px;
   border-radius: 50%;
   color: white;
-  background: #704b91;
+  background: var(--subtle);
   font-style: normal;
   width: 16px;
   height: 16px;
@@ -526,24 +503,30 @@ nav.tab [aria-pressed='true'],
   pointer-events: none;
 }
 .pins .joint {
+  width: 11px;
+  height: 11px;
   pointer-events: auto;
-  background: var(--green);
+  background: var(--subtle);
+  border-color: var(--panel);
   border-width: 2px;
 }
 .pins .joint[aria-pressed='true'] {
   z-index: 1;
-  width: 22px;
-  height: 22px;
-  outline: 3px solid #12836a70;
+  width: 16px;
+  height: 16px;
+  background: var(--accent);
+  outline: 1px solid white;
 }
 .timeline:has(.diamonds) {
-  grid-template-rows: 32px repeat(3, 28px) 30px 34px;
-  row-gap: 8px;
+  grid-template-rows: 30px repeat(3, 22px) 24px 28px;
 }
 .diamonds button {
+  border: none;
+  border-radius: 0;
+  border-left: 1px solid var(--line);
   touch-action: none;
   cursor: ew-resize;
-  height: 27px;
+  height: 22px;
   padding: 0;
 }
 .diamonds button:first-child,
@@ -551,24 +534,22 @@ nav.tab [aria-pressed='true'],
   cursor: pointer;
 }
 .diamonds i {
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
-  background: var(--green);
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--subtle);
   transform: rotate(45deg);
 }
 .diamonds button[aria-pressed='true'] i {
-  background: #e3781d;
+  background: var(--accent);
 }
-.timeline:has(.diamonds) .ticks {
-  gap: 0;
-}
+
 .ticks i {
   position: absolute;
-  top: -112px;
+  top: -72px;
   bottom: 100%;
   width: 2px;
-  background: #e3781d;
+  background: var(--accent);
   pointer-events: none;
   z-index: 2;
 }
@@ -579,32 +560,29 @@ nav.tab [aria-pressed='true'],
   align-items: center;
 }
 .insert button {
-  padding: 0;
-  color: var(--green);
+  height: 26px;
+  padding: 0 10px;
+  color: var(--subtle);
 }
 .jump {
-  font-size: 14px;
+  font-size: 12px;
   display: flex;
   align-items: center;
   gap: 4px;
 }
 .jump input {
-  accent-color: var(--green);
+  accent-color: white;
 }
 .poseActions {
   display: flex;
-  justify-content: space-between;
-}
-.poseActions button {
-  padding: 0 6px;
-  color: var(--green);
+  gap: 6px;
 }
 .easing {
   position: relative;
 }
 .easing button {
   width: 100%;
-  background: #f0f4f1;
+  background: var(--panel);
   justify-content: space-between;
   padding: 0 14px;
 }
@@ -612,13 +590,12 @@ nav.tab [aria-pressed='true'],
   position: absolute;
   bottom: 100%;
   width: 100%;
-  box-shadow: 0 3px 15px #13533130;
 }
 .easing > div button {
-  background: white;
+  background: var(--panel);
 }
 .easing > div button:hover {
-  background: #d6ece2;
+  background: var(--selected);
 }
 .motion:has(.timeline) aside {
   gap: 5px;
@@ -631,17 +608,17 @@ nav.tab [aria-pressed='true'],
   }
 }
 .repeatPair {
-  background: #e4f3ec;
-  color: var(--green);
+  background: var(--panel);
+  color: var(--subtle);
 }
 .follow {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 14px;
+  font-size: 12px;
 }
 .follow input {
-  accent-color: var(--green);
+  accent-color: white;
   flex: 1;
   min-width: 0;
 }
@@ -666,20 +643,19 @@ nav.tab [aria-pressed='true'],
   display: none;
 }
 .ticks button.air:not([aria-pressed='true']) {
-  background: #eaf4f7;
-  color: #426571;
+  color: var(--subtle);
 }
 .ribbon .refresh {
   cursor: pointer;
-  background: white;
+  background: var(--panel);
   height: 22px;
   white-space: nowrap;
 }
-.motion aside:has(.knob):not(:has(.setting)) {
+.motion aside:has(.knob) {
   gap: 4px;
   padding-block: 9px;
 }
-.motion aside:not(:has(.setting)) .knob {
+.motion aside .knob {
   min-height: 25px;
 }
 .pins .stretch {
@@ -693,7 +669,7 @@ nav.tab [aria-pressed='true'],
   cursor: ns-resize;
   touch-action: none;
   color: white;
-  background: var(--green);
+  background: var(--selected);
   padding: 9px;
 }
 .stretch button:last-child {
@@ -705,7 +681,7 @@ nav.tab [aria-pressed='true'],
   position: absolute;
   inset: 0;
   z-index: 6;
-  background: #eef4ef;
+  background: var(--canvas);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: 50px repeat(2, minmax(0, 1fr));
@@ -729,7 +705,7 @@ nav.tab [aria-pressed='true'],
 .presets input {
   width: 19px;
   height: 19px;
-  accent-color: var(--green);
+  accent-color: white;
   cursor: pointer;
 }
 .presets > div input,
@@ -741,34 +717,33 @@ nav.tab [aria-pressed='true'],
 .presets > div small {
   right: auto;
   left: 12px;
-  color: var(--green);
+  color: var(--accent);
   pointer-events: none;
 }
 
 .presets > div button[aria-pressed='true'] {
-  box-shadow: inset 0 0 0 2px var(--green);
-  background: #effff5;
+  outline: 1px solid var(--accent);
+  background: var(--selected);
 }
 .presets > button,
 .presets > div button {
-  background: #fff;
-  border: 1px solid #d5e2da;
-  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
   display: grid;
   grid-template-rows: minmax(0, 1fr) 40px;
   width: 100%;
   height: 100%;
   padding: 6px;
-  color: #204738;
-  font-size: 16px;
+  color: var(--subtle);
+  font-size: 12px;
 }
 .presets > button {
   height: auto;
 }
 .presets button:hover {
-  background: #f9fffb;
-  border-color: var(--green);
-  box-shadow: 0 3px 12px #244a391c;
+  background: var(--panel);
+  border-color: var(--accent);
 }
 .motion .presets canvas {
   position: static;
@@ -780,23 +755,22 @@ nav.tab [aria-pressed='true'],
 .presets span {
   font-size: 48px;
   font-weight: 400;
-  color: var(--green);
+  color: var(--accent);
 }
 .timeline:has(.strike) {
-  grid-template-rows: 32px repeat(4, 27px) 30px 34px;
-  row-gap: 2px;
+  grid-template-rows: 30px repeat(4, 22px) 24px 28px;
 }
 .motion .track.strike button {
   z-index: 3;
   position: relative;
-  background: #ffdfae;
-  color: #903700;
+  background: var(--selected);
+  color: var(--accent);
   padding: 0;
-  height: 27px;
-  font-size: 20px;
+  height: 22px;
+  font-size: 18px;
   touch-action: none;
   cursor: ew-resize;
 }
 .timeline:has(.strike) .ticks i {
-  top: -118px;
+  top: -96px;
 }

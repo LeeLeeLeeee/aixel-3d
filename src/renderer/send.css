@@ -1,12 +1,27 @@
 .sending {
-  height: calc(100vh - 64px - var(--job, 0px));
+  flex: 1;
+  min-height: 0;
+  font-size: 12px;
   display: grid;
-  grid-template-columns: 304px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) var(--inspector);
   grid-template-rows: minmax(0, 1fr);
 }
 .sending aside {
-  grid-row: 1;
+  grid-area: 1/2;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  padding: 14px;
+  gap: 12px;
+  overflow: auto;
 }
+.sending aside > * {
+  flex-shrink: 0;
+}
+.sending aside select {
+  max-width: 100%;
+}
+
 .sending small {
   line-height: 1.5;
   word-break: keep-all;
@@ -17,8 +32,8 @@
   padding: 8px;
   width: 86px;
   margin-left: auto;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 .sending .row button,
 .cuts button {
@@ -34,7 +49,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 20px;
-  background: radial-gradient(ellipse at center, #fffdf3, #e0eee9);
+  background: var(--panel);
 }
 .proof p {
   margin: auto;
@@ -60,7 +75,7 @@
 }
 .occluded,
 .cuts .warn {
-  color: #994819;
+  color: var(--accent);
 }
 .proof > .occluded,
 .cuts {
@@ -69,13 +84,13 @@
   justify-content: center;
   gap: 5px;
   flex-wrap: wrap;
-  background: #ffffffbd;
-  border-radius: 14px;
+  background: var(--canvas);
+  border-radius: 6px;
   padding: 8px;
 }
 .proof > .occluded {
-  background: #ffefe0;
-  font-size: 14px;
+  background: var(--canvas);
+  font-size: 12px;
   max-height: 110px;
   overflow: auto;
 }
@@ -83,10 +98,10 @@
   height: auto;
   min-height: 30px;
   padding: 5px 9px;
-  background: #fffc;
+  background: var(--canvas);
 }
 .cuts .warn {
-  background: #ffebd4;
+  background: var(--canvas);
 }
 .cuts button {
   min-width: 26px;
@@ -111,7 +126,7 @@
     padding: 4px;
   }
   .cuts button {
-    font-size: 13px;
+    font-size: 12px;
     padding: 0 3px;
   }
   .cuts .cut {
@@ -119,12 +134,8 @@
   }
 }
 .sending [aria-pressed='true'] {
-  background: var(--green);
+  background: var(--selected);
   color: white;
-}
-.end .soft {
-  min-width: 142px;
-  margin-left: 14px;
 }
 @keyframes hideHint {
   to {
@@ -133,14 +144,6 @@
 }
 .saveHint {
   animation: hideHint 0.5s 6s forwards;
-  position: fixed;
-  right: 16px;
-  top: 66px;
-  z-index: 2;
-  background: #fff8df;
-  padding: 10px 16px;
-  border-radius: 10px;
-  pointer-events: none;
 }
 @media (max-width: 1180px) {
   header:has(nav.tab) .end small {
@@ -158,10 +161,11 @@
   }
 }
 .sending input[type='range'] {
+  flex: none;
   margin: 0;
   width: 100%;
   padding: 0;
-  accent-color: var(--green);
+  accent-color: white;
 }
 .pair {
   display: flex;
@@ -197,12 +201,12 @@
 }
 .yard .swatches button {
   width: 55px;
-  color: #153c32;
+  color: var(--bg);
   font-size: 20px;
 }
 .yard .swatches button[aria-pressed='true'] {
   opacity: 1;
-  outline: 2px solid var(--green);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .yard canvas {
@@ -222,7 +226,19 @@
   }
 }
 .sending .faceLost {
-  color: #8a440e;
-  background: #fff2dc;
-  font-size: 13px;
+  color: var(--accent);
+  background: var(--canvas);
+  font-size: 12px;
+}
+
+.hint {
+  cursor: help;
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 4px;
+}
+
+.hint:focus-visible::after {
+  content: attr(title);
+  display: block;
+  color: var(--text);
 }

@@ -208,7 +208,7 @@ function Yard({
               type="range"
               min={0}
               max={16}
-              style={{ width: 145, padding: 0, accentColor: '#176959' }}
+              style={{ width: 145, padding: 0, accentColor: 'white' }}
               value={p.shade}
               onPointerDown={(e) => {
                 drag.current = cursor
@@ -222,7 +222,7 @@ function Yard({
           </label>
           <label>
             <input
-              style={{ width: 16, accentColor: '#176959' }}
+              style={{ width: 16, accentColor: 'white' }}
               type="checkbox"
               checked={p.flowers}
               onChange={(e) => change({ flowers: e.target.checked })}
@@ -279,9 +279,9 @@ function Yard({
               position: 'absolute',
               left: 20,
               top: 20,
-              background: '#fffef4de',
+              background: '#171717ed',
               padding: '9px 14px',
-              borderRadius: 12
+              borderRadius: 4
             }}
           >
             쿼터뷰 · 게임 크기 1배
@@ -291,9 +291,9 @@ function Yard({
               position: 'absolute',
               bottom: 20,
               right: 20,
-              background: '#fffef4de',
+              background: '#171717ed',
               padding: '8px 14px',
-              borderRadius: 12
+              borderRadius: 4
             }}
           >
             {guide ? guide.name + ' 곁에서 보기' : '이 게임에 캐릭터를 보내면 함께 볼 수 있어요.'}

@@ -75,11 +75,11 @@ export function Footprint({
       >
         <path
           d={'M' + point(0, 0) + 'L' + point(a, 0) + 'L' + point(a, b) + 'L' + point(0, b) + 'Z'}
-          stroke="#fbfff4"
+          stroke="#fff"
           strokeWidth="5"
-          fill="#00ac8726"
+          fill="#fb794d26"
         />
-        <path d={grid} stroke="#006451" opacity=".55" />
+        <path d={grid} stroke="#222" opacity=".55" />
         {([0, 1] as const).flatMap((axis) =>
           [-1, 1].map((sign) => {
             const i = sign === 1 ? (axis ? b : a) : 0
@@ -101,9 +101,9 @@ export function Footprint({
                   }
                 }}
               >
-                <path d={d} stroke="#00755d" strokeWidth={3} />
+                <path d={d} stroke="var(--accent)" strokeWidth={3} />
                 <path d={d} stroke="transparent" strokeWidth={16} />
-                <circle cx={x} cy={y} r={8} fill="#00755d" stroke="white" strokeWidth="3" />
+                <circle cx={x} cy={y} r={8} fill="var(--accent)" stroke="white" strokeWidth="3" />
               </g>
             )
           })

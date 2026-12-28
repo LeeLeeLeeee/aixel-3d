@@ -29,7 +29,7 @@ export function createOutline(renderer: T.WebGLRenderer) {
           nearEdge = max(nearEdge, texture2D(mask, vUv + 2.0 * dir).r);
           farEdge = max(farEdge, texture2D(mask, vUv + 3.5 * dir).r);
         }
-        gl_FragColor = vec4(mix(vec3(.04,.39,.34),tint,nearEdge),max(farEdge,nearEdge)*(1.-center));
+        gl_FragColor = vec4(mix(vec3(.47,.19,.08),tint,nearEdge),max(farEdge,nearEdge)*(1.-center));
       }
     `
   })
@@ -39,7 +39,7 @@ export function createOutline(renderer: T.WebGLRenderer) {
     draw(scene: T.Scene, camera: T.Camera, selected: Set<T.Mesh>, color?: string) {
       const tint = edge.uniforms.tint.value
       if (color) tint.fromArray(new T.Color(color).convertLinearToSRGB().toArray())
-      else tint.set(1, 1, 0.93)
+      else tint.set(0.985, 0.475, 0.302)
       const { width, height } = renderer.domElement
       mask.setSize(width, height)
       pixel.set(renderer.getPixelRatio() / width, renderer.getPixelRatio() / height)
