@@ -174,13 +174,18 @@ test('이름 없는 긴 옷은 다리를 감춰도 괜찮고 밑단 위에 크�
     return mesh
   }
   const ready = rig([box('shell', 0, 1, 1, 1), box('left', -0.2, 0.2, 0.2, 0.4), box('right', 0.2, 0.2, 0.2, 0.4)])
-  const result = ready.check(w, false, (frame) => {
+  const motion = (frame: number) => {
     const m = solve(w, [], standingKey(0)).matrices
     if (frame === 2) m.KneeL.makeTranslation(0, 0.4, 0)
     if (frame === 3) m.KneeL.makeTranslation(0, 0.2, 0.6)
     if (frame === 4) m.KneeL.makeTranslation(0, 0.002, 0.6)
+    // A single small patch above the hem does not expose the whole strip below it.
+    if (frame === 5) m.KneeL.makeScale(0.1, 0.025, 0.1).setPosition(0, 0.6, 0.6)
     return m
-  })
+  }
+  const result = ready.check(w, false, motion)
+  expect(ready.check(w, 'preset', motion).some(i => i.text === '옷 뚫림')).toBe(false)
+  expect(ready.check(w, 'stride', motion).some(i => i.text === '옷 뚫림')).toBe(false)
   expect(result.filter(i => i.key)).toMatchObject([{ frame: 3, key: 'left', text: '옷 뚫림' }])
 })
 

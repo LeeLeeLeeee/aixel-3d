@@ -7,13 +7,13 @@ import { fixedFlare, frames, hemWeight, sample, paws, stance, type Walk, type Jo
 import { inside, surface, transformedSurface } from './inspect'
 
 // Try the widest measured step first, with the least fabric expansion that clears all 24 poses.
-export function firstWalk(w: Walk, check: (candidate: Walk, first: boolean) => Issue[]) {
+export function firstWalk(w: Walk, check: (candidate: Walk, fit: 'stride') => Issue[]) {
   if (w.quadruped) return w
   const skirt = Object.values(w.links).includes('Hem')
   for (const stride of [1.16, 1.08, 1, 0.88, w.stride]) {
     for (const flare of skirt ? [w.flare, 0.42, 0.56] : [w.flare]) {
       const candidate = { ...w, stride, flare }
-      if (!check(candidate, true).length) return candidate
+      if (!check(candidate, 'stride').length) return candidate
     }
   }
   return w
@@ -117,17 +117,20 @@ export function rig(meshes: Mesh[]) {
           const limbIsArm = /^(Arm|Elbow)/.test(w.links[mesh.name])
           if (limbIsArm) rest = [surface(mesh).box.getCenter(new Vector3())]
           else rest = [...new Map(rest.map((p) => [p.toArray().join(), p])).values()]
-          // A boot can already poke out in the resting pose. Only arm checks need rest coverage.
-          const covered = limbIsArm ? rest.map((p) => inside(p, coat)) : []
+          // A separately rigged hem still needs the original seam coverage for fitting.
+          const covered = limbIsArm || w.links[coat.key] === 'Hem' ? rest.map((p) => inside(p, coat)) : []
           return { mesh, rest, covered, attached: covered.some(Boolean) }
         })
       : []
     known = { links, coat, probes }
     return known
   }
-  // Trying a candidate only needs to know whether anything is wrong. Stop at the first issue.
-  function check(w: Walk, first = false, custom?: (frame: number) => Record<Joint, Matrix4>, sideJump = false, hemFollow?: number) {
-    const { coat, probes } = probing(w)
+  // Fit with the original seam and body checks. Visible boot area is a warning
+  // for the finished motion, never a reason to shorten a step or a preset.
+  function check(w: Walk, fit: false | 'stride' | 'preset' = false, custom?: (frame: number) => Record<Joint, Matrix4>, sideJump = false, hemFollow?: number) {
+    const first = fit === 'stride'
+    const { coat: detected, probes } = probing(w)
+    const coat = fit && detected && w.links[detected.key] !== 'Hem' ? undefined : detected
     // Authored poses move rigid parts. Test limb centres in the rest space of the head and torso.
     const collisions: { shell: ReturnType<typeof surface>; joint: Joint; centres: { key: string; at: Vector3 }[] }[] =
       []
@@ -229,17 +232,20 @@ export function rig(meshes: Mesh[]) {
         if (first && issues.length) break
         const joint = w.links[mesh.name]
         const leg = /^(Hip|Knee)/.test(joint)
-        if (leg && warned.has(joint.slice(-1))) continue
+        const measure = !fit && leg
+        if (measure && warned.has(joint.slice(-1))) continue
         const outside = new Box3()
         let tip: Vector3 | undefined
         for (const [i, p] of rest.entries()) {
           const below = p.y < coat.box.min.y
-          if (!leg && (attached ? !covered[i] : below)) continue
+          const rising = fit && custom && below && leg
+          if (!measure && !rising && (attached ? !covered[i] : below)) continue
           point.copy(p).applyMatrix4(matrix(joint))
           body.copy(point).applyMatrix4(inv)
-          if (body.y < coat.box.min.y + margin || (leg && body.y > coat.box.max.y)) continue
-          if (inside(worldSpace ? point : body, shell) === (leg || attached)) continue
-          if (!leg) {
+          if (body.y < coat.box.min.y + margin || (measure && body.y > coat.box.max.y)) continue
+          const expectInside = measure || rising || attached
+          if (inside(worldSpace ? point : body, shell) === expectInside) continue
+          if (!measure) {
             issues.push({ frame, at: point.clone(), text: '옷 뚫림', key: mesh.name })
             break
           }
@@ -249,7 +255,11 @@ export function rig(meshes: Mesh[]) {
         if (!tip) continue
         // Estimate the exposed side silhouette, including a cuff with only one ring of vertices.
         const size = outside.getSize(body)
-        const area = Math.max(size.x, size.z) * (outside.max.y - coat.box.min.y)
+        const width = Math.max(size.x, size.z)
+        // A small patch high above the hem need not extend down to it. Allow
+        // one pixel for sampling and at least a cuff width for a single ring.
+        const depth = Math.min(outside.max.y - coat.box.min.y, Math.max(size.y + pixel, width))
+        const area = width * depth
         if (area < 2.5 * pixel * pixel) continue
         warned.add(joint.slice(-1))
         issues.push({ frame, at: tip, text: '옷 뚫림', key: mesh.name })
@@ -314,7 +324,7 @@ export function fitPreset(
     const alarms = ready
       .check(
         w,
-        false,
+        'preset',
         (n) => solve(w, ends, poseAt(w, c, n, ends)).matrices,
         basis === '옆뷰 점프',
         c.hemFollow

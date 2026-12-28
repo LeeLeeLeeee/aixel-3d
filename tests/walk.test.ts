@@ -360,7 +360,7 @@ test('걸음을 고를 때는 문제가 나온 컷에서 멈추고, 통과 여�
   const { check } = rig(boots)
   const all = check(w)
   expect(all.some((i) => i.frame > 0)).toBe(true)
-  expect(check(w, true)).toEqual(all.filter((i) => i.frame === 0))
+  expect(check(w, 'stride')).toEqual(all.filter((i) => i.frame === 0))
 })
 
 test('감은 눈은 곡선으로 남고 눈에 딸린 반짝임은 눈을 뜰 때 돌아온다', () => {
