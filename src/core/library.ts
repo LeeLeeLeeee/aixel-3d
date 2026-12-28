@@ -576,7 +576,7 @@ export class Library {
     if (!model?.draft.walk || (model.prop && !allowsProp(model.draft.walk)) || model.id !== id || model.proposal)
       throw new Error('먼저 걷기를 만들어 주세요.')
     this.prepareWrite()
-    const edition = publish(this.path, this.db, model.prop ? -id : id, model.name, pictures, model.draft.walk.quadruped)
+    const edition = publish(this.path, this.db, model.prop ? -id : id, model.name, pictures, model.draft.walk)
     model.prop ??= false
     return edition
   }
