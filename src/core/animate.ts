@@ -58,8 +58,10 @@ export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
         const p = new Vector3(bin.readFloatLE(at), bin.readFloatLE(at + 4), bin.readFloatLE(at + 8))
         if (key === 'POSITION') {
           p.applyMatrix4(world)
-          const weight = w.links[name] === 'Hem' ? hemWeight(w, p.y) : 1
-          ids[v * 4] = weight && index ? index : shape
+          const hem = w.links[name] === 'Hem' ? hemWeight(w, p.y) : 1
+          // With a separate shape joint, the top of a coat hangs from it alone. No joint may be listed at zero weight.
+          const weight = stretch && !hem ? 1 : hem
+          ids[v * 4] = hem && index ? index : shape
           if (weight !== 1) ids[v * 4 + 1] = shape
           weights[v * 4] = weight
           weights[v * 4 + 1] = 1 - weight

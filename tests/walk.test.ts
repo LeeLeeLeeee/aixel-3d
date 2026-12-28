@@ -43,6 +43,11 @@ test('목 위에서 머리에 닿은 묶음만 처음에 머리로 연결하고,
     Part_11: 'Body'
   })
   expect(bind(saved, parts).links.Part_8).toBe('Body')
+  // A scarf or a sword on the back touches the head and the torso, or something else that does.
+  for (const other of ['Part_2', 'Part_3', 'Part_10']) {
+    contacts.set('Part_8', ['Part_1', other]).set('Part_10', ['Part_1', 'Part_2'])
+    expect(suggest(parts, {}, contacts)?.links).toMatchObject({ Part_8: 'Body', Part_9: 'Body', Part_10: 'Body' })
+  }
 })
 
 test('딛는 동안 양발은 눈금과 같은 속도로 움직이고 첫 자세로 돌아온다', () => {

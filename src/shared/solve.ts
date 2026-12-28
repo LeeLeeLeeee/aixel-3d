@@ -75,6 +75,11 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
   const deform = new Matrix4().makeScale(width, height, width).setPosition(shift)
   const shape = height === 1 ? body : body.clone().multiply(deform)
   const neck = rest('Head').applyMatrix4(deform).add(move('Head'))
+  // Tail and arms keep their size and pose, and move with the point where they join the torso.
+  const carried = (j: Joint) => {
+    const d = rest(j).applyMatrix4(deform).sub(rest(j))
+    return body.clone().multiply(new Matrix4().makeTranslation(d.x, d.y, d.z))
+  }
   const head = body.clone().multiply(transform(rest('Head'), neck, turn('Head')))
   const matrices: Record<Joint, Matrix4> = {
     ...Object.fromEntries(
@@ -84,7 +89,7 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
       ])
     ),
     Body: shape,
-    Tail: body,
+    Tail: height === 1 ? body : carried('Tail'),
     Hem: shape,
     Head: head
   } as Record<Joint, Matrix4>
@@ -97,10 +102,11 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
     const leg = foot(w, id)
     const root = rest(upper),
       elbow = rest(id),
-      base = root.clone().applyMatrix4(leg ? body : shape)
+      torso = leg || height === 1 ? body : carried(upper),
+      base = root.clone().applyMatrix4(torso)
     const tip = ends.find((o) => w.links[o.key] === id)?.point.clone() ?? elbow.clone().lerp(root, -0.6)
     if (leg) tip.setY(Math.max(0.01, tip.y * 0.5))
-    const target = leg ? tip.clone() : tip.clone().applyMatrix4(body)
+    const target = leg ? tip.clone() : tip.clone().applyMatrix4(torso)
     target.add(move(id))
     const a = root.distanceTo(elbow),
       b = elbow.distanceTo(tip)
@@ -116,7 +122,7 @@ export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe
     const middle = base.clone().addScaledVector(line, along).addScaledVector(pole, bend)
     const end = leg ? target : base.clone().addScaledVector(line, d)
     const align = (a: Vector3, b: Vector3) => new Quaternion().setFromUnitVectors(a.normalize(), b.normalize())
-    const unchanged = (leg || height === 1) && tip.clone().applyMatrix4(body).distanceToSquared(target) < 1e-12
+    const unchanged = tip.clone().applyMatrix4(torso).distanceToSquared(target) < 1e-12
     const rotation = unchanged ? turn('Body') : align(elbow.clone().sub(root), middle.clone().sub(base))
     matrices[upper] = transform(root, base, rotation)
     const lower = leg

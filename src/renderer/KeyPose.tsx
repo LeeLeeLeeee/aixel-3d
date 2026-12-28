@@ -45,7 +45,11 @@ export function PosePins({
   const actual = poseAt(w, c, frame)
   const { points } = solve(w, ends, actual)
   const percent = Math.round(100 * (actual.stretch ?? 1))
-  const resized = (n: number) => setKey(c, { ...editable(w, c, frame), stretch: n === 100 ? undefined : n / 100 })
+  const resized = (n: number) => {
+    // An undefined value would differ from the same pose read back from the library.
+    const { stretch: _, ...key } = editable(w, c, frame)
+    return setKey(c, n === 100 ? key : { ...key, stretch: n / 100 })
+  }
   useEffect(() => {
     const el = layer.current!
     let raf = 0

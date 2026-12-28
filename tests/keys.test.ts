@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { BoxGeometry, Mesh } from 'three'
+import { BoxGeometry, Mesh, Quaternion, Vector3 } from 'three'
 import {
   between,
   clip,
@@ -60,6 +60,26 @@ test('몸통 높이는 자세 사이를 잇고 부피와 머리 크기, 두 발 
   expect(after.matrices.Head.determinant()).toBeCloseTo(1)
   expect(after.points.Head!.y).toBeLessThan(before.points.Head!.y)
   for (const foot of ['KneeL', 'KneeR'] as const) expect(after.points[foot]).toEqual(before.points[foot])
+})
+
+test('몸통을 늘리면 꼬리와 팔이 붙은 자리를 따라가고, 조금만 눌러도 팔꿈치가 꺾이지 않는다', () => {
+  const w = proposal()
+  w.rest.HipL[1] = w.rest.HipR[1] = 0.7
+  w.rest.Tail = [0, 1, -0.4]
+  w.rest.ArmL = [-0.5, 1.4, 0]
+  w.rest.ElbowL = [-0.7, 1, 0.1]
+  const at = (stretch: number) => solve(w, [], { ...standingKey(0), stretch })
+  for (const height of [0.75, 1.25]) {
+    const { matrices } = at(height)
+    for (const j of ['Tail', 'ArmL'] as const) {
+      const joined = new Vector3(...w.rest[j])
+      const surface = joined.clone().applyMatrix4(matrices.Body)
+      expect(joined.applyMatrix4(matrices[j]).distanceTo(surface)).toBeLessThan(1e-9)
+      expect(matrices[j].determinant()).toBeCloseTo(1)
+    }
+  }
+  const turn = (s: number) => new Quaternion().setFromRotationMatrix(at(s).matrices.ElbowL)
+  expect(turn(1).angleTo(turn(0.99))).toBeLessThan(1e-6)
 })
 
 test('5컷에 옷자락 아래서 올라온 앞코를 짚고, 양발이 뜨면 한발 경고와 구별한다', () => {

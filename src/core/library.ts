@@ -243,7 +243,11 @@ export class Library {
     const h = initial(build)
     h.steps[0].smooth = smooth
     const model = this.built(id, source.name, h)
-    const handle = model.parts.find((p) => /손잡이|자루|그립|handle/i.test(edits[p.key]?.label ?? p.name))?.key
+    // Clamps and rings are named after the handle too. The handle itself is the largest of them.
+    const volume = (p: Model['parts'][number]) => (edits[p.key]?.pose ?? p.shape!).size.reduce((a, b) => a * b)
+    const handle = model.parts
+      .filter((p) => /손잡이|자루|그립|handle/i.test(edits[p.key]?.label ?? p.name))
+      .sort((a, b) => volume(b) - volume(a))[0]?.key
     return { source, bytes: model.bytes, handle }
   }
 

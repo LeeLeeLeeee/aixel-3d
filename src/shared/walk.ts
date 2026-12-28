@@ -149,13 +149,21 @@ export function suggest(parts: Part[], edits: Edits, contacts?: ReadonlyMap<stri
   // Only infer unassigned ornaments above the neck. A whole sprout follows its stem.
   const shapes = parts.map((p) => p.shape!)
   const heads = new Set(parts.filter((p) => w.links[p.key] === 'Head').map((p) => p.key))
-  for (const root of roots) {
-    if (root === body || w.links[root.key] !== 'Body' || pose(root).at[1] <= rest.Head[1]) continue
-    const ids = family(shapes, root.shape!.id)
-    const group = parts.filter((p) => ids.has(p.shape!.id))
-    if (!group.some((p) => contacts.get(p.key)?.some((key) => heads.has(key)))) continue
-    for (const p of group) w.links[p.key] = 'Head'
+  let loose = roots
+    .filter((r) => r !== body && w.links[r.key] === 'Body' && pose(r).at[1] > rest.Head[1])
+    .map((r) => {
+      const ids = family(shapes, r.shape!.id)
+      return parts.filter((p) => ids.has(p.shape!.id)).map((p) => p.key)
+    })
+  const touching = (group: string[]) => group.flatMap((key) => contacts.get(key) ?? [])
+  // A scarf or a strap also touches the head. Anything resting on the torso or a limb stays there.
+  for (let count = -1; count !== loose.length; ) {
+    count = loose.length
+    const free = new Set([...heads, ...loose.flat()])
+    loose = loose.filter((group) => touching(group).every((key) => free.has(key)))
   }
+  for (const group of loose)
+    if (touching(group).some((key) => heads.has(key))) for (const key of group) w.links[key] = 'Head'
   return w
 }
 

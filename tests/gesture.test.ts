@@ -252,6 +252,13 @@ test('긴 도구에서 손잡이 중심과 반대쪽 끝을 찾는다', () => {
   expect(grips.handle?.[1]).toBeCloseTo(0.4)
   expect(grips.ends.map((e) => e.grip)).toEqual([[0, -0.36, 0], grips.handle])
   expect(measureGrips(new T.Mesh(new T.BoxGeometry())).ends).toHaveLength(0)
+  const cane = new T.Group()
+  const shaft = new T.Mesh(new T.BoxGeometry(0.06, 0.9, 0.06))
+  const hook = new T.Mesh(new T.BoxGeometry(0.46, 0.06, 0.06))
+  shaft.position.x = 0.2
+  hook.position.y = 0.47
+  cane.add(shaft, hook)
+  for (const { grip } of measureGrips(cane).ends) expect(grip[0]).toBeCloseTo(0.2)
 })
 
 test('입 부위가 사라지거나 다시 짚어도 입에 단 물건은 보이던 자리에 남는다', () => {
