@@ -10,7 +10,7 @@ import { Ask, Elapsed } from './Ask'
 import { PartName } from './PartName'
 import { family, type Pose } from '../shared/shapes'
 import type { Inspection } from './inspect'
-import { createView, type CameraState, type Mode } from './view'
+import { createView, type CameraState, type Mode, type PartFlags } from './view'
 import { ToolIcon as Icon } from './common/ToolIcon'
 import { Status, Tool, ViewTools } from './Desk'
 import './common/theme.css'
@@ -275,13 +275,12 @@ type EditorProps = {
   saved: string
 }
 
-type Flags = Record<string, { hidden?: boolean }>
 type Selection = { key: string; group: boolean }
 function Workspace(props: EditorProps) {
   const { model } = props
   const proposal = model.proposal
   const [before, setBefore] = useState(false)
-  const [flags, setFlags] = useState<Flags>({})
+  const [flags, setFlags] = useState<PartFlags>({})
   const [selection, select] = useState<Selection>({ key: '', group: false })
   const camera = useRef<CameraState>({ angle: 0.42, elevation: 0.125, zoom: 1 })
   const shown = proposal && !before ? proposal.model : model
@@ -309,8 +308,8 @@ function Workspace(props: EditorProps) {
 }
 type PanelProps = EditorProps & {
   camera: CameraState
-  flags: Flags
-  setFlags: (flags: Flags) => void
+  flags: PartFlags
+  setFlags: (flags: PartFlags) => void
   selection: Selection
   select: (s: Selection) => void
   proposal: Model['proposal']
@@ -389,10 +388,22 @@ function Editor({
     return groups.find((g) => g.keys.includes(key))?.root
   }
   const hidden = parts.filter((p) => flags[p.key]?.hidden).length
-  const blocked = !!flags[key]?.hidden
+  const pinned = parts.filter((p) => flags[p.key]?.locked).length
+  const protectedPart = (k: string) => !!(flags[k]?.hidden || flags[k]?.locked)
+  const blocked = protectedPart(key)
   const root = rootOf(key)
   const choices = groups.find((g) => g.root === root)?.children ?? parts
-  const canAsk = !locked && !!key && !blocked && !choices.some((p) => group && flags[p.key]?.hidden)
+  const part = parts.find((p) => p.key === key)
+  // A revision replaces the selected shape and all of its descendants.
+  const subtree =
+    part?.shape && (pinned || hidden)
+      ? family(
+          choices.map((p) => p.shape!),
+          part.shape.id
+        )
+      : null
+  const canAsk =
+    !locked && !!part && !blocked && !choices.some((p) => protectedPart(p.key) && subtree?.has(p.shape!.id))
   const groupName = root?.shape?.group || root?.name
   function choose(key: string, group = false) {
     if (locked) return
@@ -410,7 +421,6 @@ function Editor({
   }
   const [dragged, setDragged] = useState<Pose>()
   const [preview, setPreview] = useState<Change>()
-  const part = parts.find((p) => p.key === key)
   const value = part && { ...part, ...draft.edits[key], ...preview }
   const rough = useRef<HTMLInputElement>(null)
   const color = useRef<HTMLInputElement>(null)
@@ -517,28 +527,35 @@ function Editor({
     return () => window.removeEventListener('keydown', shortcut)
   }, [editable, motion, sending, pending])
   const creation = proposal?.model.creation ?? model.creation
+  function mark(keys: string[], field: 'hidden' | 'locked', enabled: boolean) {
+    const next = { ...flags }
+    for (const k of keys) next[k] = { ...next[k], [field]: enabled }
+    setFlags(next)
+    setMode(null)
+    setAsking(false)
+  }
   function switches(name: string, keys: string[]) {
     if (proposal) return
-    const hide = keys.every((k) => flags[k]?.hidden)
-    const title = name + (hide ? ' 보이기' : ' 숨기기')
-    return (
-      <button
-        className="partSwitch"
-        disabled={locked}
-        aria-pressed={hide}
-        aria-label={title}
-        title={title + ' · 모델 편집 화면에서만'}
-        onClick={() => {
-          const next = { ...flags }
-          for (const k of keys) next[k] = { ...next[k], hidden: !hide }
-          setFlags(next)
-          setMode(null)
-          setAsking(false)
-        }}
-      >
-        <Icon name={hide ? 'eye_off' : 'eye'} size={16} />
-      </button>
-    )
+    return (['hidden', 'locked'] as const).map((field) => {
+      const active = keys.every((k) => flags[k]?.[field])
+      const partial = !active && keys.some((k) => flags[k]?.[field])
+      const visibility = field === 'hidden'
+      const action = visibility ? (active ? '보이기' : '숨기기') : active ? '잠금 해제' : '잠그기'
+      const title = name + ' ' + action
+      return (
+        <button
+          key={field}
+          className="partSwitch"
+          disabled={locked}
+          aria-pressed={partial ? 'mixed' : active}
+          aria-label={title}
+          title={title + ' · 모델 편집 화면에서만'}
+          onClick={() => mark(keys, field, !active)}
+        >
+          <Icon name={visibility ? (active ? 'eye_off' : 'eye') : active ? 'lock' : 'unlock'} size={16} />
+        </button>
+      )
+    })
   }
   function row(p: Model['parts'][number]) {
     const change = draft.edits[p.key]
@@ -840,8 +857,13 @@ function Editor({
             <h2>
               부위 <small>{parts.length}</small>
               {!proposal && hidden > 0 && (
-                <button className="resetParts push" onClick={() => setFlags({})}>
+                <button className="resetParts push" onClick={() => mark(Object.keys(flags), 'hidden', false)}>
                   모두 보이기 · {hidden}
+                </button>
+              )}
+              {!proposal && pinned > 0 && (
+                <button className="resetParts push" onClick={() => mark(Object.keys(flags), 'locked', false)}>
+                  잠금 풀기 · {pinned}
                 </button>
               )}
             </h2>
@@ -1085,6 +1107,7 @@ function Editor({
               </>
             )}
             {group && '묶음 안에서 한 번 더 눌러 부위 고르기'}
+            {!group && blocked && (flags[key].hidden ? '숨긴 부위' : '잠긴 부위')}
           </Status>
         </main>
       )}

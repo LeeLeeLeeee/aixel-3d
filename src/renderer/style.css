@@ -487,6 +487,10 @@ small[role='alert'] {
 .partRow .partSwitch[aria-pressed='true'] svg {
   color: var(--accent);
 }
+.partRow .partSwitch[aria-pressed='mixed'] svg {
+  color: var(--accent);
+  opacity: 0.65;
+}
 .inspector .resetParts {
   font-size: 11px;
   height: 24px;

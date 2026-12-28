@@ -110,6 +110,7 @@ export async function modelScene(bytes: Uint8Array, generated: boolean) {
   return { gltf, scene, objects, apply }
 }
 
+export type PartFlags = Record<string, { hidden?: boolean; locked?: boolean }>
 export type Mode = 'translate' | 'rotate' | 'scale'
 export interface CameraState {
   angle: number
@@ -155,6 +156,7 @@ export async function createView(
     c.position.setFromSphericalCoords(4 * span, Math.PI / 2 - elevation, angle).add(center)
     c.lookAt(center)
     c.layers.enable(2) // Hidden in the editor, still present in game previews.
+    c.layers.enable(3) // Locked parts are visible, but not hit by the layer-0 selection ray.
     return c
   }
   const fixed = camera(0.68, 0.55, span * 2.1, 16 / 9)
@@ -369,9 +371,12 @@ export async function createView(
       group: string[],
       mode: Mode | null,
       save: (pose: Pose, done: boolean) => void,
-      flags?: Record<string, { hidden?: boolean }>
+      flags?: PartFlags
     ) {
-      if (flags) for (const [key, obj] of objects) obj.mesh.layers.set(flags[key]?.hidden ? 2 : 0)
+      if (flags) {
+        for (const [key, obj] of objects)
+          obj.mesh.layers.set(flags[key]?.hidden ? 2 : flags[key]?.locked ? 3 : 0)
+      }
       transform = save
       const target = objects.get(selected)
       if (handles && target && mode) {
