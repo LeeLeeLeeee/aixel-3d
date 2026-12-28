@@ -2,7 +2,7 @@ import { editable, solve, poseAt } from '../shared/solve'
 import { useEffect, useRef, useState } from 'react'
 import { GridHelper, Vector3, MathUtils } from 'three'
 import { createView, dispose } from './view'
-import { itemModel } from './heldModel'
+import { itemModel, type Grips } from './heldModel'
 import { Grip, ItemPanel, RangeBar, useChangedSource } from './Item'
 import { firstWalk, rig, type Issue } from './pose'
 import { frames, joints, paws, parent, stepSize, type Joint, type Walk } from '../shared/walk'
@@ -13,6 +13,7 @@ import {
   type Expression,
   type Face,
   firstGesture,
+  pairGesture,
   attached,
   type Item,
   gestureTimes,
@@ -131,10 +132,11 @@ async function prepare(
 
 type Props = {
   focusSway: boolean
+  focusItem: boolean
   focusFace: boolean
   model: Model
   initial: Walk
-  direct: (request: string) => Promise<boolean>
+  direct?: (request: string) => Promise<boolean>
   saveFace: (face: Face) => Promise<boolean>
   saveClips: (clips: Clip[]) => Promise<boolean>
   saveGesture: (g: Gesture | null) => Promise<boolean>
@@ -149,6 +151,7 @@ export function Motion({
   saveGesture,
   direct,
   focusSway,
+  focusItem,
   focusFace
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -158,18 +161,21 @@ export function Motion({
   const [ready, setReady] = useState<Awaited<ReturnType<typeof prepare>>>()
   const [error, setError] = useState('')
   const [setup, setSetup] = useState(!model.draft.walk)
-  const [playing, play] = useState(!setup && !focusFace)
-  const [frame, seek] = useState(0)
+  const paired = pairGesture(model.draft)
+  const pairedItem = attached(paired, initial.quadruped)
+  const itemFrame = pairedItem ? MathUtils.clamp(11, pairedItem.start, pairedItem.release) : 0
+  const [playing, play] = useState(!setup && !focusFace && !focusItem)
+  const [frame, seek] = useState(focusItem ? itemFrame : 0)
   const [part, pick] = useState(model.parts[0].key)
   const [preview, change] = useState<Walk>()
   const [jumps, setJumps] = useState<number[]>([])
   const [issues, setIssues] = useState<Issue[]>([])
   const [issue, showIssue] = useState<Issue>()
   const [joint, select] = useState<Joint>('Body')
-  const [editing, edit] = useState(focusFace)
+  const [editing, edit] = useState(focusFace || focusItem)
   const [request, setRequest] = useState('')
   const [temp, adjust] = useState<Gesture>()
-  const [clipName, choose] = useState('')
+  const [clipName, choose] = useState(focusItem && custom(paired) ? paired.name : '')
   const [creating, start] = useState<'new' | 'rename'>()
   const [nameInput, typeName] = useState('')
   const [controls, update] = useState<Controls>({ id: 'ElbowR', rotate: false, jump: false })
@@ -178,7 +184,6 @@ export function Motion({
   const selected = clips.find((c) => c.name === clipName)
   const g = !setup && editing ? (temp ?? selected ?? model.draft.gesture ?? firstGesture) : undefined
   const clip = custom(g) ? g : undefined
-  const pairedItem = model.draft.gesture?.item
   const duplicate =
     !!(pairedItem?.pair && conflictsWithPair(nameInput.trim(), pairTitle(pairedItem))) ||
     clips.some(
@@ -187,7 +192,7 @@ export function Motion({
   const invalid = duplicate || !extraName.safeParse(nameInput.trim()).success
   const w = preview ?? initial
   const title = w.quadruped ? '반기기' : '건네기'
-  const [panel, setPanel] = useState<'pose' | 'item' | 'face'>(focusFace ? 'face' : 'pose')
+  const [panel, setPanel] = useState<'pose' | 'item' | 'face'>(focusFace ? 'face' : focusItem ? 'item' : 'pose')
   const facePick = useRef<((key: string) => void) | null>(null)
   const [remap, setRemap] = useState(false)
   const mapping = !!g && panel === 'face' && (remap || !model.draft.face)
@@ -197,17 +202,19 @@ export function Motion({
   const item = attached(g, w.quadruped)
   const latest = useChangedSource(item?.source)
   const refresh = item && latest ? () => changeItem({ ...item, source: latest }, true) : undefined
-  const carrying =
-    !setup && !editing && attached(model.draft.gesture, w.quadruped)?.carry ? model.draft.gesture : undefined
+  const carrying = !setup && !editing && pairedItem?.carry ? paired : undefined
   const held = item ?? attached(carrying, w.quadruped)
   const key = held ? JSON.stringify(held.source ?? null) : ''
+  const [grips, setGrips] = useState<Grips>()
   const [loaded, setLoaded] = useState('')
   useEffect(() => {
     if (!ready || !key) return
     let closed = false
     setError('')
     const holder = ready.stage.holder
-    void itemModel(held?.source)
+    void itemModel(held?.source, (v) => {
+      if (!closed) setGrips(v)
+    })
       .then((o) => {
         if (closed) return dispose(o)
         holder.add(o)
@@ -220,6 +227,7 @@ export function Motion({
       closed = true
       dispose(holder)
       holder.clear()
+      setGrips(undefined)
       setLoaded('')
       setError('')
     }
@@ -249,7 +257,9 @@ export function Motion({
     )
     creating
       .then((v) => {
-        if (!closed) setReady(v)
+        if (closed) return
+        if (focusItem) v.view.rotate(0.48)
+        setReady(v)
       })
       .catch((e) => setError(String(e)))
     return () => {
@@ -286,7 +296,7 @@ export function Motion({
       ready.paint(
         initial,
         i / 8,
-        editing ? (model.draft.gesture ?? firstGesture) : undefined,
+        editing ? (selected ?? model.draft.gesture ?? firstGesture) : undefined,
         model.draft.face,
         carrying
       )
@@ -295,7 +305,7 @@ export function Motion({
       ctx.clearRect(0, 0, c.width, c.height)
       ctx.drawImage(source, (source.width - size) / 2, (source.height - size) / 2, size, size, 0, 0, c.width, c.height)
     })
-  }, [ready, initial, setup, editing, selected, model.draft.gesture, model.draft.face, loaded, mapping])
+  }, [ready, initial, setup, editing, selected, model.draft.gesture, model.draft.face, loaded, carrying, mapping])
   useEffect(() => {
     if (!ready) return
     ready.show(w, setup)
@@ -308,7 +318,7 @@ export function Motion({
       carrying
     )
     ready.view.renderGame()
-  }, [ready, w, setup, frame, sample, g, loaded, model.draft.gesture, model.draft.face, hover, mapping])
+  }, [ready, w, setup, frame, sample, g, loaded, carrying, model.draft.gesture, model.draft.face, hover, mapping])
   useEffect(() => {
     if (!ready || !mapping) return
     const head = new Vector3(...w.rest.Head)
@@ -552,7 +562,9 @@ export function Motion({
             ) : panel === 'item' ? (
               <ItemPanel
                 four={!!w.quadruped}
-                paired={!clip}
+                grips={grips}
+                busy={!direct}
+                paired={!(pairedItem?.pair || pairedItem?.carry) || (selected ?? model.draft.gesture) === paired}
                 names={clips.map((c) => c.name)}
                 id={model.id}
                 item={item}
@@ -614,7 +626,7 @@ export function Motion({
                   className="direction"
                   onSubmit={async (event) => {
                     event.preventDefault()
-                    if (!request.trim()) return
+                    if (!direct || !request.trim()) return
                     stopAt(0)
                     if (await direct(request)) play(true)
                   }}
@@ -626,7 +638,7 @@ export function Motion({
                     maxLength={500}
                     onChange={(e) => setRequest(e.currentTarget.value)}
                   />
-                  <button className="soft" disabled={!request.trim()}>
+                  <button className="soft" disabled={!direct || !request.trim()}>
                     AI로 고치기
                   </button>
                 </form>
@@ -717,6 +729,18 @@ export function Motion({
             ) : (
               <>
                 <small>걷기는 자동이에요. 직접 잡으려면 ＋ 새 동작</small>
+                {pairedItem && (
+                  <button
+                    className="carryRow"
+                    onClick={() => {
+                      switchMotion(custom(paired) ? paired.name : title)
+                      setPanel('item')
+                      stopAt(itemFrame)
+                    }}
+                  >
+                    물건 · 대기와 걷기에 들기 ›
+                  </button>
+                )}
                 {walkControls
                   .filter(([k]) => (k !== 'flare' || links.includes('Hem')) && (k !== 'swing' || !w.quadruped))
                   .map(([k, label, min, max]) => (

@@ -10,7 +10,7 @@ app.setName(APP_NAME)
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(app.getPath('appData'), APP_NAME))
 let library: Library | undefined
 let busy = false
-let task: AbortController | undefined
+let task: { controller: AbortController; id?: number } | undefined
 const filters = [{ name: 'GLB', extensions: ['glb'] }]
 
 async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
@@ -29,29 +29,37 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
   if (cmd.op === 'apply' || cmd.op === 'discard') return { model: library.resolve(cmd.id, cmd.op === 'apply') }
   if (cmd.op === 'make' || cmd.op === 'revise' || cmd.op === 'direct') {
     const target = cmd.op === 'revise' ? library.target(cmd.id, cmd.key) : undefined
-    task = new AbortController()
+    const lib = library
+    const controller = new AbortController()
+    task = { controller, id: cmd.op === 'make' ? undefined : cmd.id }
     try {
       if (cmd.op === 'direct') {
         const draft = library.model?.draft
         if (!draft?.walk || library.model?.id !== cmd.id) throw new Error('걷기를 먼저 만들어 주세요.')
-        const gesture = await direct(cmd.request, draft.gesture ?? firstGesture, !!draft.walk.quadruped, task.signal)
-        task.signal.throwIfAborted()
-        return { draft: library.change({ op: 'gesture', id: cmd.id, gesture }) }
+        const gesture = await direct(
+          cmd.request,
+          draft.gesture ?? firstGesture,
+          !!draft.walk.quadruped,
+          controller.signal
+        )
+        controller.signal.throwIfAborted()
+        return { draft: lib.finishRequest(cmd.id, () => lib.change({ op: 'gesture', id: cmd.id, gesture })) }
       }
       const result = await make(
         cmd.request,
         join(app.getAppPath(), 'resources/model.py'),
-        task.signal,
+        controller.signal,
         target,
         cmd.op === 'make'
           ? cmd.smooth
           : (library.model?.draft.smooth ?? target?.current.parts.some((p) => p.smooth) ?? true)
       )
-      task.signal.throwIfAborted()
-      if (cmd.op === 'revise') return { model: library.propose(cmd.id, target!.id, result) }
-      return { model: library.create(result), library: library.list() }
+      controller.signal.throwIfAborted()
+      if (cmd.op === 'revise')
+        return { model: lib.finishRequest(cmd.id, () => lib.propose(cmd.id, target!.id, result)) }
+      return { model: lib.finishRequest(undefined, () => lib.create(result)), library: library.list() }
     } catch (error) {
-      if (task.signal.aborted) return {}
+      if (controller.signal.aborted) return {}
       throw error
     } finally {
       task = undefined
@@ -123,19 +131,26 @@ app.whenReady().then(() => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   ipcMain.handle('studio', async (event, value: unknown) => {
-    if (event.senderFrame === win.webContents.mainFrame && task && command.safeParse(value).data?.op === 'stop') {
-      task.abort()
-      return {}
-    }
-    if (busy || event.senderFrame !== win.webContents.mainFrame)
-      return { error: '앞 작업이 끝나면 다시 시도해 주세요.' }
-    busy = true
+    if (event.senderFrame !== win.webContents.mainFrame) return { error: '앱에서 다시 시도해 주세요.' }
+    let foreground = false
     try {
-      return await run(win, command.parse(value))
+      const cmd = command.parse(value)
+      if (cmd.op === 'stop') {
+        task?.controller.abort()
+        return {}
+      }
+      const ai = cmd.op === 'revise' || cmd.op === 'make' || cmd.op === 'direct'
+      if (busy || (task && (ai || cmd.op === 'open' || cmd.op === 'create')))
+        return { error: '앞 작업이 끝나면 다시 시도해 주세요.' }
+      if (task?.id && 'id' in cmd && cmd.id === task.id && cmd.op !== 'item')
+        return { error: 'AI가 고치는 모델은 답이 오면 다시 열어 주세요.' }
+      foreground = !ai
+      if (foreground) busy = true
+      return await run(win, cmd)
     } catch (error) {
       return { error: message(error) }
     } finally {
-      busy = false
+      if (foreground) busy = false
     }
   })
   const url = process.env.ELECTRON_RENDERER_URL
@@ -144,6 +159,6 @@ app.whenReady().then(() => {
 })
 app.on('window-all-closed', () => app.quit())
 app.on('will-quit', () => {
-  task?.abort()
+  task?.controller.abort()
   library?.close()
 })

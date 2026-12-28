@@ -1,3 +1,5 @@
+import { measureGrips } from '../src/renderer/grips'
+import { pairGesture, newClip } from '../src/shared/gesture'
 import * as T from 'three'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -232,4 +234,22 @@ test.each(['mouth', 'neck'] as const)('네 발로 걸을 때 %s에 단 물건은
       stage.holder.position.distanceTo(rest.clone().applyMatrix4(tracks[hand === 'mouth' ? 'Head' : 'Body'].matrix))
     ).toBeLessThan(1e-6)
   }
+})
+
+test('대기와 걷기는 직접 만든 동작에서도 물건을 찾고 이미 고른 두 벌을 먼저 쓴다', () => {
+  const clip = { ...newClip('뛰기'), item: letter }
+  expect(pairGesture({ clips: [clip] })).toBe(clip)
+  const paired = { ...clip, item: { ...letter, pair: true } }
+  expect(pairGesture({ gesture: firstGesture, clips: [clip, paired] })).toBe(paired)
+})
+
+test('긴 도구에서 손잡이 중심과 반대쪽 끝을 찾는다', () => {
+  const tool = new T.Mesh(new T.BoxGeometry(0.2, 1, 0.1))
+  const handle = new T.Mesh(new T.BoxGeometry(0.1, 0.2, 0.1))
+  handle.position.y = 0.4
+  tool.add(handle)
+  const grips = measureGrips(tool, handle)
+  expect(grips.handle?.[1]).toBeCloseTo(0.4)
+  expect(grips.ends.map((e) => e.grip)).toEqual([[0, -0.36, 0], grips.handle])
+  expect(measureGrips(new T.Mesh(new T.BoxGeometry())).ends).toHaveLength(0)
 })

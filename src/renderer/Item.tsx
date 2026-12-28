@@ -9,6 +9,7 @@ import {
   type Item,
   type Source
 } from '../shared/gesture'
+import { initialGrip, type Grips } from './heldModel'
 import type { Asset } from '../shared/studio'
 import type { performancePose } from './gesture'
 
@@ -37,13 +38,13 @@ export function dragValue<T>(
   node.addEventListener('lostpointercapture', stop)
 }
 
-function defaultItem(source: Source): Item {
+function defaultItem(source: Source, grip?: Item['grip']): Item {
   return {
     ...letter,
     source,
     hand: 'left',
-    grip: [0.08, 0.425, -0.05],
-    turn: [-0.14, 0, -0.15],
+    grip: grip ?? [0.08, 0.425, -0.05],
+    turn: grip && grip[1] < -0.1 ? [0.32, 0, 0.72] : [-0.14, 0, -0.15],
     size: 0.96,
     distance: 1.45
   }
@@ -79,10 +80,20 @@ export function ItemPanel({
   rotation,
   rotate,
   four,
+  grips,
+  busy,
   paired,
   names,
   refresh
-}: { refresh?: () => void; id: number; four: boolean; paired: boolean; names: string[] } & Panel) {
+}: {
+  refresh?: () => void
+  id: number
+  four: boolean
+  busy: boolean
+  grips?: Grips
+  paired: boolean
+  names: string[]
+} & Panel) {
   const [assets, setAssets] = useState<Asset[]>([])
   const [error, show] = useState('')
   useEffect(() => {
@@ -90,17 +101,22 @@ export function ItemPanel({
       if (library) setAssets(library.assets.filter((a) => a.id !== id))
       show(error ?? '')
     })
-  }, [id])
+  }, [id, busy])
   async function choose(next: string) {
     show('')
     rotation(false)
     if (next === 'base') return change({ ...letter, hand: 'left' }, true)
     const result = await window.studio({ op: 'item', id: Number(next) })
-    if (result.item) change(defaultItem(result.item.source), true)
-    else show(result.error || '물건을 열지 못했습니다.')
+    if (!result.item) return show(result.error || '물건을 열지 못했습니다.')
+    try {
+      const grip = result.item.handle ? await initialGrip(result.item) : undefined
+      change(defaultItem(result.item.source, grip), true)
+    } catch {
+      show('물건을 열지 못했습니다.')
+    }
   }
   const hand = item?.hand
-  const initial = item?.source ? defaultItem(item.source) : letter
+  const initial = item?.source ? defaultItem(item.source, grips?.handle) : letter
   function positioned(hand: Item['hand']): Partial<Item> {
     if (hand === 'mouth' || hand === 'neck')
       return { hand, grip: [0, 0.47, hand === 'neck' ? -0.45 : -0.04], turn: [0, 0, 0] }
@@ -159,6 +175,19 @@ export function ItemPanel({
               처음으로
             </button>
           </div>
+          {!!grips?.ends.length && (hand === 'left' || hand === 'right') && (
+            <div className="split">
+              {grips.ends.map(({ name, grip }) => (
+                <button
+                  key={name}
+                  aria-pressed={grip.every((v, i) => v === item.grip[i])}
+                  onClick={() => change({ ...item, grip }, true)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="split">
             <button aria-pressed={!rotate} onClick={() => rotation(false)}>
               옮기기

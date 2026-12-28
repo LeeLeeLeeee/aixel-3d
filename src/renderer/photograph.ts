@@ -12,7 +12,7 @@ import {
 } from '../shared/pictures'
 import type { Model } from '../shared/studio'
 import { itemModel } from './heldModel'
-import { type Gesture, custom, gestureTimes, gestureName, pairTitle, attached } from '../shared/gesture'
+import { type Gesture, custom, gestureTimes, gestureName, pairTitle, pairGesture, attached } from '../shared/gesture'
 import { performancePose } from './gesture'
 import { standing, idleTimes } from './idle'
 import { rig } from './pose'
@@ -129,7 +129,8 @@ export async function photograph(
       motions.push(row)
     }
     if (g) add(gestureName(w.quadruped, model.legacyLetter), g)
-    const held = attached(g, w.quadruped)
+    const paired = pairGesture(model.draft)
+    const held = attached(paired, w.quadruped)
     if (held?.pair) {
       const prefix = pairTitle(held) + ' '
       for (const row of [resting, walking])
@@ -156,7 +157,7 @@ export async function photograph(
       })
       props.set(gesture, { object, meshes: parts })
     }
-    const carrying = g && held ? { ...g, item: { ...held, carry: true } } : undefined
+    const carrying = paired && held ? { ...paired, item: { ...held, carry: true } } : undefined
     const longest = Math.max(...motions.map((m) => m.count))
     function turn(dir: Direction, motion: MotionPictures, i: number) {
       const { yaw, elevation } = angle(view, dir)
@@ -169,7 +170,7 @@ export async function photograph(
       if (isIdle(motion.cycle ?? motion.name)) breathe((i * 2900) / ((idle - 1) * 3000))
       const gesture = acts.get(motion)
       const carry = !gesture && (motion.cycle ? !held?.carry : held?.carry)
-      const active = gesture ?? (carry ? g : undefined)
+      const active = gesture ?? (carry ? paired : undefined)
       for (const [row, prop] of props) prop.object.visible = row === active
       action?.act(
         w,

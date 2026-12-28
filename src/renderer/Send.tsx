@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { attached, pairGesture } from '../shared/gesture'
 import type { Model } from '../shared/studio'
 import {
   counts,
@@ -37,6 +38,7 @@ type SendProps = {
   saved: string
   send: (pictures: Pictures | PropPicture) => Promise<boolean>
   onSway: () => void
+  onItem: () => void
   onFace: () => void
   onPart: (key: string) => void
 }
@@ -376,7 +378,7 @@ function Prop({ game, model, picker, send, saved }: Panel) {
   )
 }
 
-function Character({ game, picker, model, send, saved, onFace, onSway, onPart }: Panel) {
+function Character({ game, picker, model, send, saved, onItem, onFace, onSway, onPart }: Panel) {
   const [settings, set] = useState<Settings>({
     view: game.view,
     gameId: game.gameId,
@@ -515,6 +517,11 @@ function Character({ game, picker, model, send, saved, onFace, onSway, onPart }:
             </button>
           ))}
         </div>
+        {attached(pairGesture(model.draft), model.draft.walk?.quadruped) && (
+          <button className="carryRow" onClick={onItem}>
+            물건 · 대기와 걷기에 들기 ›
+          </button>
+        )}
         {row && (
           <>
             <small>

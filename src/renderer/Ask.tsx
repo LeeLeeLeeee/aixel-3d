@@ -1,28 +1,28 @@
 import { useEffect, useState } from 'react'
 
+export function Elapsed() {
+  const [elapsed, setElapsed] = useState(0)
+  useEffect(() => {
+    const start = Date.now()
+    const tick = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 500)
+    return () => clearInterval(tick)
+  }, [])
+  return <span>{elapsed}초</span>
+}
+
 export function Ask({
   busy,
   submit,
   part,
-  stop,
   initial = ''
 }: {
   busy: boolean
   submit: (request: string, smooth: boolean) => void
   part?: string
-  stop: () => void
   initial?: string
 }) {
   const [smooth, setSmooth] = useState(true)
   const [request, setRequest] = useState(initial)
-  const [elapsed, setElapsed] = useState(0)
-  useEffect(() => {
-    if (!busy) return
-    const start = Date.now()
-    setElapsed(0)
-    const tick = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 500)
-    return () => clearInterval(tick)
-  }, [busy])
   return (
     <form
       className="ask"
@@ -50,18 +50,9 @@ export function Ask({
         value={request}
         onChange={(e) => setRequest(e.target.value)}
       />
-      {busy ? (
-        <>
-          <b>만드는 중 · {elapsed}초</b>
-          <button type="button" onClick={stop}>
-            멈추기
-          </button>
-        </>
-      ) : (
-        <button disabled={!request.trim()} className="primary">
-          {part ? '이 부위만 고치기' : 'AI로 만들기'}
-        </button>
-      )}
+      <button disabled={busy || !request.trim()} className="primary">
+        {part ? '이 부위만 고치기' : 'AI로 만들기'}
+      </button>
     </form>
   )
 }

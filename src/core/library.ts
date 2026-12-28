@@ -241,7 +241,9 @@ export class Library {
     if (!build && row.glb instanceof Uint8Array) return { source, bytes: row.glb }
     const h = initial(build)
     h.steps[0].smooth = smooth
-    return { source, bytes: this.built(id, source.name, h).bytes }
+    const model = this.built(id, source.name, h)
+    const handle = model.parts.find((p) => /손잡이|자루|그립|handle/i.test(edits[p.key]?.label ?? p.name))?.key
+    return { source, bytes: model.bytes, handle }
   }
 
   // Only props are remembered without a walk count. A bundle cannot change its kind later.
@@ -329,6 +331,18 @@ export class Library {
 
   get model() {
     return this.active?.model
+  }
+
+  // Finish synchronously, without replacing the model opened during the AI request.
+  finishRequest<T>(id: number | undefined, apply: () => T): T {
+    const current = this.active
+    if (id && current?.model.id === id) return apply()
+    try {
+      if (id) this.load(id)
+      return apply()
+    } finally {
+      this.active = current
+    }
   }
 
   target(id: number, key: string): Target {

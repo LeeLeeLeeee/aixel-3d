@@ -2,7 +2,7 @@ import { useMemo, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { APP_NAME } from '../shared/name'
 import { type Command, type Change, type LibraryView, type Model, type Run } from '../shared/studio'
-import { Ask } from './Ask'
+import { Ask, Elapsed } from './Ask'
 import { PartName } from './PartName'
 import { family } from '../shared/shapes'
 import type { Inspection } from './inspect'
@@ -70,8 +70,42 @@ function App() {
   const [saved, setSaved] = useState('')
   const [fresh, setFresh] = useState(false)
   const [retry, setRetry] = useState(false)
+  const [job, setJob] = useState<{ id?: number; label: string }>()
+  const [notice, setNotice] = useState<{ id?: number; label: string }>()
+  const waiting = !!model && job?.id === model.id
+
+  async function ask(cmd: Extract<Command, { op: 'revise' | 'direct' | 'make' }>) {
+    if (job) return false
+    const id = cmd.op === 'make' ? undefined : cmd.id
+    const what =
+      cmd.op === 'make' ? '모델 만드는 중' : model?.name + (cmd.op === 'direct' ? ' 동작 고치는 중' : ' 부위 고치는 중')
+    setJob({ id, label: what + ' · ' + cmd.request })
+    setNotice(undefined)
+    try {
+      const result = await window.studio(cmd)
+      if (result.error) {
+        setError(result.error)
+        return false
+      }
+      if (!result.model && !result.draft) return false
+      if (result.library) setLibrary(result.library)
+      if (id)
+        setModel((current) => (current?.id === id ? (result.model ?? { ...current, draft: result.draft! }) : current))
+      const label =
+        cmd.op === 'make' ? ' 만들었어요' : cmd.op === 'revise' ? ' 고친 모습을 비교해 보세요' : ' 동작을 고쳤어요'
+      setNotice({ id: result.model?.id ?? id, label: (result.model?.name ?? model?.name) + label })
+      return true
+    } catch {
+      setError('AI 요청을 마치지 못했습니다. 다시 시도해 주세요.')
+      return false
+    } finally {
+      setJob(undefined)
+    }
+  }
+
   async function run(cmd: Command) {
     if (pending) return false
+    if (cmd.op === 'revise' || cmd.op === 'make' || cmd.op === 'direct') return ask(cmd)
     setPending(cmd.op)
     setError('')
     setSaved('')
@@ -83,7 +117,11 @@ function App() {
         setError(result.error)
       }
       if (result.library) setLibrary(result.library)
-      if (result.model) setFresh(cmd.op === 'make' || cmd.op === 'revise')
+      if ((cmd.op === 'open' || cmd.op === 'create') && result.library) setNotice(undefined)
+      if (result.model) {
+        setFresh(result.model.id === notice?.id)
+        if (result.model.id === notice?.id) setNotice(undefined)
+      }
       if (result.model || result.library) setModel(result.model)
       if (result.draft && model) setModel({ ...model, draft: result.draft })
       if (result.sent) setSaved(result.sent + '판 보냄')
@@ -101,7 +139,26 @@ function App() {
 
   return (
     <>
-      <div className="app" inert={!!pending && pending !== 'make' && pending !== 'revise'}>
+      {(job || notice) && (
+        <div className="job row" role="status">
+          <b title={job?.label}>{job?.label ?? notice?.label}</b>
+          {job ? (
+            <>
+              <Elapsed />
+              {waiting && <button onClick={() => run({ op: 'list' })}>다른 모델 열기</button>}
+              <button onClick={() => void window.studio({ op: 'stop' })}>멈추기</button>
+            </>
+          ) : (
+            <>
+              {!floor && !model && notice?.id && (
+                <button onClick={() => run({ op: 'load', id: notice.id! })}>결과 열기</button>
+              )}
+              <button onClick={() => setNotice(undefined)}>닫기</button>
+            </>
+          )}
+        </div>
+      )}
+      <div className="app" inert={!!pending || waiting}>
         {floor ? (
           <FloorEditor
             send={(floor) => run({ op: 'floor', floor })}
@@ -134,10 +191,18 @@ function App() {
             )}
           />
         ) : model ? (
-          <Workspace fresh={fresh} key={model.id} model={model} run={run} pending={pending} saved={saved} />
+          <Workspace
+            aiBusy={!!job}
+            fresh={fresh}
+            key={model.id}
+            model={model}
+            run={run}
+            pending={waiting ? 'revise' : pending}
+            saved={saved}
+          />
         ) : (
           <>
-            <header inert={!!pending}>
+            <header inert={!!pending || !!job}>
               <Brand />
               <div className="end">
                 <button onClick={() => run({ op: 'open' })}>보관함 열기</button>
@@ -180,17 +245,13 @@ function App() {
                       GLB 열기
                     </button>
                   </div>
-                  <Ask
-                    busy={pending === 'make'}
-                    submit={(request, smooth) => run({ op: 'make', request, smooth })}
-                    stop={() => void window.studio({ op: 'stop' })}
-                  />
+                  <Ask busy={!!job} submit={(request, smooth) => run({ op: 'make', request, smooth })} />
                   {!library.assets.length && !pending && (
                     <p className="empty">한 줄로 모델을 부탁하거나 GLB를 열어 보세요.</p>
                   )}
                   {library.assets.map((a) => (
                     <button
-                      disabled={!!pending}
+                      disabled={!!pending || a.id === job?.id}
                       className="asset"
                       key={a.id}
                       onClick={() => run({ op: 'load', id: a.id })}
@@ -208,12 +269,6 @@ function App() {
           </>
         )}
       </div>
-      {pending === 'direct' && (
-        <div role="alert">
-          <b>동작을 고치는 중…</b>
-          <button onClick={() => void window.studio({ op: 'stop' })}>취소</button>
-        </div>
-      )}
       {error && (
         <div role="alert">
           <div>
@@ -234,6 +289,7 @@ function App() {
 
 const colors = ['#ffbd45', '#ef7720', '#e35037', '#09958d', '#155653', '#fff2c3', '#8d77d4']
 type EditorProps = {
+  aiBusy: boolean
   fresh: boolean
   model: Model
   run: (cmd: Command) => Promise<boolean>
@@ -278,6 +334,7 @@ type PanelProps = EditorProps & {
   setBefore: (b: boolean) => void
 }
 function Editor({
+  aiBusy,
   fresh,
   model,
   run,
@@ -292,7 +349,7 @@ function Editor({
 }: PanelProps) {
   const { id, name, draft, parts, bytes } = model
   const [tab, open] = useState('model')
-  const motion = tab === 'motion' || tab === 'sway' || tab === 'face'
+  const motion = tab === 'motion' || tab === 'sway' || tab === 'face' || tab === 'item'
   const [reason, openReason] = useState(fresh)
   const walking = useMemo(() => {
     const candidate = draft.walk ?? suggest(parts, draft.edits)
@@ -491,6 +548,7 @@ function Editor({
       {sending ? (
         <Send
           quadruped={!!walking?.quadruped}
+          onItem={() => open('item')}
           onFace={() => open('face')}
           onSway={() => open('sway')}
           onPart={(key) => {
@@ -505,12 +563,13 @@ function Editor({
         />
       ) : motion && walking ? (
         <Motion
+          focusItem={tab === 'item'}
           focusFace={tab === 'face'}
           focusSway={tab === 'sway'}
           key={JSON.stringify(draft.edits)}
           model={model}
           initial={walking}
-          direct={(request) => run({ op: 'direct', id, request })}
+          direct={aiBusy ? undefined : (request) => run({ op: 'direct', id, request })}
           saveFace={(face) => run({ op: 'face', id, face })}
           saveClips={(clips) => run({ op: 'clips', id, clips })}
           saveGesture={(gesture) => run({ op: 'gesture', id, gesture })}
@@ -745,7 +804,7 @@ function Editor({
                 ))}
               </div>
             ) : (
-              <div className="guide">
+              <div hidden={reason && !!model.creation} className="modelGuide">
                 끌어서 돌리기　·　휠로 확대　·　{group ? '한 번 더 눌러 부위 고르기' : '눌러서 부위 고르기'}
               </div>
             )}
@@ -790,9 +849,8 @@ function Editor({
                 <Ask
                   key={key}
                   part={(group ? groupName : value.label) || value.name}
-                  busy={busy}
+                  busy={aiBusy}
                   submit={(request) => run({ op: 'revise', id, key, request })}
-                  stop={() => void window.studio({ op: 'stop' })}
                 />
               </>
             ) : (

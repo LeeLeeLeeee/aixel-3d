@@ -86,7 +86,7 @@ export const command = z.union([
 
 export type Command = z.infer<typeof command>
 export interface Reply {
-  item?: { source: Source; bytes: Uint8Array }
+  item?: { source: Source; bytes: Uint8Array; handle?: string }
   library?: LibraryView
   model?: Model
   draft?: Draft

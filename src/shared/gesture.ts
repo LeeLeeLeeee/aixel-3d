@@ -152,6 +152,11 @@ export const clip = gesture.extend({
 })
 export type Clip = z.infer<typeof clip>
 export const clips = z.array(clip).refine((rows) => new Set(rows.map((c) => c.name.toLowerCase())).size === rows.length)
+// Only one set of idle/walk pictures can be the default in the game.
+export function pairGesture({ gesture, clips }: { gesture?: Gesture; clips?: Clip[] }) {
+  const actions = [gesture, ...(clips ?? [])]
+  return actions.find((g) => g?.item?.pair || g?.item?.carry) ?? actions.find((g) => g?.item) ?? gesture
+}
 export function custom(g?: Gesture): g is Clip {
   return !!g && 'keys' in g
 }

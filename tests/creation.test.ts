@@ -143,3 +143,24 @@ test('수정으로 눈이 사라지면 적용 전에 알리고 다시 짚거나 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('다른 모델을 편집하는 중 AI 결과가 와도 그 모델과 되돌리기 기록을 지킨다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'background-'))
+  const lib = new Library(dir, true)
+  try {
+    const { first, next } = created()
+    const a = lib.create(first)
+    const { id } = lib.create(first)
+    lib.change({ op: 'edit', id, key: 'Part_1', value: { label: '내 그림' } })
+    lib.finishRequest(a.id, () => lib.propose(a.id, 1, next))
+    const made = lib.finishRequest(undefined, () => lib.create(first))
+    expect(lib.model?.id).toBe(id)
+    expect(lib.model?.draft.edits.Part_1.label).toBe('내 그림')
+    expect(lib.change({ op: 'undo', id }).edits).toEqual({})
+    expect(lib.load(a.id).proposal?.target).toBe(1)
+    expect(lib.list().assets[0].id).toBe(made.id)
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
