@@ -100,6 +100,8 @@ function append(h: History, next: z.infer<typeof snapshot>) {
   h.cursor = h.steps.length - 1
 }
 
+const CURRENT_FORMAT = 15
+
 type Build = { design: Design; glb: Buffer; request: string }
 export class Library {
   private db: DatabaseSync
@@ -126,10 +128,10 @@ export class Library {
       this.db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')
       if (create)
         this.db.exec(
-          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=12; COMMIT'
+          `BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=${CURRENT_FORMAT}; COMMIT`
         )
       const format = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (typeof format !== 'number' || format < 2 || format > 15)
+      if (typeof format !== 'number' || format < 2 || format > CURRENT_FORMAT)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(

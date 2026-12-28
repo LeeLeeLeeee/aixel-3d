@@ -79,6 +79,7 @@ test('부위 편집과 형식 변경은 함께 저장하고, 되돌려도 기록
   const root = mkdtempSync(join(tmpdir(), 'track-'))
   let lib = new Library(root, true)
   const db = lib['db']
+  db.exec('PRAGMA user_version=12')
   const version = () => db.prepare('PRAGMA user_version').get()?.user_version
   try {
     const { id } = lib.create(created().first)

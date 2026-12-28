@@ -526,6 +526,7 @@ test('GLB의 앞도 게임 그림처럼 고른 앞 방향을 따른다', () => {
 test('손끝이 바뀌는 붙이기만 형식 15를 쓰고, 되돌리기와 판마다 손끝을 복원한다', () => {
   const root = mkdtempSync(join(tmpdir(), 'tips-'))
   let lib = new Library(root, true)
+  lib['db'].exec('PRAGMA user_version=12')
   const version = () => lib['db'].prepare('PRAGMA user_version').get()?.user_version
   try {
     const { id } = lib.create(created().first)
@@ -549,6 +550,29 @@ test('손끝이 바뀌는 붙이기만 형식 15를 쓰고, 되돌리기와 판�
     expect(lib.needsHandFormat(lamp)).toBe(false)
     expect(lib.change({ op: 'restore', id, version: 1 }).walk).toEqual(letter)
     expect(lib.change({ op: 'undo', id }).walk).toEqual(lamp)
+  } finally {
+    lib.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('새 보관함은 랜턴을 든 모델의 첫 걷기를 형식 확인 없이 저장한다', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lamp-'))
+  let lib = new Library(root, true)
+  try {
+    expect(lib['db'].prepare('PRAGMA user_version').get()?.user_version).toBe(15)
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'ElbowR', Part_2: 'Body', Part_3: 'Body' }
+    const ends = [3, 1, 2].map(i => ({ key: 'Part_' + i, point: new Vector3(0, i === 3 ? -1 : i, 0) }))
+    const lamp = linkParts(walk, ['Part_3'], 'ElbowR', ends)
+    expect(lamp.handTips).toEqual({ ElbowR: 'Part_1' })
+    expect(lib.needsHandFormat(lamp)).toBe(false)
+    expect(lib.change({ op: 'walk', id, walk: lamp }).walk).toEqual(lamp)
+    lib.close()
+    lib = new Library(root, false)
+    lib.load(id)
+    expect(lib.model?.draft.walk).toEqual(lamp)
   } finally {
     lib.close()
     rmSync(root, { recursive: true, force: true })
