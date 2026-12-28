@@ -38,7 +38,7 @@ export function HandPanel({ c, frame, change, hand, w, ends }: Pick<PoseProps, '
           </div>
         })}
       </div>
-      <small>흐린 점이나 붙여넣은 위치는 고정을 풀면 적용됩니다. 손 돌리기는 컷마다 바꿀 수 있어요.</small>
+      <small>흐린 점은 고정에 가려진 원래 위치예요. 구간 밖으로 잇는 움직임과 고정을 푼 뒤에 쓰여요. 손 돌리기는 컷마다 바꿀 수 있어요.</small>
     </>}
   </section>
 }

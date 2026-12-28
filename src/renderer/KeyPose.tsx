@@ -522,7 +522,7 @@ export function KeyTrack({
               aria-label={name}
               data-skipped={!times[k.frame] || undefined}
               data-held={!!held || undefined}
-              title={name + (held ? ' · 고정을 풀면 이 위치를 씁니다' : !times[k.frame] ? ' · 자세는 남고 재생·보내기에서 빠져요' : hollow ? ' · 일부 부위' : dim ? ' · 기본 자세' : '')}
+              title={name + (held ? ' · 고정에 가려진 위치. 구간 밖으로 잇는 움직임과 고정을 푼 뒤에 써요' : !times[k.frame] ? ' · 자세는 남고 재생·보내기에서 빠져요' : hollow ? ' · 일부 부위' : dim ? ' · 기본 자세' : '')}
               aria-pressed={k.frame === frame && (!id || id === row)}
               onPointerDown={(e) => {
                 select(id)

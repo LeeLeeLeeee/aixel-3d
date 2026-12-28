@@ -126,11 +126,16 @@ export function poseAt(w: Walk, c: Clip, frame: number) {
 // The pose to edit at this cut. Between two poses it keeps the lean that is on screen.
 export function editable(w: Walk, c: Clip, frame: number, grabbed?: Handle) {
   const key = samplePose(c, frame)
-  const shown = poseAt(w, c, frame).turn
+  const shown = poseAt(w, c, frame)
   const turn = { ...key.turn }
   for (const id of ['Body', 'Head'] as const)
-    if (shown[id] && (id === grabbed || key.move[id] || key.turn[id])) turn[id] = shown[id]
-  return { ...key, turn }
+    if (shown.turn[id] && (id === grabbed || key.move[id] || key.turn[id])) turn[id] = shown.turn[id]
+  if (!c.handHolds || w.quadruped) return { ...key, turn }
+  // A new pose here ends the easing around a hold, so it has to keep the hand where it is on screen.
+  // Inside the hold the authored position stays hidden.
+  const move = { ...key.move }
+  for (const hand of hands) if (!heldAt(c, hand, frame) && shown.move[hand]) move[hand] = shown.move[hand]
+  return { ...key, move, turn }
 }
 export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe) {
   const rest = (j: Joint) => new Vector3(...w.rest[j])

@@ -6,7 +6,7 @@ import { Library } from '../src/core/library'
 import { between, clip, gestureCuts, letter, newClip, standingKey, type Clip } from '../src/shared/gesture'
 import { delay, delayChanges, deletePose, easePose, putPose, rowKeys, samplePose } from '../src/shared/tracks'
 import { created, proposal } from './created'
-import { poseAt, setHold } from '../src/shared/solve'
+import { editable, poseAt, setHold } from '../src/shared/solve'
 
 function swing(): Clip {
   return {
@@ -167,6 +167,18 @@ test('손 위치 고정은 양옆 자세에 이어지고 풀면 늦춘 원래 �
   expect(point(19)?.[2]).toBeGreaterThan(0)
   expect(setHold(pinned, 'ElbowR')).toEqual(c)
   expect(clip.safeParse(setHold(c, 'ElbowR', { ...hold, last: 9 })).success).toBe(false)
+})
+
+test('고정 구간 앞뒤에서 다른 부위를 고쳐도 손은 보이던 자리에 남는다', () => {
+  const w = proposal()
+  const c = setHold({ ...newClip('공격'), follow: 0 }, 'ElbowR', { start: 10, last: 15, offset: [0, 0.1, 0.4] })
+  for (const frame of [9, 16]) {
+    const before = poseAt(w, c, frame).move.ElbowR
+    const key = editable(w, c, frame)
+    const next = putPose(c, undefined, { ...key, turn: { ...key.turn, Head: [0, 0.2, 0] } })
+    expect(poseAt(w, next, frame).move.ElbowR).toEqual(before)
+  }
+  expect(editable(w, c, 12).move.ElbowR).toBeUndefined()
 })
 
 test('컷은 보이는 위치를 복사하고, 빠르기와 동작 복제는 양손 고정 구간을 유지한다', () => {
