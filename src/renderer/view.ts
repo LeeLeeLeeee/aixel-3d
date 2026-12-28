@@ -398,6 +398,8 @@ export async function createView(
       outline.dispose()
       renderer.dispose()
       preview.dispose()
+      renderer.forceContextLoss()
+      preview.forceContextLoss()
     }
   }
 }

@@ -330,6 +330,44 @@ test('부위 숫자 입력과 드래그, 잠금과 숨김, 함께 선택과 되�
   }
 })
 
+test('모델과 미리보기를 여러 번 닫아도 WebGL 연결이 쌓이지 않는다', async ({}, info) => {
+  const root = info.outputPath('views')
+  mkdirSync(root, { recursive: true })
+  const lib = new Library(root, true)
+  try {
+    lib.create(created().first)
+  } finally {
+    lib.close()
+  }
+  const app = await electron.launch({ args: ['.', '--user-data-dir=' + info.outputPath('profile')] })
+  try {
+    const w = await app.firstWindow()
+    type Canvas = HTMLCanvasElement & { getContext(kind: string): { isContextLost(): boolean } }
+    const warnings: string[] = []
+    w.on('console', (m) => {
+      if (m.text().includes('Too many active WebGL contexts')) warnings.push(m.text())
+    })
+    await choose(app, root)
+    await w.getByRole('button', { name: '보관함 열기' }).click()
+    for (let i = 0; i < 20; i++) {
+      await w.locator('.asset').click()
+      await expect(w.getByRole('button', { name: 'GLB 저장', exact: true })).toBeEnabled()
+      const canvases = await w.locator('section canvas, .frame canvas').elementHandles()
+      expect(canvases).toHaveLength(2)
+      await w.getByRole('button', { name: '보관함', exact: true }).click()
+      await expect(w.locator('.asset')).toBeVisible()
+      for (const canvas of canvases) {
+        expect(await canvas.evaluate((c) => (c as Canvas).getContext('webgl2').isContextLost())).toBe(true)
+        await canvas.dispose()
+      }
+    }
+    await expect(w.locator('.asset img[src]')).toBeVisible()
+    expect(warnings).toEqual([])
+  } finally {
+    await app.close()
+  }
+})
+
 test('다리 없는 모델 · 통째로 뛰기, 컷 이동과 앞 방향 저장', async ({}, info) => {
   const root = info.outputPath('hop')
   mkdirSync(root, { recursive: true })
