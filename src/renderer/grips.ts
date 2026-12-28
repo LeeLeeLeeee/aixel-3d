@@ -1,6 +1,11 @@
 import * as T from 'three'
 
-export type Grips = { handle?: [number, number, number]; ends: { name: string; grip: [number, number, number] }[] }
+type Point = [number, number, number]
+export type Grips = {
+  handle?: Point
+  weapon?: { grip: Point; turn: Point }
+  ends: { name: string; grip: Point }[]
+}
 
 // The middle of the model where a plane cuts it. The end of a cane or a sickle is off the centre line.
 function section(model: T.Object3D, axis: number, at: number) {
@@ -22,7 +27,25 @@ function section(model: T.Object3D, axis: number, at: number) {
     }
   })
   const centre = box.isEmpty() ? new T.Vector3() : box.getCenter(new T.Vector3())
-  return centre.setComponent(axis, at)
+  const width = Math.max(...box.getSize(new T.Vector3()).toArray())
+  return { centre: centre.setComponent(axis, at), width }
+}
+
+// Use two cuts near the same end. A pointy tip or a gap between pieces isn't a handle.
+function weaponGrip(model: T.Object3D, axis: number, ends: ReturnType<typeof section>[]) {
+  const inner = [-0.24, 0.24].map((at) => section(model, axis, at))
+  for (const i of [0, 1]) {
+    const end = ends[i],
+      shaft = inner[i]
+    const width = Math.max(end.width, shaft.width)
+    if (!end.width || !shaft.width || width > 0.22 || Math.min(end.width, shaft.width) < width * 0.65)
+      continue
+    if (Math.max(ends[1 - i].width, inner[1 - i].width) < width * 1.6) continue
+    const along = shaft.centre.clone().sub(end.centre).normalize()
+    const forward = new T.Vector3(0.22, 0.72, 0.66).normalize()
+    const turn = new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(along, forward))
+    return { grip: end.centre.toArray(), turn: [turn.x, turn.y, turn.z] as Point }
+  }
 }
 
 export function measureGrips(model: T.Object3D, handle?: T.Object3D): Grips {
@@ -36,12 +59,13 @@ export function measureGrips(model: T.Object3D, handle?: T.Object3D): Grips {
     ['아래쪽', '위쪽'],
     ['뒤쪽', '앞쪽']
   ][axis]
+  const cuts = [-0.36, 0.36].map((at) => section(model, axis, at))
   const ends = long
     ? labels.map((label, i) => {
-        const v = section(model, axis, i ? 0.36 : -0.36)
+        const v = cuts[i].centre
         const named = grip && v.getComponent(axis) * grip.getComponent(axis) > 0.04
         return { name: label + (named ? ' 손잡이' : ' 끝'), grip: (named ? grip! : v).toArray() }
       })
     : []
-  return { handle: grip?.toArray(), ends }
+  return { handle: grip?.toArray(), ends, weapon: weaponGrip(model, axis, cuts) }
 }

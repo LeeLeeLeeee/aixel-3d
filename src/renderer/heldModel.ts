@@ -8,9 +8,9 @@ type Held = NonNullable<Reply['item']>
 import { measureGrips, type Grips } from './grips'
 export type { Grips } from './grips'
 
-export async function initialGrip(item: Held) {
+export async function initialGrips(item: Held) {
   const { model, handle } = await normalized(item)
-  const grip = measureGrips(model, handle).handle
+  const grip = measureGrips(model, handle)
   dispose(model)
   return grip
 }

@@ -9,7 +9,7 @@ import {
   type Item,
   type Source
 } from '../shared/gesture'
-import { initialGrip, type Grips } from './heldModel'
+import { initialGrips, type Grips } from './heldModel'
 import type { Asset } from '../shared/studio'
 import type { performancePose } from './gesture'
 
@@ -49,6 +49,16 @@ function defaultItem(source: Source, grip?: Item['grip']): Item {
     distance: 1.45
   }
 }
+function equipped(source: Source | undefined, grips: Grips | undefined, weapon: boolean, paired: boolean): Item {
+  const base = source ? defaultItem(source, grips?.handle) : { ...letter, hand: 'left' as const }
+  if (!weapon) return base
+  return {
+    ...base,
+    ...(grips?.weapon && { ...grips.weapon, size: 1.4 }),
+    hand: 'right', start: 0, release: 23, tail: 0, carry: paired
+  }
+}
+
 export function useChangedSource(source?: Source) {
   const [latest, setLatest] = useState<Source>()
   useEffect(() => {
@@ -80,6 +90,7 @@ export function ItemPanel({
   rotation,
   rotate,
   four,
+  attack,
   grips,
   busy,
   paired,
@@ -89,11 +100,19 @@ export function ItemPanel({
   refresh?: () => void
   id: number
   four: boolean
+  attack: boolean
   busy: boolean
   grips?: Grips
   paired: boolean
   names: string[]
 } & Panel) {
+  const [asWeapon, setWeapon] = useState(attack)
+  const weapon = item ? item.start === 0 && item.release === 23 : asWeapon
+  function mode(next: boolean) {
+    if (next === weapon) return
+    setWeapon(next)
+    if (item) change(equipped(item.source, grips, next, paired), true)
+  }
   const [assets, setAssets] = useState<Asset[]>([])
   const [error, show] = useState('')
   useEffect(() => {
@@ -105,18 +124,18 @@ export function ItemPanel({
   async function choose(next: string) {
     show('')
     rotation(false)
-    if (next === 'base') return change({ ...letter, hand: 'left' }, true)
+    if (next === 'base') return change(equipped(undefined, undefined, weapon, paired), true)
     const result = await window.studio({ op: 'item', id: Number(next) })
     if (!result.item) return show(result.error || '물건을 열지 못했습니다.')
     try {
-      const grip = result.item.handle ? await initialGrip(result.item) : undefined
-      change(defaultItem(result.item.source, grip), true)
+      const measured = weapon || result.item.handle ? await initialGrips(result.item) : undefined
+      change(equipped(result.item.source, measured, weapon, paired), true)
     } catch {
       show('물건을 열지 못했습니다.')
     }
   }
   const hand = item?.hand
-  const initial = item?.source ? defaultItem(item.source, grips?.handle) : letter
+  const initial = equipped(item?.source, grips, weapon, paired)
   function positioned(hand: Item['hand']): Partial<Item> {
     if (hand === 'mouth' || hand === 'neck')
       return { hand, grip: [0, 0.47, hand === 'neck' ? -0.45 : -0.04], turn: [0, 0, 0] }
@@ -134,6 +153,11 @@ export function ItemPanel({
         {refresh && <button onClick={refresh}>새 모습으로 바꾸기</button>}
         {item && <button onClick={() => change(null, true)}>빼기</button>}
       </div>
+      <div className="split">
+        <button aria-pressed={weapon} onClick={() => mode(true)}>무기로 쥐기</button>
+        <button aria-pressed={!weapon} onClick={() => mode(false)}>건네거나 던지기</button>
+      </div>
+      {weapon && !paired && <small>다른 동작에 걷기와 대기 물건이 있어 이 동작에서만 들어요.</small>}
       <select
         aria-label="들 물건"
         className="selectThing"
@@ -151,6 +175,9 @@ export function ItemPanel({
         ))}
       </select>
       {error && <small role="alert">{error}</small>}
+      {weapon && item && (!item.source || (grips && !grips.weapon)) && (
+        <small>손잡이를 찾지 못해 기본 자리에 뒀어요. 그림에서 잡는 점을 옮겨 보세요.</small>
+      )}
       {item && (
         <>
           <div className="split">
@@ -215,6 +242,7 @@ export function ItemPanel({
             />
             <small>{Math.round((item.size / initial.size) * 100)}%</small>
           </label>
+          {weapon ? <small>첫 컷부터 마지막 컷까지 쥐어요.</small> : <>
           <div className="head">
             <h2>놓은 뒤</h2>
           </div>
@@ -230,6 +258,7 @@ export function ItemPanel({
               앞으로 건넴
             </button>
           </div>
+          </>}
           {paired && (
             <label>
               <input

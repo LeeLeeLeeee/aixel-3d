@@ -1095,6 +1095,8 @@ export function Motion({
               />
             ) : panel === 'item' ? (
               <ItemPanel
+                key={selected?.origin ?? selected?.name ?? title}
+                attack={selected?.strike !== undefined}
                 four={!!w.quadruped}
                 grips={grips}
                 busy={!direct}
