@@ -37,6 +37,35 @@ test('여러 부위를 마지막 부위 기준으로 돌리고 늘린 뒤 한 �
   }
 })
 
+test('기준과 다르게 돌아간 부위도 기준이 늘어난 방향으로 늘린다', () => {
+  const model = structuredClone({ parts: [], draft: { edits: {} } }) as unknown as Parameters<typeof together>[0]
+  model.draft.edits = {
+    Part_1: { pose: { at: [0, 0, 0], size: [1, 1, 1], turn: [0, 0, 0] } },
+    Part_2: { pose: { at: [1, 0, 0], size: [1, 1, 1], turn: [0, 0, 90] } }
+  }
+  const { size } = together(model, 'Part_1', ['Part_2'], {
+    pose: { at: [0, 0, 0], size: [2, 1, 1], turn: [0, 0, 0] }
+  }).Part_2.pose!
+  expect(size.map((n) => +n.toFixed(6))).toEqual([1, 2, 1])
+})
+
+test('잠근 부위가 바뀌는 판 불러오기는 막고 되돌리기는 그대로 한다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'locked-'))
+  const lib = new Library(dir, true)
+  try {
+    const { first } = created()
+    const { id } = lib.create(first)
+    lib.change({ op: 'edit', id, key: 'Part_1', value: { color: '#123456' } })
+    const locked = ['Part_1']
+    expect(() => lib.change({ op: 'restore', id, version: 0, locked })).toThrow('잠근 부위')
+    expect(lib.load(id).draft.edits.Part_1.color).toBe('#123456')
+    expect(lib.change({ op: 'undo', id }).edits).toEqual({})
+  } finally {
+    lib.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('보관함 그림은 다른 모델을 열거나 제안을 적용하지 않고 현재 작업본을 따라간다', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gallery-'))
   const lib = new Library(dir, true)

@@ -463,6 +463,19 @@ export class Library {
     return this.load(id)
   }
 
+  private checkLocked(keys: string[], h: History) {
+    const { model } = this.active!
+    const { build, edits } = h.steps[h.cursor]
+    const parts = build === model.draft.build ? model.parts : this.built(model.id, model.name, h).parts
+    const shape = (list: Model['parts'], key: string) => list.find((p) => p.key === key)?.shape
+    const changed = keys.some(
+      (key) =>
+        !isDeepStrictEqual(edits[key], model.draft.edits[key]) ||
+        !isDeepStrictEqual(shape(parts, key), shape(model.parts, key))
+    )
+    if (changed) throw new Error('이 판을 불러오면 잠근 부위가 바뀝니다. 잠금을 풀고 다시 해 주세요.')
+  }
+
   change(cmd: Mutation) {
     if (this.model?.proposal) throw new Error('먼저 고친 모습을 적용하거나 버려 주세요.')
     if (!this.active || this.active.model.id !== cmd.id) throw new Error('모델을 다시 열어 주세요.')
@@ -475,6 +488,7 @@ export class Library {
       if (!next) throw new Error('해당 판을 찾을 수 없습니다.')
       append(h, next)
     }
+    if ('locked' in cmd && cmd.locked) this.checkLocked(cmd.locked, h)
     if (cmd.op === 'walk') {
       if (!this.active.model.creation) throw new Error('앱에서 만든 캐릭터를 고르세요.')
       const { rig, motions, ...step } = h.steps[h.cursor]

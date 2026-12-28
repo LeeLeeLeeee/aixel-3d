@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Pose } from '../shared/shapes'
 
 const fields = [
@@ -17,6 +17,13 @@ type Props = {
 export function Coordinates({ pose, disabled, preview, save }: Props) {
   const [typing, type] = useState<{ name: string; text: string }>()
   const drag = useRef<{ x: number; start: number; next?: Pose }>(null)
+  // Saving makes the editor inert, which drops the focus Tab just moved.
+  const resume = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!resume.current || resume.current.closest('[inert]')) return
+    resume.current.focus()
+    resume.current = null
+  })
   return (
     <div className="coordinates">
       {fields.map(([field, label, min, max, step]) => (
@@ -76,9 +83,12 @@ export function Coordinates({ pose, disabled, preview, save }: Props) {
                   value={text ?? +value.toFixed(4)}
                   onFocus={(e) => e.target.select()}
                   onChange={(e) => type({ name, text: e.target.value })}
-                  onBlur={() => {
+                  onBlur={(e) => {
                     type(undefined)
-                    if (valid && Number(text) !== value) save(changed(Number(text)))
+                    if (!valid || Number(text) === value) return
+                    const next = e.relatedTarget
+                    if (next instanceof HTMLInputElement && next.closest('.coordinates')) resume.current = next
+                    save(changed(Number(text)))
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') {

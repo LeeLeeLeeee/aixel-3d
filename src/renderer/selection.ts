@@ -31,7 +31,12 @@ export function together(model: Model, key: string, others: string[], change: Ch
       .add(new Vector3(...next.at))
       .clampScalar(-20, 20)
       .toArray()
-    const size = new Vector3(...part.size).multiply(ratio).clampScalar(0.001, 20).toArray()
+    // Stretch each of the part's own axes by how much the pivot stretches that direction.
+    const own = inverse.clone().multiply(rotation(part))
+    const [x, y, z] = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map((axis) =>
+      axis.applyQuaternion(own).multiply(ratio).length()
+    )
+    const size = new Vector3(...part.size).multiply(new Vector3(x, y, z)).clampScalar(0.001, 20).toArray()
     let turn = part.turn
     if (rotating) {
       const { x, y, z } = new Euler().setFromQuaternion(rotation(part).premultiply(delta))
