@@ -1,3 +1,4 @@
+import { Coordinates } from './Coordinates'
 import { Gallery } from './Gallery'
 import { GamePreview } from './GamePreview'
 import type { Game } from '../shared/pictures'
@@ -7,7 +8,7 @@ import { APP_NAME } from '../shared/name'
 import { type Command, type Change, type LibraryView, type Model, type Run } from '../shared/studio'
 import { Ask, Elapsed } from './Ask'
 import { PartName } from './PartName'
-import { family } from '../shared/shapes'
+import { family, type Pose } from '../shared/shapes'
 import type { Inspection } from './inspect'
 import { createView, type CameraState, type Mode } from './view'
 import { ToolIcon as Icon } from './common/ToolIcon'
@@ -391,6 +392,7 @@ function Editor({
     if (next?.shape && root !== next) return choose(next.key, true)
     choose(k)
   }
+  const [dragged, setDragged] = useState<Pose>()
   const [preview, setPreview] = useState<Change>()
   const part = parts.find((p) => p.key === key)
   const value = part && { ...part, ...draft.edits[key], ...preview }
@@ -424,7 +426,10 @@ function Editor({
       key,
       group ? choices.map((p) => p.key) : part ? [key] : [],
       locked || group || asking ? null : mode,
-      (pose) => edit({ pose })
+      (pose, done) => {
+        setDragged(done ? undefined : pose)
+        if (done) edit({ pose })
+      }
     )
   }, [view, draft, key, group, preview, mode, locked, asking, pending])
   useEffect(() => {
@@ -448,7 +453,10 @@ function Editor({
   // Dragging back to the starting value fires no change event.
   useEffect(() => setPreview(undefined), [key])
   function edit(value: Change) {
-    void run({ op: 'edit', id, key, value }).finally(() => setPreview(undefined))
+    writing.current = run({ op: 'edit', id, key, value }).finally(() => {
+      writing.current = null
+      setPreview(undefined)
+    })
   }
   useEffect(() => {
     const range = rough.current,
@@ -461,11 +469,11 @@ function Editor({
       picker.onchange = null
     }
   })
-  const rename = useRef<Promise<boolean> | null>(null)
+  const writing = useRef<Promise<boolean> | null>(null)
   async function save() {
     // Let the click finish before blur makes the editor inert.
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
-    if (rename.current && !(await rename.current)) return
+    if (writing.current && !(await writing.current)) return
     await run({ op: 'save', id })
   }
   const editable = !locked && !group && !!part?.shape
@@ -839,29 +847,18 @@ function Editor({
                       <PartName
                         key={key + ':' + value.label}
                         name={value.label || value.name}
-                        rename={(label) => {
-                          rename.current = run({ op: 'edit', id, key, value: { label } }).finally(() => {
-                            rename.current = null
-                          })
-                        }}
+                        rename={(label) => edit({ label })}
                       />
                     ))}
                 </div>
                 {pose && (
-                  <div className="coordinates">
-                    {(['at', 'turn', 'size'] as const).map((field, i) => (
-                      <div key={field}>
-                        <small>{['위치', '회전', '크기'][i]}</small>
-                        {pose[field].map((v, axis) => (
-                          <span key={axis}>
-                            <small>{'XYZ'[axis]}</small>
-                            {Number(v.toFixed(3))}
-                            {i === 1 && '°'}
-                          </span>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
+                  <Coordinates
+                    key={key}
+                    pose={dragged ?? pose}
+                    disabled={!editable}
+                    preview={(pose) => setPreview(pose && { pose })}
+                    save={(pose) => edit({ pose })}
+                  />
                 )}
                 {part && !group && (
                   <small title={names(contacts)}>

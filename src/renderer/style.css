@@ -515,13 +515,36 @@ small[role='alert'] {
   line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
-.coordinates span {
+.coordinates label {
   display: flex;
-  justify-content: space-between;
-  padding-right: 5px;
+  align-items: center;
+  cursor: ew-resize;
+  padding-left: 6px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 4px;
 }
-.coordinates span small {
+.coordinates label:hover,
+.coordinates label:focus-within {
+  border-color: var(--border);
+}
+.coordinates label:has([aria-invalid='true']) {
+  border-color: var(--accent);
+}
+.coordinates label small {
   font-size: 11px;
+}
+.coordinates input {
+  width: 0;
+  border: none;
+  height: 26px;
+  padding: 0 5px 0 1px;
+  text-align: right;
+  cursor: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.coordinates input:focus {
+  cursor: text;
 }
 .material {
   gap: 12px;

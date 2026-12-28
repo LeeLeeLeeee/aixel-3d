@@ -163,13 +163,14 @@ export async function createView(
   if (handles) overlay.add(handles.getHelper())
   handles?.setSize(0.62)
   handles?.setColors(0xff7078, 0x6eda93, 0x79abff, 0xffc89e)
-  let commit: ((pose: Pose) => void) | undefined
+  let transform: ((pose: Pose, done: boolean) => void) | undefined
   let moved = false
   handles?.addEventListener('objectChange', () => {
     const obj = handles.object!
     obj.position.clampScalar(-20, 20)
     obj.scale.clampScalar(0.001, 20)
     moved = true
+    transform?.(currentPose(obj), false)
     draw()
     preview.render(scene, example)
   })
@@ -177,10 +178,13 @@ export async function createView(
     const obj = handles.object!
     if (!moved) return
     moved = false
+    transform?.(currentPose(obj), true)
+  })
+  function currentPose(obj: T.Object3D): Pose {
     const { x, y, z } = obj.rotation
     const deg = T.MathUtils.radToDeg
-    commit?.({ at: obj.position.toArray(), size: obj.scale.toArray(), turn: [deg(x), deg(y), deg(z)] })
-  })
+    return { at: obj.position.toArray(), size: obj.scale.toArray(), turn: [deg(x), deg(y), deg(z)] }
+  }
   let { angle, elevation, zoom, focus } = state
   let highlighted = new Set<T.Mesh>()
   let marks: { meshes: Set<T.Mesh>; color: string }[] = []
@@ -357,8 +361,8 @@ export async function createView(
       zoom = motionFrame?.zoom ?? 1
       draw()
     },
-    update(edits: Edits, selected: string, group: string[], mode: Mode | null, save: (pose: Pose) => void) {
-      commit = save
+    update(edits: Edits, selected: string, group: string[], mode: Mode | null, save: (pose: Pose, done: boolean) => void) {
+      transform = save
       const target = objects.get(selected)
       if (handles && target && mode) {
         handles.setMode(mode)

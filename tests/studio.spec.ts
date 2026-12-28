@@ -238,6 +238,59 @@ test('만든 모델 · 묶음과 부위 선택, 표면 바꾸기, 다시 연 제
   }
 })
 
+test('부위 숫자 입력과 드래그, 실행 취소와 다시 열기', async ({}, info) => {
+  const root = info.outputPath('parts')
+  mkdirSync(root, { recursive: true })
+  const lib = new Library(root, true)
+  try {
+    lib.create(created().first)
+  } finally {
+    lib.close()
+  }
+  const app = await electron.launch({ args: ['.', '--user-data-dir=' + info.outputPath('profile')] })
+  try {
+    const w = await app.firstWindow()
+    const btn = (name: string) => w.getByRole('button', { name, exact: true })
+    const open = async () => {
+      await w.locator('.asset').click()
+      await btn('머리').click()
+      await btn('얼굴').click()
+    }
+    await choose(app, root)
+    await btn('보관함 열기').click()
+    await open()
+    const x = w.getByLabel('위치 X')
+    const y = w.getByLabel('회전 Y')
+    const z = w.getByLabel('크기 Z')
+    await x.click()
+    await w.keyboard.type('-0.12')
+    await w.keyboard.press('Enter')
+    await expect(x).toHaveValue('-0.12')
+    await y.fill('45')
+    await y.press('Enter')
+    await expect(y).toHaveValue('45')
+    await z.fill('-2')
+    await z.press('Enter')
+    await expect(z).toHaveValue('1')
+    const bounds = (await z.boundingBox())!
+    await w.mouse.move(bounds.x + 10, bounds.y + 10)
+    await w.mouse.down()
+    await w.mouse.move(bounds.x + 60, bounds.y + 10, { steps: 4 })
+    await expect(z).toHaveValue('1.05')
+    await w.mouse.up()
+    await btn('되돌리기').click()
+    await expect(z).toHaveValue('1')
+    await btn('다시 하기').click()
+    await btn('보관함').click()
+    await open()
+    await expect(x).toHaveValue('-0.12')
+    await expect(y).toHaveValue('45')
+    await expect(z).toHaveValue('1.05')
+  } finally {
+    await app.close()
+  }
+})
+
 test('다리 없는 모델 · 통째로 뛰기, 컷 이동과 앞 방향 저장', async ({}, info) => {
   const root = info.outputPath('hop')
   mkdirSync(root, { recursive: true })
