@@ -146,13 +146,24 @@ export function newClip(name: string): Clip {
 export function setKey(c: Clip, k: Keyframe, old = k.frame): Clip {
   return { ...c, keys: [...c.keys.filter((v) => v.frame !== old), k].sort((a, b) => a.frame - b.frame) }
 }
-export function between(keys: Keyframe[], frame: number): Keyframe {
+function span(keys: Keyframe[], frame: number) {
   const right = keys.findIndex((k) => k.frame >= frame)
   const b = keys[right]
-  if (!right || b.frame === frame) return b
+  if (!right || b.frame === frame) return { a: b, b, f: 1 }
   const a = keys[right - 1],
     t = (frame - a.frame) / (b.frame - a.frame)
   const f = a.ease === 'smooth' ? t * t * (3 - 2 * t) : a.ease === 'quick' ? t * (2 - t) : a.ease === 'slow' ? t * t : t
+  return { a, b, f }
+}
+// How much of this cut comes from poses that set the part directly.
+export function authored(keys: Keyframe[], frame: number, id: Handle) {
+  const { a, b, f } = span(keys, frame)
+  const set = (k: Keyframe) => (k.move[id] || k.turn[id] ? 1 : 0)
+  return set(a) === set(b) ? set(b) : set(a) * (1 - f) + set(b) * f
+}
+export function between(keys: Keyframe[], frame: number): Keyframe {
+  const { a, b, f } = span(keys, frame)
+  if (a === b) return b
   const result = standingKey(frame)
   result.ease = a.ease
   for (const field of ['move', 'turn'] as const)

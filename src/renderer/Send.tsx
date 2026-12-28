@@ -49,6 +49,9 @@ export function Send(props: SendProps) {
   const [index, choose] = useState(0)
   useEffect(() => {
     let closed = false
+    // Undo can also switch the kind. Do not start the other screen from these settings.
+    load([])
+    choose(0)
     window.studio({ op: 'games', id: props.model.id, character }).then((r) => {
       if (closed) return
       if (!r.games) return report(r.error || '게임 설정을 읽지 못했습니다.')
@@ -73,13 +76,7 @@ export function Send(props: SendProps) {
         <select
           aria-label="보낼 종류"
           value={prop ? 'prop' : 'character'}
-          onChange={(e) => {
-            if (props.model.prop) {
-              load([])
-              choose(0)
-            }
-            asProp(e.target.value === 'prop')
-          }}
+          onChange={(e) => asProp(e.target.value === 'prop')}
         >
           <option value="character" disabled={!props.model.draft.walk}>
             {props.model.draft.walk ? '캐릭터' : '캐릭터 · 걷기 필요'}

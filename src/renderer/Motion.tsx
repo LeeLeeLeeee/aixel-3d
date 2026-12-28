@@ -1,4 +1,4 @@
-import { solve, poseAt } from './solve'
+import { editable, solve, poseAt } from './solve'
 import { useEffect, useRef, useState } from 'react'
 import { GridHelper, Vector3, MathUtils } from 'three'
 import { createView, dispose } from './view'
@@ -20,7 +20,7 @@ import {
   type Gesture
 } from '../shared/gesture'
 import { performancePose } from './gesture'
-import { custom, extraName, newClip, between, setKey, type Clip } from '../shared/gesture'
+import { custom, extraName, newClip, setKey, type Clip } from '../shared/gesture'
 import { PosePins, PosePanel, KeyTrack, type Controls } from './KeyPose'
 import './motion.css'
 
@@ -883,9 +883,11 @@ export function Motion({ model, initial, save, saveFace, saveClips, saveGesture,
                   start={item.start}
                   last={item.release}
                   tail={item.tail}
-                  change={(start, release, tail, finish) =>
+                  change={(from, release, tail, finish) => {
+                    // Letting go of the default pair here would swap which set the game calls 대기 and 걷기.
+                    const start = item.carry && item.pair ? 0 : from
                     changeItem({ ...item, start, release, tail, ...(start && item.carry && { carry: false }) }, finish)
-                  }
+                  }}
                 />
               ) : (
                 <div className="track">
@@ -958,7 +960,7 @@ export function Motion({ model, initial, save, saveFace, saveClips, saveGesture,
             <div className="insert">
               <button
                 disabled={clip.keys.some((k) => k.frame === frame)}
-                onClick={() => applyGesture(setKey(clip, between(clip.keys, frame)), true)}
+                onClick={() => applyGesture(setKey(clip, editable(w, clip, frame)), true)}
               >
                 ＋ 이 컷에 자세 넣기
               </button>

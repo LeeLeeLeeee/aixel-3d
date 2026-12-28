@@ -1,6 +1,6 @@
 import { Box3, Euler, Matrix4, Quaternion, Vector3, type Mesh } from 'three'
 import type { Joint, Walk } from '../shared/walk'
-import { between, type Clip, type Handle, type Keyframe } from '../shared/gesture'
+import { authored, between, type Clip, type Handle, type Keyframe } from '../shared/gesture'
 
 const limbs = [
   ['ArmL', 'ElbowL'],
@@ -29,14 +29,36 @@ export function poseAt(w: Walk, c: Clip, frame: number) {
   const key = between(c.keys, frame)
   if (!c.follow || w.quadruped) return key
   const turn = { ...key.turn }
-  function lean(delay: number) {
-    const { move } = between(c.keys, Math.max(0, frame - delay))
-    const height = Math.max(0.01, Math.abs(w.rest.Body[1]))
+  const height = Math.max(0.01, Math.abs(w.rest.Body[1]))
+  function raised(at: number) {
+    const { move } = between(c.keys, at)
     const lift = (h: Handle) => Math.min(1, Math.max(0, (move[h]?.[1] ?? 0) / height))
-    return (((lift('ElbowR') - lift('ElbowL')) * c.follow) / 100) * Math.min(1, (23 - frame) / delay)
+    return ((lift('ElbowR') - lift('ElbowL')) * c.follow) / 100
   }
-  if (!key.move.Body && !turn.Body) turn.Body = [0, 0, 0.17 * lean(1)]
-  if (!key.move.Head && !turn.Head) turn.Head = [0, 0, -0.31 * lean(2)]
+  // Catch up with the hands by the last cut, wherever they end.
+  function lean(delay: number) {
+    const lag = Math.min(1, (23 - frame) / delay)
+    return raised(Math.max(0, frame - delay)) * lag + raised(23) * (1 - lag)
+  }
+  for (const [id, delay, amount] of [
+    ['Body', 1, 0.17],
+    ['Head', 2, -0.31]
+  ] as const) {
+    // An authored pose wins at its own cut. Fade towards it instead of dropping the lean in one cut.
+    const own = authored(c.keys, frame, id)
+    if (own === 1) continue
+    const [x, y, z] = turn[id] ?? [0, 0, 0]
+    turn[id] = [x, y, z + amount * lean(delay) * (1 - own)]
+  }
+  return { ...key, turn }
+}
+// The pose to edit or copy at this cut. Between two poses it keeps the lean that is on screen.
+export function editable(w: Walk, c: Clip, frame: number, grabbed?: Handle) {
+  const key = between(c.keys, frame)
+  const shown = poseAt(w, c, frame).turn
+  const turn = { ...key.turn }
+  for (const id of ['Body', 'Head'] as const)
+    if (shown[id] && (id === grabbed || key.move[id] || key.turn[id])) turn[id] = shown[id]
   return { ...key, turn }
 }
 export function solve(w: Walk, ends: ReturnType<typeof endpoints>, key: Keyframe) {

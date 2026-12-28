@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { MathUtils, Vector3, type OrthographicCamera } from 'three'
 import {
-  between,
   repeatPair,
   eases,
   handles,
@@ -12,7 +11,7 @@ import {
   type Handle
 } from '../shared/gesture'
 import type { Walk } from '../shared/walk'
-import { foot, poseAt, solve, type endpoints } from './solve'
+import { editable, foot, poseAt, solve, type endpoints } from './solve'
 import { dragValue } from './Item'
 
 export type Controls = { id: Handle; rotate: boolean; jump: boolean }
@@ -43,7 +42,6 @@ export function PosePins({
   ends
 }: Select & PoseProps & { camera: OrthographicCamera; ends: ReturnType<typeof endpoints> }) {
   const layer = useRef<HTMLDivElement>(null)
-  const key = between(c.keys, frame)
   const actual = poseAt(w, c, frame)
   const { points } = solve(w, ends, actual)
   useEffect(() => {
@@ -74,6 +72,7 @@ export function PosePins({
           aria-pressed={controls.id === id}
           onPointerDown={(e) => {
             update({ ...controls, id })
+            const key = editable(w, c, frame, id)
             const el = layer.current!,
               p = points[id]!.clone().project(camera)
             const width = el.clientWidth,
@@ -139,7 +138,7 @@ export function PosePanel({
 }: PoseProps & Select & { preview: (c?: Clip, frame?: number) => void; remove: () => void }) {
   const [copy, save] = useState<Keyframe>()
   const [confirm, ask] = useState(false)
-  const key = between(c.keys, frame)
+  const key = editable(w, c, frame)
   const i = Math.max(
     0,
     c.keys.findLastIndex((k) => k.frame <= frame)
@@ -170,7 +169,7 @@ export function PosePanel({
         <h2>
           {frame + 1}컷 · {label(w, controls.id)}
         </h2>
-        <button onClick={() => change(setKey(c, standingKey(frame)), true)}>처음 자세로</button>
+        <button onClick={() => change(setKey(c, { ...standingKey(frame), ease: key.ease }), true)}>처음 자세로</button>
       </div>
       <div className="split">
         {['옮기기', '돌리기'].map((n, i) => (

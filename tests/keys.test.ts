@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { BoxGeometry, Mesh } from 'three'
-import { between, clip, clips, newClip, repeatPair, setKey, standingKey } from '../src/shared/gesture'
-import { poseAt, solve } from '../src/renderer/solve'
+import { between, clip, clips, newClip, repeatPair, setKey, standingKey, type Keyframe } from '../src/shared/gesture'
+import { editable, poseAt, solve } from '../src/renderer/solve'
 import { rig } from '../src/renderer/pose'
 import { proposal } from './created'
 
@@ -63,4 +63,45 @@ test('5컷에 옷자락 아래서 올라온 앞코를 짚고, 양발이 뜨면 �
   expect(issues.filter((i) => i.frame === 7)).toMatchObject([{ jump: true, text: '뛰는 중' }])
   expect(issues.filter((i) => i.frame === 8)).toMatchObject([{ text: '왼발 뜸' }])
   expect(issues.filter((i) => i.frame === 9)).toMatchObject([{ text: '오른발 바닥 아래' }])
+})
+
+test('몸과 머리를 한 컷에서만 정해도 기울기가 끊기지 않고, 잡은 자세는 보이던 그대로다', () => {
+  const w = proposal()
+  const up = { ElbowR: [0, 1, 0] as [number, number, number] }
+  const own: Keyframe = { ...standingKey(15), move: up, turn: { Body: [0.05, 0, 0], Head: [0.2, 0, 0] } }
+  const c = setKey(setKey(newClip('인사'), { ...standingKey(7), move: up }), own)
+  const turns = Array.from({ length: 24 }, (_, f) => poseAt(w, c, f).turn)
+  for (const id of ['Body', 'Head'] as const)
+    for (let f = 1; f < 24; f++)
+      expect(Math.abs((turns[f][id]?.[2] ?? 0) - (turns[f - 1][id]?.[2] ?? 0))).toBeLessThan(0.1)
+  expect(turns[15]).toEqual(own.turn)
+  // Inserting or grabbing between the two keeps the picture of that cut.
+  expect(poseAt(w, setKey(c, editable(w, c, 11)), 11).turn).toEqual(turns[11])
+  expect(editable(w, c, 7).turn.Head).toBeUndefined()
+  expect(editable(w, c, 7, 'Head').turn.Head).toEqual(turns[7].Head)
+  const held = { ...c, keys: [0, 23].map((frame) => ({ ...standingKey(frame), move: up })) }
+  expect(poseAt(w, held, 23).turn).toEqual(poseAt(w, held, 12).turn)
+})
+
+test('발을 둔 채 몸만 떠서 장화가 옷에서 빠지면 짚는다', () => {
+  const w = proposal()
+  w.links = { coat: 'Hem', left: 'KneeL', right: 'KneeR' }
+  const box = (name: string, size: [number, number, number], x: number, y: number) => {
+    const m = new Mesh(new BoxGeometry(...size))
+    m.name = name
+    m.position.set(x, y, 0)
+    m.updateMatrixWorld()
+    return m
+  }
+  const meshes = [box('coat', [1, 1, 0.6], 0, 0.9), box('left', [0.2, 0.5, 0.2], -0.2, 0.25), box('right', [0.2, 0.5, 0.2], 0.2, 0.25)]
+  const issues = rig(meshes).check(w, false, (f) => {
+    const m = solve(w, [], standingKey(0)).matrices
+    if (f === 5) m.Body.makeTranslation(0, 0.05, 0)
+    if (f === 6) m.Body.makeTranslation(0, 0.3, 0)
+    return m
+  })
+  expect(issues.map((i) => [i.frame, i.text])).toEqual([
+    [6, '왼발 떨어짐'],
+    [6, '오른발 떨어짐']
+  ])
 })

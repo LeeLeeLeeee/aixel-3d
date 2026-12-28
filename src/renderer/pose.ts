@@ -102,12 +102,25 @@ export function rig(meshes: Mesh[]) {
     }
     const margin = Math.abs(w.rest.Body[1]) * 0.005
     const issues: Issue[] = []
+    const largest = (list: typeof parts) =>
+      list
+        .map((p) => ({ joint: w.links[p.mesh.name], box: new Box3().setFromPoints(p.rest) }))
+        .sort((a, b) => b.box.getSize(body).length() - a.box.getSize(point).length())[0]
     const feet = (w.quadruped ? paws : [paws[0], paws[2]]).map(({ upper, lower, name }, i) => {
       const pieces = parts.filter(({ mesh }) => w.links[mesh.name] === upper || w.links[mesh.name] === lower)
       const label = w.quadruped ? name : name.replace('뒷', '')
       if (!pieces.length)
         issues.push({ frame: 0, at: new Vector3(...w.rest[lower]), text: label + '에 연결한 부위 없음' })
-      return { pieces, label, start: i * (w.quadruped ? 6 : 12) }
+      // Where the top of the boot sits inside the leg or coat. A planted foot does not stop the body from rising.
+      const lowers = pieces.filter((p) => w.links[p.mesh.name] === lower)
+      const holder =
+        custom &&
+        (largest(parts.filter((p) => w.links[p.mesh.name] === upper)) ??
+          largest(parts.filter((p) => /^(Body|Hem)$/.test(w.links[p.mesh.name]))))
+      const cuff = new Box3().setFromPoints(lowers.flatMap((p) => p.rest))
+      const top = cuff.getCenter(new Vector3()).setY(cuff.max.y)
+      const joined = holder && lowers.length && holder.box.containsPoint(top) ? { ...holder, top, lower } : undefined
+      return { pieces, label, joined, start: i * (w.quadruped ? 6 : 12) }
     })
     for (let frame = 0; frame < frames; frame++) {
       if (first && issues.length) break
@@ -142,6 +155,12 @@ export function rig(meshes: Mesh[]) {
         issues.slice(feetStart).every((i) => i.text.endsWith(' 뜸'))
       ) {
         issues.splice(feetStart, feet.length, { frame, at: issues[feetStart].at, text: '뛰는 중', jump: true })
+      }
+      for (const { joined, label } of feet) {
+        if (!joined) continue
+        const at = joined.top.clone().applyMatrix4(matrix(joined.lower))
+        if (!joined.box.containsPoint(body.copy(at).applyMatrix4(matrix(joined.joint).clone().invert())))
+          issues.push({ frame, at, text: label + ' 떨어짐' })
       }
       if (!coat || (first && issues.length)) continue
       const shell = custom ? coat : surface(meshes.find((m) => m.name === coat.key)!)
