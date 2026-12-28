@@ -294,6 +294,12 @@ export async function createView(
       zoom = T.MathUtils.clamp(span / (box.getSize(new T.Vector3()).length() * 3), 1.4, 5)
       draw()
     },
+    portrait(target: T.Vector3) {
+      focus = target
+      angle = elevation = 0
+      zoom = 2.1
+      draw()
+    },
     rotate(yaw?: number) {
       focus = undefined
       angle = yaw ?? 0.48

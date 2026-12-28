@@ -63,6 +63,7 @@ async function run(win: BrowserWindow, cmd: Command): Promise<Reply> {
     if (choice.canceled) return {}
     return { model: library.import(choice.filePaths[0]), library: library.list() }
   }
+  if (cmd.op === 'item') return { item: library.item(cmd.id, cmd.saved) }
   if (cmd.op === 'load') return { model: library.load(cmd.id) }
   if (cmd.op === 'games') return { games: library.games(cmd.id) }
   if (cmd.op === 'paint') {

@@ -17,7 +17,7 @@ import { PNG } from 'pngjs'
 import { expect, test } from 'vitest'
 import { Library } from '../src/core/library'
 import { fitArea, pictureShift, propPicture, pictures, timing, views, type Area, type Count, type Pictures } from '../src/shared/pictures'
-import { firstGesture, gestureTimes } from '../src/shared/gesture'
+import { firstGesture, gestureTimes, gestureName, letter } from '../src/shared/gesture'
 import { created, proposal } from './created'
 
 function sheets(view: Pictures['view'], count: Count) {
@@ -283,6 +283,17 @@ test('걷기를 고쳐도 한 번 동작을 유지하고 네 방향으로 반복
     }
     expect(motions['걷기'].loop).toBe(true)
     expect(motions['대기'].loop).toBe(true)
+    const refs = () => JSON.parse(readFileSync(join(exports, readdirSync(exports)[0], 'export.json'), 'utf8')).motions
+    const ids = refs()
+    const lamp = lib.create(created().first)
+    const model = lib.load(id)
+    const { source } = lib.item(lamp.id)
+    expect(model.legacyLetter).toBe(true)
+    lib.change({ op: 'gesture', id, gesture: { ...firstGesture, item: { ...letter, source } } })
+    p.motions[3].name = gestureName(false, model.legacyLetter)
+    lib.send(id, pictures.parse(p))
+    expect(JSON.parse(readFileSync(file, 'utf8')).motions).toEqual(motions)
+    expect(refs()).toEqual(ids)
   } finally {
     lib.close()
     rmSync(dir, { recursive: true, force: true })

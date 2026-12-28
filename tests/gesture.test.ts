@@ -6,7 +6,8 @@ import { expect, test } from 'vitest'
 import { Library } from '../src/core/library'
 import { performancePose } from '../src/renderer/gesture'
 import { rig } from '../src/renderer/pose'
-import { firstGesture, gestureTimes } from '../src/shared/gesture'
+import { toggle } from '../src/renderer/Face'
+import { firstGesture, gestureTimes, letter, gesture } from '../src/shared/gesture'
 import { created, mannequin, proposal } from './created'
 
 function actor(four = false) {
@@ -24,12 +25,12 @@ function actor(four = false) {
     return mesh
   })
   const { pose } = rig(meshes)
-  const { act, letter } = performancePose(scene, meshes, parts, walk)
+  const stage = performancePose(scene, meshes, parts, walk)
   function frame(i?: number, right = false) {
     pose(walk)
-    act(walk, i === undefined ? undefined : firstGesture, i, right)
+    stage.act(walk, i === undefined ? undefined : { ...firstGesture, item: undefined, expression: undefined }, i, right)
   }
-  return { meshes, letter, frame }
+  return { meshes, stage, walk, pose, frame }
 }
 
 test('각 구간에서 8컷의 시간을 더하면 지정한 길이와 같다', () => {
@@ -40,11 +41,11 @@ test('각 구간에서 8컷의 시간을 더하면 지정한 길이와 같다', 
 })
 
 test.each([true, false])('봉투 모서리가 손과 함께 움직이다가 손을 떠나며 작아진다 (오른손 %s)', (right) => {
-  const { meshes, letter, frame } = actor()
+  const { meshes, stage, frame } = actor()
   const hand = meshes[right ? 2 : 1]
   const lips = meshes[0].geometry
   const rest = lips.getAttribute('position')
-  const paper = letter!
+  const paper = stage.holder
   for (let i = 1; i <= 15; i++) {
     frame(i, right)
     expect(paper.visible).toBe(true)
@@ -71,11 +72,11 @@ test.each([true, false])('봉투 모서리가 손과 함께 움직이다가 손�
 })
 
 test('반기기 마지막에는 앞발을 내려놓고 웃으며 다음 대사에서 원래 표정으로 돌아간다', () => {
-  const { meshes, letter, frame } = actor(true)
+  const { meshes, stage, frame } = actor(true)
   const [mouth, , paw] = meshes
   const rest = new T.Matrix4()
-  expect(letter).toBeUndefined()
   frame(0)
+  expect(stage.holder.visible).toBe(false)
   expect(mouth.matrix.equals(rest)).toBe(true)
   frame(11)
   expect(paw.matrix.equals(rest)).toBe(false)
@@ -103,6 +104,80 @@ test('다시 연 뒤 같은 걷기를 저장하면 다시 하기와 판 표시�
     expect(lib.change({ op: 'walk', id, walk: same })).toMatchObject({ redo: true, current: 1 })
     expect(lib.change({ op: 'redo', id }).gesture).toEqual(firstGesture)
     expect(lib.change({ op: 'gesture', id, gesture: null }).current).toBe(1)
+  } finally {
+    lib.close()
+    rmSync(path, { recursive: true })
+  }
+})
+
+test('카메라를 바꿔도 고른 손에 들고 놓는 순간의 물건 가운데에서 앞으로 보낸다', () => {
+  const { stage, pose, walk, meshes } = actor()
+  const { holder, releasePoint, end, act } = stage
+  const g = gesture.parse({
+    ...firstGesture,
+    item: { ...letter, hand: 'left', start: 0, carry: true, release: 12, tail: 4 }
+  })
+  for (const right of [true, false]) {
+    for (const i of [undefined, 0, 5, 12]) {
+      pose(walk)
+      act(walk, i === undefined ? undefined : g, i, right, undefined, g)
+      expect(holder.visible).toBe(true)
+      const grip = holder.localToWorld(new T.Vector3(...letter.grip))
+      expect(grip.distanceTo(new T.Box3().setFromObject(meshes[1], true).getCenter(new T.Vector3()))).toBeLessThan(1e-6)
+    }
+    const origin = holder.position.clone()
+    expect(origin.distanceTo(releasePoint)).toBeLessThan(1e-6)
+    expect(end.z).toBeGreaterThan(origin.z)
+    for (const i of [13, 16, 17, 23]) {
+      pose(walk)
+      act(walk, g, i, right)
+      expect(holder.visible).toBe(i <= 16)
+      if (i <= 16) expect(holder.position.distanceTo(origin.clone().lerp(end, (i - 12) / 5))).toBeLessThan(1e-6)
+    }
+    expect(meshes[1].matrix.equals(new T.Matrix4())).toBe(true)
+  }
+})
+
+test('놀람은 웃음과 눈 감음을 풀고 지정한 입을 타원으로 교체한다. 구간이 지나면 원상복구한다', () => {
+  const { stage, pose, walk, meshes } = actor()
+  const [lip, eye] = meshes
+  const mapping = { left: eye.name, right: meshes[2].name, mouth: [lip.name] }
+  const both = toggle(toggle(undefined, 'closed')!, 'smile')!
+  const surprise = toggle(both, 'surprise')!
+  expect(surprise).toMatchObject({ surprise: true, closed: false, smile: false })
+  expect(toggle(surprise, 'closed')?.surprise).toBe(false)
+  const open = eye.geometry.getAttribute('position')
+  for (const expression of [both, surprise, null]) {
+    pose(walk)
+    stage.act(walk, { ...firstGesture, expression }, 9, false, mapping)
+    expect(lip.visible).toBe(expression !== surprise)
+    expect(stage.oval.visible).toBe(expression === surprise)
+    expect(eye.geometry.getAttribute('position') === open).toBe(expression !== both)
+    expect(eye.matrix.determinant() > 1.1).toBe(expression === surprise)
+  }
+})
+
+test('다시 열고 되돌려도 고른 물건과 얼굴 부위는 그 판에 남는다', () => {
+  const path = mkdtempSync(join(tmpdir(), 'held-'))
+  let lib = new Library(path, true)
+  try {
+    const lamp = lib.create(created().first)
+    const { id } = lib.create(created().first)
+    const walk = proposal()
+    walk.links = { Part_1: 'Head', Part_2: 'Head', Part_3: 'Head' }
+    lib.change({ op: 'walk', id, walk })
+    const face = { left: 'Part_1', right: 'Part_2', mouth: ['Part_3'] }
+    lib.change({ op: 'face', id, face })
+    const { source } = lib.item(lamp.id)
+    const action = { ...firstGesture, item: { ...letter, source }, expression: toggle(undefined, 'closed') }
+    lib.change({ op: 'gesture', id, gesture: action })
+    lib.change({ op: 'version', id })
+    lib.change({ op: 'gesture', id, gesture: firstGesture })
+    lib.close()
+    lib = new Library(path, false)
+    expect(lib.load(id).draft.gesture).toEqual(firstGesture)
+    expect(lib.change({ op: 'undo', id })).toMatchObject({ current: 1, face, gesture: action })
+    expect(lib.item(lamp.id, source).source).toEqual(source)
   } finally {
     lib.close()
     rmSync(path, { recursive: true })

@@ -28,7 +28,7 @@ const target = {
 }
 const motion = z
   .object({
-    name: z.enum(['기준그림', '대기', '걷기', '반기기', '편지 내밀기']),
+    name: z.enum(['기준그림', '대기', '걷기', '반기기', '건네기', '편지 내밀기']),
     count: z.literal([1, ...counts]),
     durations: z.array(z.int().min(20).max(60000)),
     directions: z.array(z.object({ png: z.instanceof(Uint8Array), strides: z.array(z.number().min(1)).optional() }))

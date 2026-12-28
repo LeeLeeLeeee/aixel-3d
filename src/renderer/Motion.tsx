@@ -1,10 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { GridHelper, Vector3, MathUtils } from 'three'
-import { createView } from './view'
+import { createView, dispose } from './view'
+import { itemModel } from './heldModel'
+import { Grip, ItemPanel, RangeBar } from './Item'
 import { firstWalk, rig, type Issue } from './pose'
 import { frames, joints, paws, parent, stepSize, type Joint, type Walk } from '../shared/walk'
 import type { Model } from '../shared/studio'
-import { firstGesture, gestureName, gestureTimes, phases, type Gesture } from '../shared/gesture'
+import { FacePanel, description } from './Face'
+import {
+  expressionOf,
+  type Expression,
+  type Face,
+  firstGesture,
+  attached,
+  type Item,
+  gestureTimes,
+  phases,
+  type Gesture
+} from '../shared/gesture'
 import { performancePose } from './gesture'
 import './motion.css'
 
@@ -66,7 +79,7 @@ async function prepare(
   const objects = [...view.objects.values()]
   const base = objects.map((o) => o.material.color.clone())
   const skeleton = rig(objects.map((o) => o.mesh))
-  const { act } = performancePose(
+  const stage = performancePose(
     view.scene,
     objects.map((o) => o.mesh),
     model.parts,
@@ -76,9 +89,9 @@ async function prepare(
   grid.material.transparent = true
   grid.material.opacity = 0.45
   view.scene.add(grid)
-  function paint(w: Walk, phase?: number, g?: Gesture) {
+  function paint(w: Walk, phase?: number, g?: Gesture, face?: Face, carrying?: Gesture) {
     skeleton.pose(w, g ? undefined : phase)
-    act(w, g, (phase ?? 0) * frames)
+    stage.act(w, g, (phase ?? 0) * frames, false, face, carrying)
     const size = stepSize(w)
     grid.scale.setScalar(size)
     grid.position.z = g ? 0 : -(((phase ?? 0) * 2) % 1) * size
@@ -86,6 +99,7 @@ async function prepare(
   }
   return {
     ...skeleton,
+    stage,
     view,
     paint,
     show(w: Walk, setup: boolean) {
@@ -99,10 +113,11 @@ type Props = {
   model: Model
   initial: Walk
   direct: (request: string) => Promise<boolean>
+  saveFace: (face: Face) => Promise<boolean>
   saveGesture: (g: Gesture | null) => Promise<boolean>
   save: (w: Walk | null) => Promise<boolean>
 }
-export function Motion({ model, initial, save, saveGesture, direct, focusSway }: Props) {
+export function Motion({ model, initial, save, saveFace, saveGesture, direct, focusSway }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<HTMLCanvasElement>(null)
   const strip = useRef<HTMLDivElement>(null)
@@ -122,7 +137,42 @@ export function Motion({ model, initial, save, saveGesture, direct, focusSway }:
   const [temp, adjust] = useState<Gesture>()
   const g = !setup && editing ? (temp ?? model.draft.gesture ?? firstGesture) : undefined
   const w = preview ?? initial
-  const title = gestureName(w.quadruped)
+  const title = w.quadruped ? '반기기' : '건네기'
+  const [panel, setPanel] = useState<'pose' | 'item' | 'face'>('pose')
+  const facePick = useRef<((key: string) => void) | null>(null)
+  const [remap, setRemap] = useState(false)
+  const mapping = !!g && panel === 'face' && (remap || !model.draft.face)
+  const [hover, previewFace] = useState<Expression>()
+  const expression = expressionOf(g, w.quadruped)
+  const [rotate, rotation] = useState(false)
+  const item = attached(g, w.quadruped)
+  const carrying =
+    !setup && !editing && attached(model.draft.gesture, w.quadruped)?.carry ? model.draft.gesture : undefined
+  const held = item ?? attached(carrying, w.quadruped)
+  const key = held ? JSON.stringify(held.source ?? null) : ''
+  const [loaded, setLoaded] = useState('')
+  useEffect(() => {
+    if (!ready || !key) return
+    let closed = false
+    setError('')
+    const holder = ready.stage.holder
+    void itemModel(held?.source)
+      .then((o) => {
+        if (closed) return dispose(o)
+        holder.add(o)
+        setLoaded(key)
+      })
+      .catch((e) => {
+        if (!closed) setError(String(e))
+      })
+    return () => {
+      closed = true
+      dispose(holder)
+      holder.clear()
+      setLoaded('')
+      setError('')
+    }
+  }, [ready, key])
   const names = w.quadruped
     ? {
         ...humanNames,
@@ -143,7 +193,9 @@ export function Motion({ model, initial, save, saveGesture, direct, focusSway }:
   const [spot, setSpot] = useState<number[]>()
   useEffect(() => {
     let closed = false
-    const creating = prepare(model, initial, canvas.current!, game.current!, pick)
+    const creating = prepare(model, initial, canvas.current!, game.current!, (key) =>
+      facePick.current ? facePick.current(key) : pick(key)
+    )
     creating
       .then((v) => {
         if (!closed) setReady(v)
@@ -168,31 +220,43 @@ export function Motion({ model, initial, save, saveGesture, direct, focusSway }:
   }, [initial])
   useEffect(() => {
     if (!ready || setup) return
-    setIssues(g ? [] : ready.check(initial))
+    setIssues(editing ? [] : ready.check(initial))
     ready.show(initial, false)
     const source = canvas.current!
     strip.current!.querySelectorAll('canvas').forEach((c, i) => {
-      ready.paint(initial, i / 8, g)
-      const size = Math.min(source.width, source.height)
-      c.getContext('2d')!.drawImage(
-        source,
-        (source.width - size) / 2,
-        (source.height - size) / 2,
-        size,
-        size,
-        0,
-        0,
-        c.width,
-        c.height
+      ready.paint(
+        initial,
+        i / 8,
+        editing ? (model.draft.gesture ?? firstGesture) : undefined,
+        model.draft.face,
+        carrying
       )
+      const size = Math.min(source.width, source.height)
+      const ctx = c.getContext('2d')!
+      ctx.clearRect(0, 0, c.width, c.height)
+      ctx.drawImage(source, (source.width - size) / 2, (source.height - size) / 2, size, size, 0, 0, c.width, c.height)
     })
-  }, [ready, initial, setup, g])
+  }, [ready, initial, setup, editing, model.draft.gesture, model.draft.face, loaded])
   useEffect(() => {
     if (!ready) return
     ready.show(w, setup)
-    ready.paint(w, setup ? undefined : frame / frames, g)
+    const shown = g && hover ? { ...g, expression: { ...hover, start: -7, last: 23 } } : g
+    ready.paint(
+      w,
+      mapping || setup ? undefined : frame / frames,
+      mapping ? undefined : shown,
+      model.draft.face,
+      carrying
+    )
     ready.view.renderGame()
-  }, [ready, w, setup, frame, g])
+  }, [ready, w, setup, frame, g, loaded, model.draft.gesture, model.draft.face, hover, mapping])
+  useEffect(() => {
+    if (!ready || !mapping) return
+    const head = new Vector3(...w.rest.Head)
+    head.y += ready.view.span * 0.1
+    ready.view.portrait(head)
+    return () => ready.view.rotate(0.55)
+  }, [ready, mapping])
   useEffect(() => {
     if (!playing || setup) return
     const start = performance.now()
@@ -248,6 +312,21 @@ export function Motion({ model, initial, save, saveGesture, direct, focusSway }:
     seek(n)
     showIssue(g ? undefined : issues.find((i) => i.frame === n))
   }
+  function changeItem(value: Item | null, finished: boolean) {
+    if (!g) return
+    play(false)
+    applyGesture({ ...g, item: value }, finished)
+  }
+  function applyGesture(next: Gesture, finished: boolean) {
+    adjust(next)
+    if (finished) void saveGesture(next).finally(() => adjust(undefined))
+  }
+  function openPanel(next: typeof panel) {
+    previewFace(undefined)
+    setRemap(false)
+    setPanel(next)
+    stopAt(next === 'item' && item ? MathUtils.clamp(11, item.start, item.release) : 11)
+  }
   const drag = useRef<{ x: number; y: number; start: Vector3 } | undefined>(undefined)
   const warnings = g ? [] : [...new Set(issues.map((i) => i.frame))]
   return (
@@ -263,7 +342,7 @@ export function Motion({ model, initial, save, saveGesture, direct, focusSway }:
         </div>
         <hr />
         {!setup && (
-          <div className="row">
+          <div className="modes">
             <button
               aria-pressed={!g}
               onClick={() => {
@@ -289,82 +368,119 @@ export function Motion({ model, initial, save, saveGesture, direct, focusSway }:
         )}
         {g ? (
           <>
-            <h2>{title}</h2>
-            <small>
-              {w.quadruped ? '앞발을 들고 꼬리를 흔들어요.' : '손에 편지를 들고 내밀어요.'} 한 번 재생하고 마지막 자세를
-              유지해요.
-            </small>
-            {([...phases, ['reach', w.quadruped ? '앞발 높이' : '내밀기'], ['tilt', '고개 각도']] as const).map(
-              ([key, label]) => {
-                const timing = key !== 'reach' && key !== 'tilt'
-                return (
-                  <label key={key} className="knob">
-                    {label}
-                    <input
-                      type="range"
-                      aria-label={label}
-                      min={timing ? 160 : key === 'tilt' ? -15 : 0}
-                      max={timing ? 1600 : key === 'tilt' ? 15 : 1.2}
-                      step={timing ? 40 : key === 'tilt' ? 1 : 0.05}
-                      value={g[key]}
-                      onChange={(e) => {
-                        stopAt(key === 'prepare' ? 4 : key === 'recover' ? 19 : 11)
-                        adjust({ ...g, [key]: +e.currentTarget.value })
-                      }}
-                      onPointerUp={() => {
-                        if (temp) void saveGesture(temp).finally(() => adjust(undefined))
-                      }}
-                      onKeyUp={() => {
-                        if (temp) void saveGesture(temp).finally(() => adjust(undefined))
-                      }}
-                      onPointerCancel={() => adjust(undefined)}
-                    />
-                    <small>
-                      {timing
-                        ? (g[key] / 1000).toFixed(2) + '초'
-                        : key === 'tilt'
-                          ? g[key] + '°'
-                          : Math.round(g[key] * 100) + '%'}
-                    </small>
-                  </label>
-                )
-              }
-            )}
-            <form
-              className="direction"
-              onSubmit={async (event) => {
-                event.preventDefault()
-                if (!request.trim()) return
-                stopAt(0)
-                if (await direct(request)) play(true)
-              }}
-            >
-              <input
-                aria-label="동작 부탁"
-                placeholder="정점을 더 길게"
-                value={request}
-                maxLength={500}
-                onChange={(e) => setRequest(e.currentTarget.value)}
-              />
-              <button className="soft" disabled={!request.trim()}>
-                AI로 고치기
+            <nav className="setting">
+              <button aria-pressed={panel === 'pose'} onClick={() => openPanel('pose')}>
+                자세와 시간
               </button>
-            </form>
-            {model.draft.gesture ? (
-              <button
-                className="remove"
-                onClick={() => {
-                  edit(false)
-                  stopAt(0)
-                  void saveGesture(null)
+              <button aria-pressed={panel === 'item'} onClick={() => openPanel('item')}>
+                물건
+              </button>
+              <button aria-pressed={panel === 'face'} onClick={() => openPanel('face')}>
+                표정
+              </button>
+            </nav>
+            {panel === 'face' ? (
+              <FacePanel
+                model={model}
+                pick={facePick}
+                mapping={mapping}
+                map={(active) => {
+                  setRemap(active)
+                  stopAt(11)
                 }}
-              >
-                {title} 빼기
-              </button>
+                save={saveFace}
+                value={expression}
+                preview={previewFace}
+                change={(value) => {
+                  stopAt(value ? MathUtils.clamp(frame, value.start, value.last) : frame)
+                  applyGesture({ ...g, expression: value }, true)
+                }}
+              />
+            ) : panel === 'item' ? (
+              <ItemPanel
+                four={!!w.quadruped}
+                id={model.id}
+                item={item}
+                rotate={rotate}
+                rotation={rotation}
+                change={changeItem}
+              />
             ) : (
-              <button className="primary" onClick={() => saveGesture(g)}>
-                {title} 넣기
-              </button>
+              <>
+                <small>한 번 재생하고 마지막 자세를 유지해요.</small>
+                {([...phases, ['reach', w.quadruped ? '앞발 높이' : '내밀기'], ['tilt', '고개 각도']] as const).map(
+                  ([key, label]) => {
+                    const timing = key !== 'reach' && key !== 'tilt'
+                    return (
+                      <label key={key} className="knob">
+                        {label}
+                        <input
+                          type="range"
+                          aria-label={label}
+                          min={timing ? 160 : key === 'tilt' ? -15 : 0}
+                          max={timing ? 1600 : key === 'tilt' ? 15 : 1.2}
+                          step={timing ? 40 : key === 'tilt' ? 1 : 0.05}
+                          value={g[key]}
+                          onChange={(e) => {
+                            stopAt(key === 'prepare' ? 4 : key === 'recover' ? 19 : 11)
+                            adjust({ ...g, [key]: +e.currentTarget.value })
+                          }}
+                          onPointerUp={() => {
+                            if (temp) void saveGesture(temp).finally(() => adjust(undefined))
+                          }}
+                          onKeyUp={() => {
+                            if (temp) void saveGesture(temp).finally(() => adjust(undefined))
+                          }}
+                          onPointerCancel={() => adjust(undefined)}
+                        />
+                        <small>
+                          {timing
+                            ? (g[key] / 1000).toFixed(2) + '초'
+                            : key === 'tilt'
+                              ? g[key] + '°'
+                              : Math.round(g[key] * 100) + '%'}
+                        </small>
+                      </label>
+                    )
+                  }
+                )}
+                <form
+                  className="direction"
+                  onSubmit={async (event) => {
+                    event.preventDefault()
+                    if (!request.trim()) return
+                    stopAt(0)
+                    if (await direct(request)) play(true)
+                  }}
+                >
+                  <input
+                    aria-label="동작 부탁"
+                    placeholder="정점을 더 길게"
+                    value={request}
+                    maxLength={500}
+                    onChange={(e) => setRequest(e.currentTarget.value)}
+                  />
+                  <button className="soft" disabled={!request.trim()}>
+                    AI로 고치기
+                  </button>
+                </form>
+                {model.draft.gesture ? (
+                  <button
+                    className="remove"
+                    onClick={() => {
+                      edit(false)
+                      stopAt(0)
+                      void saveGesture(null)
+                    }}
+                  >
+                    {title} 빼기
+                  </button>
+                ) : (
+                  <button className="primary" onClick={() => saveGesture(g)}>
+                    {title} 넣기
+                  </button>
+                )}
+              </>
             )}
           </>
         ) : (
@@ -510,6 +626,22 @@ export function Motion({ model, initial, save, saveGesture, direct, focusSway }:
       </aside>
       <section>
         <canvas ref={canvas} aria-label="걷기 무대" />
+        {ready && item && panel === 'item' && !playing && (
+          <Grip
+            stage={ready.stage}
+            view={ready.view}
+            item={item}
+            change={changeItem}
+            rotate={rotate}
+            unit={w.rest.Body[1]}
+            frame={frame}
+          />
+        )}
+        {ready && error && (
+          <small className="speed" role="alert">
+            {error}
+          </small>
+        )}
         {!ready && <div className="loading">{error || '모델을 여는 중…'}</div>}
         <div className="tools">
           <b>{setup ? '관절과 부위' : '자유 보기'}</b>
@@ -604,7 +736,52 @@ export function Motion({ model, initial, save, saveGesture, direct, focusSway }:
                 {w.quadruped ? '한 바퀴' : '두 걸음'} {(2 / w.rate).toFixed(2)}초　·　반복
               </small>
             )}
+            {g && <small className="dragNote">구간 양끝을 끌어 때를 맞춰요</small>}
           </div>
+          {g && (
+            <>
+              <button className="trackName" aria-pressed={panel === 'item'} onClick={() => openPanel('item')}>
+                물건
+              </button>
+              {item ? (
+                <RangeBar
+                  label={item.source?.name ?? '편지 봉투'}
+                  start={item.start}
+                  last={item.release}
+                  tail={item.tail}
+                  change={(start, release, tail, finish) =>
+                    changeItem({ ...item, start, release, tail, carry: start ? false : item.carry }, finish)
+                  }
+                />
+              ) : (
+                <div className="track">
+                  <button className="add" onClick={() => openPanel('item')}>
+                    ＋ 물건 고르기
+                  </button>
+                </div>
+              )}
+              <button className="trackName f" aria-pressed={panel === 'face'} onClick={() => openPanel('face')}>
+                표정
+              </button>
+              {expression ? (
+                <RangeBar
+                  label={description(expression)}
+                  start={expression.start}
+                  last={expression.last}
+                  change={(start, last, _, finish) => {
+                    stopAt(start !== expression.start ? start : last)
+                    applyGesture({ ...g, expression: { ...expression, start, last } }, finish)
+                  }}
+                />
+              ) : (
+                <div className="track f">
+                  <button className="add" onClick={() => openPanel('face')}>
+                    ＋ 표정 고르기
+                  </button>
+                </div>
+              )}
+            </>
+          )}
           <div className="strip" ref={strip}>
             {Array.from({ length: 8 }, (_, i) => (
               <button key={i} aria-label={3 * i + 1 + '컷'} onClick={() => stopAt(3 * i)}>
@@ -616,7 +793,7 @@ export function Motion({ model, initial, save, saveGesture, direct, focusSway }:
                     : i % 4 === 0 && <b>{i ? '오른발' : '왼발'} 디딤</b>}
               </button>
             ))}
-            <i style={{ left: (frame * 100) / frames + '%' }} />
+            <i style={{ left: ((frame + 0.5) * 100) / frames + '%' }} />
           </div>
           <div className="ticks">
             {Array.from({ length: frames }, (_, i) => (

@@ -1,22 +1,12 @@
-import { gesture, type Gesture } from './gesture'
+import { face, type Face, source, gesture, type Gesture, type Source } from './gesture'
 import { floor } from './floor'
 import { pictures, propPicture, type Game } from './pictures'
 import { walk, type Walk } from './walk'
-import { pose, type Shape } from './shapes'
+import { type Shape } from './shapes'
 import { z } from 'zod'
 
-export const change = z.object({
-  pose: pose.optional(),
-  label: z.string().trim().min(1).max(80).optional(),
-  color: z
-    .string()
-    .regex(/^#[a-f0-9]{6}$/i)
-    .optional(),
-  roughness: z.number().min(0).max(1).optional()
-})
-export const edits = z.record(z.string().regex(/^(?:\d+:\d+|Part_\d+)$/), change)
-export type Change = z.infer<typeof change>
-export type Edits = z.infer<typeof edits>
+import { change, type Edits } from './edits'
+export { change, edits, type Change, type Edits } from './edits'
 
 export interface Part {
   key: string
@@ -33,6 +23,7 @@ export interface Asset {
 }
 export interface Draft {
   walk?: Walk
+  face?: Face
   gesture?: Gesture
   build: number
   smooth: boolean | null
@@ -50,6 +41,7 @@ export interface Model {
   triangles: number
   clips: string[]
   prop?: boolean
+  legacyLetter?: boolean
   creation?: { request: string; explanation?: string; original: boolean }
   proposal?: { model: Model; target: number; untouched: number }
   draft: Draft
@@ -60,6 +52,7 @@ export interface LibraryView {
 }
 
 export const command = z.union([
+  z.object({ op: z.literal('item'), id: z.int().positive(), saved: source.optional() }),
   z.object({ op: z.literal('games'), id: z.int().nonnegative() }),
   z.object({ op: z.literal('floor'), floor }),
   z.object({ op: z.literal('paint'), floor }),
@@ -81,6 +74,7 @@ export const command = z.union([
   z.object({ op: z.enum(['undo', 'redo', 'version']), id: z.int().positive() }),
   z.object({ op: z.literal('restore'), id: z.int().positive(), version: z.int().nonnegative() }),
   z.object({ op: z.literal('direct'), id: z.int().positive(), request: z.string().trim().min(1).max(500) }),
+  z.object({ op: z.literal('face'), id: z.int().positive(), face }),
   z.object({ op: z.literal('gesture'), id: z.int().positive(), gesture: gesture.nullable() }),
   z.object({ op: z.literal('walk'), id: z.int().positive(), walk: walk.nullable() }),
   z.object({ op: z.literal('shade'), id: z.int().positive(), smooth: z.boolean() }),
@@ -89,6 +83,7 @@ export const command = z.union([
 
 export type Command = z.infer<typeof command>
 export interface Reply {
+  item?: { source: Source; bytes: Uint8Array }
   library?: LibraryView
   model?: Model
   draft?: Draft

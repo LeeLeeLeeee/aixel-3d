@@ -3,7 +3,7 @@ import { floor, type Floor } from '../shared/floor'
 import { createManifest, publish, publishProp, publishFloor } from './publish'
 import type { Pictures, PropPicture } from '../shared/pictures'
 import { animate } from './animate'
-import { gesture, type Gesture } from '../shared/gesture'
+import { face, gesture, type Gesture, type Source } from '../shared/gesture'
 import { bind, reposition, walk, type Walk } from '../shared/walk'
 import { shade } from './shading'
 import { DatabaseSync } from 'node:sqlite'
@@ -25,15 +25,18 @@ function split({ rest, links, ...settings }: Walk, action?: Gesture) {
   // An undefined key would differ from the same step read back from JSON.
   return { rig: { rest, links }, motions: { walk: settings, ...(action && { gesture: action }) } }
 }
-const snapshot = z.object({
-  build: z.int().nonnegative(),
-  smooth: z.boolean().nullable(),
-  rig: rig.optional(),
-  motions: z.strictObject({ walk: gait.optional(), gesture: gesture.optional() }).optional(),
-  edits,
-  // A few format-2 test libraries already contain a combined walk.
-  walk: walk.optional()
-}).transform(({ walk, ...step }) => (walk ? { ...step, ...split(walk) } : step))
+const snapshot = z
+  .object({
+    face: face.optional(),
+    build: z.int().nonnegative(),
+    smooth: z.boolean().nullable(),
+    rig: rig.optional(),
+    motions: z.strictObject({ walk: gait.optional(), gesture: gesture.optional() }).optional(),
+    edits,
+    // A few format-2 test libraries already contain a combined walk.
+    walk: walk.optional()
+  })
+  .transform(({ walk, ...step }) => (walk ? { ...step, ...split(walk) } : step))
 function walking(step: z.infer<typeof snapshot>) {
   return step.rig && step.motions?.walk ? { ...step.rig, ...step.motions.walk } : undefined
 }
@@ -49,7 +52,21 @@ function initial(build: number): History {
 type History = z.infer<typeof history>
 type Mutation = Exclude<
   Extract<Command, { id: number }>,
-  { op: 'load' | 'games' | 'floor' | 'paint' | 'prop' | 'send' | 'save' | 'revise' | 'direct' | 'apply' | 'discard' }
+  {
+    op:
+      | 'item'
+      | 'load'
+      | 'games'
+      | 'floor'
+      | 'paint'
+      | 'prop'
+      | 'send'
+      | 'save'
+      | 'revise'
+      | 'direct'
+      | 'apply'
+      | 'discard'
+  }
 >
 
 function draft({ steps, cursor, versions }: History): Draft {
@@ -60,6 +77,7 @@ function draft({ steps, cursor, versions }: History): Draft {
     edits: step.edits,
     smooth: step.smooth,
     walk: walking(step),
+    face: step.face,
     gesture: step.motions?.gesture,
     undo: cursor > 0,
     redo: cursor < steps.length - 1,
@@ -100,10 +118,10 @@ export class Library {
       this.db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')
       if (create)
         this.db.exec(
-          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=5; COMMIT'
+          'BEGIN; CREATE TABLE models(id INTEGER PRIMARY KEY, name TEXT, source TEXT, glb BLOB, history TEXT); PRAGMA user_version=6; COMMIT'
         )
       const format = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (format !== 2 && format !== 3 && format !== 4 && format !== 5)
+      if (format !== 2 && format !== 3 && format !== 4 && format !== 5 && format !== 6)
         throw new Error('열 수 없는 보관함 형식입니다.')
       this.list()
       this.db.exec(
@@ -128,10 +146,10 @@ export class Library {
       throw new Error('보관함이 옮겨지거나 지워져 저장하지 못했습니다. 앱을 다시 켜고 보관함을 열어 주세요.')
   }
 
-  // Older apps reset character scale on send. Keep browsing existing libraries read-only.
+  // Older apps discard item and expression settings. Keep browsing existing libraries read-only.
   private prepareWrite() {
     this.checkFile()
-    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 5) this.db.exec('PRAGMA user_version=5')
+    if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 6) this.db.exec('PRAGMA user_version=6')
   }
 
   list(): LibraryView {
@@ -200,15 +218,34 @@ export class Library {
       bytes,
       ...info,
       draft: state,
-      prop: this.sentAsProp(id),
+      ...this.published(id),
       creation: { request: String(build.request), explanation: plan.explanation, original: h.original === state.build }
     }
   }
 
+  item(id: number, saved?: Source) {
+    if (id === this.active?.model.id || (saved && id !== saved.model)) throw new Error('다른 모델을 골라 주세요.')
+    const row = this.db.prepare('SELECT name,history,glb FROM models WHERE id=?').get(id)
+    if (!row) throw new Error('물건을 찾을 수 없습니다.')
+    const state = saved ?? draft(history.parse(JSON.parse(String(row.history))))
+    const { build, smooth, edits } = state
+    const source = { model: id, name: String(row.name), build, smooth, edits }
+    if (!build && row.glb instanceof Uint8Array) return { source, bytes: row.glb }
+    const h = initial(build)
+    h.steps[0].smooth = smooth
+    return { source, bytes: this.built(id, source.name, h).bytes }
+  }
+
   // Only props are remembered without a walk count. A bundle cannot change its kind later.
-  private sentAsProp(id: number) {
-    if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE name='send_settings'").get()) return false
-    return !!this.db.prepare('SELECT 1 FROM send_settings WHERE model=? AND walk IS NULL').get(id)
+  private published(id: number) {
+    if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE name='send_settings'").get()) return
+    const row = this.db.prepare('SELECT walk FROM send_settings WHERE model=? LIMIT 1').get(id)
+    if (!row) return
+    // Published action names also key the per-direction IDs used in dialogue.
+    const legacyLetter = !!this.db
+      .prepare("SELECT 1 FROM publication_motions WHERE model=? AND name='편지 내밀기'")
+      .get(id)
+    return { prop: row.walk === null, legacyLetter }
   }
 
   load(id: number): Model {
@@ -331,7 +368,10 @@ export class Library {
     try {
       if (apply) {
         const h = structuredClone(this.active.history)
+        const face = h.steps[h.cursor].face
+        const keys = new Set(proposal.model.parts.map((p) => p.key))
         append(h, {
+          face: face && [face.left, face.right, ...face.mouth].every((k) => keys.has(k)) ? face : undefined,
           build,
           smooth,
           edits,
@@ -364,6 +404,12 @@ export class Library {
       if (!this.active.model.creation) throw new Error('앱에서 만든 캐릭터를 고르세요.')
       const { rig, motions, ...step } = h.steps[h.cursor]
       append(h, cmd.walk ? { ...step, ...split(bind(cmd.walk, this.active.model.parts), motions?.gesture) } : step)
+    }
+    if (cmd.op === 'face') {
+      const { left, right, mouth } = cmd.face
+      const keys = new Set(this.active.model.parts.map((p) => p.key))
+      if (![left, right, ...mouth].every((k) => keys.has(k))) throw new Error('얼굴 부위를 다시 짚어 주세요.')
+      append(h, { ...h.steps[h.cursor], face: cmd.face })
     }
     if (cmd.op === 'gesture') {
       const step = h.steps[h.cursor]
@@ -428,16 +474,27 @@ export class Library {
   }
   prop(id: number, picture: PropPicture) {
     const model = this.model
-    if (!model?.creation || model.id !== id || model.proposal || model.draft.walk)
+    if (
+      !model?.creation ||
+      model.id !== id ||
+      model.proposal ||
+      model.prop === false ||
+      (model.draft.walk && !model.draft.walk.quadruped)
+    )
       throw new Error('소품 모델을 다시 열어 주세요.')
     this.prepareWrite()
-    return publishProp(this.path, this.db, id, model.name, picture)
+    const edition = publishProp(this.path, this.db, id, model.name, picture)
+    model.prop = true
+    return edition
   }
   send(id: number, pictures: Pictures) {
     const model = this.model
-    if (!model?.draft.walk || model.id !== id || model.proposal) throw new Error('먼저 걷기를 만들어 주세요.')
+    if (!model?.draft.walk || model.prop || model.id !== id || model.proposal)
+      throw new Error('먼저 걷기를 만들어 주세요.')
     this.prepareWrite()
-    return publish(this.path, this.db, id, model.name, pictures, model.draft.walk.quadruped)
+    const edition = publish(this.path, this.db, id, model.name, pictures, model.draft.walk.quadruped)
+    model.prop = false
+    return edition
   }
 
   save(id: number, file: string) {

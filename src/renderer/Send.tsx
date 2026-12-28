@@ -30,6 +30,7 @@ function Frame({ sheet, index, width }: { sheet: HTMLCanvasElement; index: numbe
 
 const cutName = (n: number) => n + 1 + '컷'
 type SendProps = {
+  quadruped: boolean
   model: Model
   saved: string
   send: (pictures: Pictures | PropPicture) => Promise<boolean>
@@ -37,6 +38,7 @@ type SendProps = {
   onPart: (key: string) => void
 }
 export function Send(props: SendProps) {
+  const [prop, asProp] = useState(props.model.prop ?? !props.model.draft.walk)
   const [games, load] = useState<Game[]>([])
   const [message, report] = useState('게임 설정을 읽고 있어요…')
   const [index, choose] = useState(0)
@@ -54,16 +56,31 @@ export function Send(props: SendProps) {
   }
   const game = games[index]
   if (!game) return <p>{message}</p>
-  const picker =
-    games.length > 1 ? (
-      <select aria-label="보낼 게임" value={index} onChange={(e) => void pick(Number(e.target.value))}>
-        {games.map((g, i) => (
-          <option key={g.gameId} value={i}>
-            {g.name}
+  const picker = (
+    <>
+      {props.quadruped && props.model.prop === undefined && (
+        <select
+          aria-label="보낼 종류"
+          value={prop ? 'prop' : 'character'}
+          onChange={(e) => asProp(e.target.value === 'prop')}
+        >
+          <option value="character" disabled={!props.model.draft.walk}>
+            {props.model.draft.walk ? '캐릭터' : '캐릭터 · 걷기 필요'}
           </option>
-        ))}
-      </select>
-    ) : null
+          <option value="prop">소품</option>
+        </select>
+      )}
+      {games.length > 1 && (
+        <select aria-label="보낼 게임" value={index} onChange={(e) => void pick(Number(e.target.value))}>
+          {games.map((g, i) => (
+            <option key={g.gameId} value={i}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </>
+  )
   const options = {
     ...props,
     game,
@@ -74,7 +91,7 @@ export function Send(props: SendProps) {
       return ok
     }
   }
-  return props.model.draft.walk ? <Character key={game.gameId} {...options} /> : <Prop key={game.gameId} {...options} />
+  return !prop ? <Character key={game.gameId} {...options} /> : <Prop key={game.gameId} {...options} />
 }
 
 function GameScale({ value, saved, apply }: { value?: number; saved?: number; apply: (n: number) => void }) {
@@ -199,7 +216,7 @@ function Prop({ game, model, picker, send, saved }: Panel) {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [game.gameId, game.version, game.view, model, percent, tile, scale])
+  }, [game.gameId, game.version, game.view, model.draft, percent, tile, scale])
   const p = result?.picture
   const area = p && fitArea(manual ?? { start: [0, 0], cells: p.footprint }, p.footprint)
   const shifts =
@@ -386,7 +403,7 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
       clearTimeout(timer)
       controller.abort()
     }
-  }, [model, settings])
+  }, [model.draft, settings])
   useEffect(() => {
     if (!playing || !current) return
     const timer = setTimeout(() => {

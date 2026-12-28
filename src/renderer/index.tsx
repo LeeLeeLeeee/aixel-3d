@@ -87,6 +87,8 @@ function App() {
       if (result.model || result.library) setModel(result.model)
       if (result.draft && model) setModel({ ...model, draft: result.draft })
       if (result.sent) setSaved(result.sent + '판 보냄')
+      if (result.sent && model && (cmd.op === 'send' || cmd.op === 'prop'))
+        setModel({ ...model, prop: cmd.op === 'prop' })
       if (result.saved) setSaved(result.saved + ' 저장함')
       return !result.error
     } catch {
@@ -292,8 +294,12 @@ function Editor({
   const [tab, open] = useState('model')
   const motion = tab === 'motion' || tab === 'sway'
   const [reason, openReason] = useState(fresh)
-  const walking = useMemo(() => draft.walk ?? (model.prop ? undefined : suggest(parts, draft.edits)), [draft, parts])
-  const sending = tab === 'send' && (!!draft.walk || (!walking && !!model.creation))
+  const walking = useMemo(
+    () => draft.walk ?? (model.prop ? undefined : suggest(parts, draft.edits)),
+    [draft, parts, model.prop]
+  )
+  const canSend = !!draft.walk || (model.prop !== false && !!model.creation && (!walking || !!walking.quadruped))
+  const sending = tab === 'send' && canSend
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<HTMLCanvasElement>(null)
   const marker = useRef<HTMLDivElement>(null)
@@ -425,8 +431,8 @@ function Editor({
             )}
             <button
               aria-pressed={sending}
-              disabled={!!walking && !draft.walk}
-              title={!walking || draft.walk ? '게임에 보내기' : '동작에서 걷기를 먼저 만드세요'}
+              disabled={!canSend}
+              title={canSend ? '게임에 보내기' : '동작에서 걷기를 먼저 만드세요'}
               onClick={() => open('send')}
             >
               보내기
@@ -469,6 +475,7 @@ function Editor({
       )}
       {sending ? (
         <Send
+          quadruped={!!walking?.quadruped}
           onSway={() => open('sway')}
           onPart={(key) => {
             choose(key)
@@ -487,6 +494,7 @@ function Editor({
           model={model}
           initial={walking}
           direct={(request) => run({ op: 'direct', id, request })}
+          saveFace={(face) => run({ op: 'face', id, face })}
           saveGesture={(gesture) => run({ op: 'gesture', id, gesture })}
           save={(walk) => run({ op: 'walk', id, walk })}
         />

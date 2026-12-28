@@ -11,26 +11,7 @@ export function idleTimes(count: number) {
 
 export function standing(meshes: Mesh[], parts: Part[], w: Walk) {
   const eyes = parts.filter((p) => p.shape?.eye).map((p) => p.key)
-  const highlights = meshes.filter((m) => ancestors(parts, m.name).some((k) => eyes.includes(k)))
-  const lids = meshes
-    .filter((m) => eyes.includes(m.name))
-    .map((mesh) => {
-      const open = mesh.geometry.getAttribute('position')
-      const closed = open.clone()
-      const bounds = new Box3().setFromObject(mesh, true)
-      const centre = bounds.getCenter(new Vector3())
-      const size = bounds.getSize(new Vector3())
-      // Bend the eye itself. Keep the original depth and colour on both sides of the face.
-      for (let i = 0; i < open.count; i++) {
-        const t = (2 * (open.getX(i) - centre.x)) / Math.max(size.x, 1e-6)
-        closed.setY(i, centre.y + 0.18 * (open.getY(i) - centre.y) + size.y * (0.24 - 0.23 * t * t))
-      }
-      return { mesh, open, closed }
-    })
-  function blink(shut: boolean) {
-    for (const m of highlights) m.visible = !shut
-    for (const { mesh, open, closed } of lids) mesh.geometry.setAttribute('position', shut ? closed : open)
-  }
+  const blink = eyelids(meshes, parts, eyes)
   function about([x, y, z]: number[], rotation: Matrix4) {
     return new Matrix4()
       .makeTranslation(x, y, z)
@@ -53,4 +34,28 @@ export function standing(meshes: Mesh[], parts: Part[], w: Walk) {
     }
   }
   return { breathe, blink }
+}
+
+export function eyelids(meshes: Mesh[], parts: Part[], eyes: string[]) {
+  const highlights = meshes.filter((m) => ancestors(parts, m.name).some((k) => eyes.includes(k)))
+  const lids = meshes
+    .filter((m) => eyes.includes(m.name))
+    .map((mesh) => {
+      const open = mesh.geometry.getAttribute('position')
+      const closed = open.clone()
+      const bounds = new Box3().setFromBufferAttribute(open as import('three').BufferAttribute)
+      const centre = bounds.getCenter(new Vector3())
+      const size = bounds.getSize(new Vector3())
+      // Bend the eye itself. Keep the original depth and colour on both sides of the face.
+      for (let i = 0; i < open.count; i++) {
+        const t = (2 * (open.getX(i) - centre.x)) / Math.max(size.x, 1e-6)
+        closed.setY(i, centre.y + 0.18 * (open.getY(i) - centre.y) + size.y * (0.24 - 0.23 * t * t))
+      }
+      return { mesh, open, closed }
+    })
+  function blink(shut: boolean) {
+    for (const m of highlights) m.visible = !shut
+    for (const { mesh, open, closed } of lids) mesh.geometry.setAttribute('position', shut ? closed : open)
+  }
+  return blink
 }

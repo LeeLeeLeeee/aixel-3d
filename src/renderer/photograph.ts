@@ -9,7 +9,8 @@ import {
   type MotionPictures
 } from '../shared/pictures'
 import type { Model } from '../shared/studio'
-import { gestureTimes, gestureName } from '../shared/gesture'
+import { itemModel } from './heldModel'
+import { gestureTimes, gestureName, attached } from '../shared/gesture'
 import { performancePose } from './gesture'
 import { standing, idleTimes } from './idle'
 import { rig } from './pose'
@@ -114,14 +115,23 @@ export async function photograph(
     const motions = [base, resting, walking]
     const g = model.draft.gesture
     const extra: MotionPictures | undefined = g && {
-      name: gestureName(w.quadruped),
+      name: gestureName(w.quadruped, model.legacyLetter),
       count: 24,
       durations: gestureTimes(g),
       directions: []
     }
     if (extra) motions.push(extra)
     const action = g && performancePose(scene, meshes, model.parts, w)
-    const measured = action?.letter ? [...meshes, action.letter] : meshes
+    const held = attached(g, w.quadruped)
+    const actor = action ? [...meshes, action.oval] : meshes
+    const props: T.Mesh[] = []
+    if (action && held) {
+      const object = await itemModel(held.source)
+      action.holder.add(object)
+      object.traverse((o) => {
+        if (o instanceof T.Mesh) props.push(o)
+      })
+    }
     const longest = Math.max(count, idle, extra?.count ?? 0)
     function turn(dir: Direction, motion: MotionPictures, i: number) {
       const { yaw, elevation } = angle(view, dir)
@@ -130,9 +140,17 @@ export async function photograph(
       camera.lookAt(origin)
       camera.updateMatrixWorld()
       pose(w, motion === walking ? i / count : undefined)
-      action?.act(w, motion === extra ? g : undefined, i, dir === 'se' || dir === 'nw')
-      blink(motion === resting && i === idle - 1)
+      blink(false)
       if (motion === resting) breathe((i * 2900) / ((idle - 1) * 3000))
+      action?.act(
+        w,
+        motion === extra ? g : undefined,
+        i,
+        dir === 'se' || dir === 'nw',
+        model.draft.face,
+        held?.carry ? g : undefined
+      )
+      if (motion === resting) blink(i === idle - 1)
       scene.updateMatrixWorld(true)
     }
     // Measure every posed vertex in camera space. All cuts share one scale and the same projected floor origin.
@@ -145,7 +163,7 @@ export async function photograph(
       for (const motion of motions)
         for (let i = 0; i < motion.count; i++) {
           turn(dir, motion, i)
-          for (const mesh of measured) {
+          for (const mesh of action?.holder.visible ? [...actor, ...props] : actor) {
             if (!mesh.visible) continue
             transform.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld)
             const vertices = mesh.geometry.attributes.position

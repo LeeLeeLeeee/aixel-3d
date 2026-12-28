@@ -1,0 +1,312 @@
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { Euler, Quaternion, MathUtils, Vector3, type OrthographicCamera } from 'three'
+import { letter, type Item, type Source } from '../shared/gesture'
+import type { Asset } from '../shared/studio'
+import type { performancePose } from './gesture'
+
+type Update<T> = (value: T, finished: boolean) => void
+export function dragValue<T>(
+  e: PointerEvent<HTMLButtonElement>,
+  value: (x: number, y: number) => T,
+  change: Update<T>,
+  before: T
+) {
+  const node = e.currentTarget
+  node.setPointerCapture(e.pointerId)
+  function move(event: globalThis.PointerEvent) {
+    change(value(event.clientX - e.clientX, event.clientY - e.clientY), false)
+  }
+  function stop(event: globalThis.PointerEvent) {
+    node.removeEventListener('pointermove', move)
+    node.removeEventListener('pointerup', stop)
+    node.removeEventListener('lostpointercapture', stop)
+    if (event.type === 'pointerup') change(value(event.clientX - e.clientX, event.clientY - e.clientY), true)
+    else change(before, false)
+  }
+  node.addEventListener('pointermove', move)
+  node.addEventListener('pointerup', stop)
+  node.addEventListener('lostpointercapture', stop)
+}
+
+function defaultItem(source: Source): Item {
+  return {
+    ...letter,
+    source,
+    hand: 'left',
+    grip: [0.08, 0.425, -0.05],
+    turn: [-0.14, 0, -0.15],
+    size: 0.96,
+    distance: 1.45
+  }
+}
+type Panel = { item?: Item; change: Update<Item | null>; rotate: boolean; rotation: (v: boolean) => void }
+export function ItemPanel({ id, item, change, rotation, rotate, four }: { id: number; four: boolean } & Panel) {
+  const [assets, setAssets] = useState<Asset[]>([])
+  const [error, show] = useState('')
+  useEffect(() => {
+    void window.studio({ op: 'list' }).then(({ library, error }) => {
+      if (library) setAssets(library.assets.filter((a) => a.id !== id))
+      show(error ?? '')
+    })
+  }, [id])
+  async function choose(next: string) {
+    show('')
+    rotation(false)
+    if (next === 'base') return change({ ...letter, hand: 'left' }, true)
+    const result = await window.studio({ op: 'item', id: Number(next) })
+    if (result.item) change(defaultItem(result.item.source), true)
+    else show(result.error || '물건을 열지 못했습니다.')
+  }
+  const hand = item?.hand
+  const initial = item?.source ? defaultItem(item.source) : letter
+  return (
+    <>
+      <div className="head">
+        <h2>손에 들 물건</h2>
+        {item && <button onClick={() => change(null, true)}>빼기</button>}
+      </div>
+      <select
+        aria-label="손에 들 물건"
+        className="selectThing"
+        value={!item ? '' : (item.source?.model ?? 'base')}
+        onChange={(e) => void choose(e.target.value)}
+      >
+        <option value="" disabled>
+          보관함에서 고르기
+        </option>
+        <option value="base">편지 봉투</option>
+        {assets.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+      </select>
+      {error && <small role="alert">{error}</small>}
+      {item && (
+        <>
+          <div className="split">
+            <button aria-pressed={hand === 'left'} onClick={() => change({ ...item, hand: 'left' }, true)}>
+              왼손
+            </button>
+            <button aria-pressed={hand === 'right'} onClick={() => change({ ...item, hand: 'right' }, true)}>
+              오른손
+            </button>
+            {hand === 'auto' && <button aria-pressed="true">화면 쪽</button>}
+          </div>
+          <div className="head">
+            <h2>잡는 자리</h2>
+            <button
+              onClick={() => change({ ...item, turn: initial.turn, grip: initial.grip, size: initial.size }, true)}
+            >
+              처음으로
+            </button>
+          </div>
+          <div className="split">
+            <button aria-pressed={!rotate} onClick={() => rotation(false)}>
+              옮기기
+            </button>
+            <button aria-pressed={rotate} onClick={() => rotation(true)}>
+              돌리기
+            </button>
+          </div>
+          <label className="knob">
+            물건 크기
+            <input
+              aria-label="물건 크기"
+              type="range"
+              min=".1"
+              max="1.5"
+              step=".01"
+              value={item.size}
+              onChange={(e) => change({ ...item, size: +e.target.value }, false)}
+              onPointerUp={(e) => change({ ...item, size: +e.currentTarget.value }, true)}
+              onKeyUp={(e) => change({ ...item, size: +e.currentTarget.value }, true)}
+              onPointerCancel={() => change(item, true)}
+            />
+            <small>{Math.round((item.size / initial.size) * 100)}%</small>
+          </label>
+          <div className="head">
+            <h2>놓은 뒤</h2>
+          </div>
+          <div className="split">
+            <button aria-pressed={!item.tail} onClick={() => change({ ...item, tail: 0 }, true)}>
+              사라짐
+            </button>
+            <button
+              aria-pressed={!!item.tail}
+              disabled={item.release === 23}
+              onClick={() => change({ ...item, tail: item.tail || Math.min(3, 23 - item.release) }, true)}
+            >
+              앞으로 건넴
+            </button>
+          </div>
+          {!four && (
+            <label>
+              <input
+                type="checkbox"
+                checked={!!item.carry}
+                onChange={(e) =>
+                  change({ ...item, carry: e.target.checked, start: e.target.checked ? 0 : item.start }, true)
+                }
+              />{' '}
+              걷기와 대기에도 들기
+            </label>
+          )}
+          {item.release === 23 && <small>일찍 놓으면 앞으로 건넬 수 있어요.</small>}
+        </>
+      )}
+    </>
+  )
+}
+
+type Guide = {
+  stage: ReturnType<typeof performancePose>
+  view: { camera: OrthographicCamera }
+  unit: number
+  frame: number
+}
+export function Grip({
+  stage,
+  view,
+  unit,
+  frame,
+  item,
+  change,
+  rotate
+}: Guide & Pick<Panel, 'change' | 'rotate'> & { item: Item }) {
+  const guide = useRef<HTMLDivElement>(null)
+  const pin = useRef<HTMLButtonElement>(null)
+  const tip = useRef<HTMLButtonElement>(null)
+  const path = useRef<SVGLineElement>(null)
+  useEffect(() => {
+    const el = guide.current!
+    let raf = 0
+    function update() {
+      const point = (v: Vector3) => {
+        const p = v.clone().project(view.camera)
+        return { x: ((1 + p.x) * el.clientWidth) / 2, y: ((1 - p.y) * el.clientHeight) / 2 }
+      }
+      const a = point(stage.grip),
+        b = point(stage.releasePoint),
+        c = point(stage.end)
+      if (pin.current) Object.assign(pin.current.style, { left: a.x + 'px', top: a.y + 'px' })
+      if (tip.current) Object.assign(tip.current.style, { left: c.x + 'px', top: c.y + 'px' })
+      for (const [key, val] of Object.entries({ x1: b.x, y1: b.y, x2: c.x, y2: c.y }))
+        path.current?.setAttribute(key, String(val))
+      raf = requestAnimationFrame(update)
+    }
+    update()
+    return () => cancelAnimationFrame(raf)
+  }, [stage, view])
+  function drag(e: PointerEvent<HTMLButtonElement>, endpoint: boolean) {
+    const camera = view.camera
+    const el = guide.current!
+    const delta = (x: number, y: number) =>
+      new Vector3((x * 2) / el.clientWidth, (-y * 2) / el.clientHeight, 0)
+        .unproject(camera)
+        .sub(new Vector3().unproject(camera))
+    const forward = new Vector3(0, 0, unit).project(camera).sub(new Vector3().project(camera))
+    const dx = (forward.x * el.clientWidth) / 2,
+      dy = (-forward.y * el.clientHeight) / 2
+    dragValue<Item>(
+      e,
+      (x, y) => {
+        if (endpoint) {
+          const d = dx * dx + dy * dy
+          return {
+            ...item,
+            distance: MathUtils.clamp(item.distance + (d < 16 ? -y / 100 : (x * dx + y * dy) / d), 0.1, 4)
+          }
+        }
+        if (rotate) {
+          const rotation = new Euler().setFromQuaternion(
+            camera.quaternion
+              .clone()
+              .multiply(new Quaternion().setFromEuler(new Euler(y * 0.012, x * 0.012, 0)))
+              .multiply(camera.quaternion.clone().invert())
+              .multiply(new Quaternion().setFromEuler(new Euler(...item.turn)))
+          )
+          return { ...item, turn: [rotation.x, rotation.y, rotation.z] }
+        }
+        const grip = new Vector3(...item.grip).sub(
+          delta(x, y)
+            .applyQuaternion(stage.holder.quaternion.clone().invert())
+            .divideScalar(unit * item.size)
+        )
+        return { ...item, grip: grip.clampScalar(-3, 3).toArray() }
+      },
+      change,
+      item
+    )
+  }
+  return (
+    <div className="guide" ref={guide}>
+      {item.tail > 0 && (
+        <>
+          <svg className="skeleton">
+            <line ref={path} stroke="#166957" strokeWidth="2.5" strokeDasharray="5 4" />
+          </svg>
+          <button ref={tip} className="joint end" aria-label="건넬 거리" onPointerDown={(e) => drag(e, true)}>
+            <span>건넬 곳</span>
+          </button>
+        </>
+      )}
+      {frame >= item.start && frame <= item.release && (
+        <button ref={pin} className="joint grip" aria-label="잡는 자리" onPointerDown={(e) => drag(e, false)}>
+          <span>끌어서 {rotate ? '돌리기' : '옮기기'}</span>
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function RangeBar({
+  label,
+  start,
+  last,
+  tail,
+  change
+}: {
+  label: string
+  start: number
+  last: number
+  tail?: number
+  change: (start: number, last: number, tail: number, finished: boolean) => void
+}) {
+  const row = useRef<HTMLDivElement>(null)
+  function drag(e: PointerEvent<HTMLButtonElement>, edge: 'start' | 'last' | 'tail') {
+    const step = row.current!.clientWidth / 24
+    dragValue(
+      e,
+      (x) => {
+        const d = Math.round(x / step)
+        if (edge === 'start') return [MathUtils.clamp(start + d, 0, last), last, tail ?? 0]
+        if (edge === 'last') return [start, MathUtils.clamp(last + d, start, 23 - (tail ?? 0)), tail ?? 0]
+        return [start, last, MathUtils.clamp((tail ?? 0) + d, 1, 23 - last)]
+      },
+      ([a, b, c], finish) => change(a, b, c, finish),
+      [start, last, tail ?? 0]
+    )
+  }
+  const end = tail === undefined ? '끝' : '놓기'
+  return (
+    <div className={'track' + (tail === undefined ? ' f' : '')} ref={row}>
+      <div className="ribbon" style={{ gridColumn: start + 1 + ' / ' + (last + 2) }}>
+        <button aria-label="시작" onPointerDown={(e) => drag(e, 'start')} />
+        <b>
+          {last - start > 4 ? label + '　' : ''}
+          {last - start > 2 ? start + 1 + '–' + (last + 1) + '컷' : ''}
+        </b>
+        <button aria-label={end} onPointerDown={(e) => drag(e, 'last')}>
+          {tail !== undefined && last > start ? '놓기' : ''}
+        </button>
+      </div>
+      {!!tail && (
+        <div className="ribbon tail" style={{ gridColumn: last + 2 + ' / ' + (last + tail + 2) }}>
+          <b>{tail > 1 ? tail + '컷' : ''}</b>
+          <button aria-label="건네는 길이" onPointerDown={(e) => drag(e, 'tail')} />
+        </div>
+      )}
+    </div>
+  )
+}

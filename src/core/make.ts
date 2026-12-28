@@ -5,7 +5,7 @@ import { delimiter, join } from 'node:path'
 import { z } from 'zod'
 import { prompt, readDesign, type Target } from './design'
 import { family } from '../shared/shapes'
-import { gesture, gestureName, type Gesture } from '../shared/gesture'
+import { timing, gestureName, type Gesture } from '../shared/gesture'
 import { finish } from './materials'
 
 function execute(program: string, args: string[], cwd: string, signal: AbortSignal, input?: string) {
@@ -138,14 +138,14 @@ export async function direct(request: string, current: Gesture, four: boolean, s
     const answer = await ask(
       cwd,
       signal,
-      `게임 동작 ${gestureName(four)} 조절. 현재 값 ${JSON.stringify(current)}
+      `게임 동작 ${gestureName(four)} 조절. 현재 값 ${JSON.stringify(timing.parse(current))}
 prepare 준비, peak 정점, recover 돌아오기는 각각 160~1600ms, 40ms 단위.
 reach는 ${four ? '앞발 높이' : '팔을 내미는 정도'} 0~1.2, 0.05 단위. tilt는 고개 ${four ? '들기' : '숙이기'} -15~15도 정수.
 요청한 값만 바꾸고 나머지는 유지. 다섯 값이 모두 든 JSON 객체 하나만 출력.
 부탁: ${privateText(request)}`
     )
     try {
-      return gesture.parse(JSON.parse(answer))
+      return { ...current, ...timing.parse(JSON.parse(answer)) }
     } catch {
       throw new Error('동작 값을 읽지 못했습니다. 박자나 자세를 다시 부탁해 주세요.')
     }
