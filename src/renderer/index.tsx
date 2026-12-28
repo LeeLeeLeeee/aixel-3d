@@ -6,7 +6,7 @@ import { useMemo, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { APP_NAME } from '../shared/name'
 import { type Command, type Change, type LibraryView, type Model, type Run } from '../shared/studio'
-import { Ask, Elapsed } from './Ask'
+import { Ask, clearDraft, Elapsed } from './Ask'
 import { PartName } from './PartName'
 import { family, type Pose } from '../shared/shapes'
 import type { Inspection } from './inspect'
@@ -39,9 +39,12 @@ function Brand() {
   )
 }
 
+const newModelDraft = (path: string) => 'new-model:' + path
+
 function App() {
   const [library, setLibrary] = useState<LibraryView>()
   const [creating, newModel] = useState(false)
+  const [made, countMade] = useState(0)
   const [floor, showFloor] = useState(false)
   const [model, setModel] = useState<Model>()
   const [pending, setPending] = useState<Command['op']>()
@@ -69,6 +72,11 @@ function App() {
         return false
       }
       if (!result.model && !result.draft) return false
+      if (cmd.op === 'make' && library) {
+        // The request is done. Left in the box, it would be sent again by mistake.
+        clearDraft(newModelDraft(library.path))
+        countMade((n) => n + 1)
+      }
       if (result.library) setLibrary(result.library)
       if (id)
         setModel((current) =>
@@ -139,6 +147,14 @@ function App() {
     }
   }
 
+  const libraryActions = (
+    <div className="row" inert={!!pending || !!job}>
+      <button onClick={() => run({ op: 'open' })}>보관함 열기</button>
+      <button className={library ? '' : 'primary'} onClick={() => run({ op: 'create' })}>
+        새 보관함 만들기
+      </button>
+    </div>
+  )
   return (
     <>
       {(job || notice) && (
@@ -164,7 +180,7 @@ function App() {
         {floor ? (
           <FloorEditor
             send={(floor) => run({ op: 'floor', floor })}
-            header={(status, undo, redo, locked) => (
+            header={(status, undo, redo, locked, publish) => (
               <header>
                 <Brand />
                 <button
@@ -189,6 +205,9 @@ function App() {
                   <button title="다시 하기" aria-label="다시 하기" disabled={!redo} onClick={redo}>
                     <Icon name="redo" />
                   </button>
+                  <button className="primary" disabled={locked || !publish} onClick={publish}>
+                    게임에 보내기
+                  </button>
                 </div>
               </header>
             )}
@@ -207,19 +226,14 @@ function App() {
           <>
             <header inert={!!pending || !!job}>
               <Brand />
-              <div className="end">
-                <button onClick={() => run({ op: 'open' })}>보관함 열기</button>
-                <button className={library ? '' : 'primary'} onClick={() => run({ op: 'create' })}>
-                  새 보관함 만들기
-                </button>
-              </div>
+              {library && <div className="end">{libraryActions}</div>}
             </header>
             <main className="home">
               {!library ? (
                 <div className="intro">
                   <Icon name="blocks" size={32} />
                   <h1>모델 보관함</h1>
-                  <p>보관함에서 모델을 만들거나 GLB 파일을 열어 보세요.</p>
+                  {libraryActions}
                 </div>
               ) : (
                 <>
@@ -239,17 +253,22 @@ function App() {
                     </button>
                     <button onClick={() => run({ op: 'import' })}>
                       <Icon name="drawer" />
-                      GLB 열기
+                      GLB 열기 · 재질 편집
                     </button>
                     <button className="primary" aria-expanded={creating} onClick={() => newModel(!creating)}>
                       <Icon name="plus" />새 모델
                     </button>
                   </div>
                   {creating && (
-                    <Ask busy={!!job} submit={(request, smooth) => run({ op: 'make', request, smooth })} />
+                    <Ask
+                      key={library.path + made}
+                      draftKey={newModelDraft(library.path)}
+                      busy={!!job}
+                      submit={(request, smooth) => run({ op: 'make', request, smooth })}
+                    />
                   )}
-                  {!library.assets.length && !pending && (
-                    <p className="empty">한 줄로 모델을 부탁하거나 GLB를 열어 보세요.</p>
+                  {!library.assets.length && !pending && !creating && (
+                    <p className="empty">새 모델을 눌러 만들고 싶은 모습을 적어 보세요.</p>
                   )}
                   <Gallery
                     library={library}
@@ -362,6 +381,7 @@ function Editor({
   const canMove = !!draft.walk || !model.creation || !!report
   const canProp = model.prop !== false && !!model.creation && (!walking || allowsProp(walking))
   const canSend = !!draft.walk || canProp
+  const [sendSlot, setSendSlot] = useState<HTMLSpanElement | null>(null)
   const sending = tab === 'send' && canSend
   const [target, setTarget] = useState<Game>()
   const [sideGame, setSideGame] = useState<boolean>()
@@ -765,11 +785,7 @@ function Editor({
             <Icon name="down" />
             GLB
           </button>
-          {canSend && !sending && (
-            <button className="primary" onClick={() => open('send')}>
-              보내기 설정
-            </button>
-          )}
+          {sending && <span ref={setSendSlot} />}
         </div>
       </header>
       {/\.glb 저장함$/i.test(saved) && draft.walk && (
@@ -777,6 +793,7 @@ function Editor({
       )}
       {sending ? (
         <Send
+          slot={sendSlot}
           hidden={hidden}
           onSideGame={setSideGame}
           chooseKind={canProp && !!walking}

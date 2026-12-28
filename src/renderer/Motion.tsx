@@ -909,6 +909,7 @@ export function Motion({
                 </button>
               )}
               <button
+                className="newClip"
                 onClick={() => {
                   start(creating ? undefined : 'new')
                   typeName('')
@@ -1287,7 +1288,7 @@ export function Motion({
         <canvas ref={canvas} aria-label="걷기 무대" />
         {!setup && (
           <div className="crumb">
-            {hop ? '통째로 뛰기' : (clip?.name ?? (g ? title : '걷기'))}　/　{frame + 1}컷
+            {hop ? '통째로 뛰기' : (clip?.name ?? (g ? title : '걷기'))}
           </div>
         )}
         {creating === 'new' && ready && (

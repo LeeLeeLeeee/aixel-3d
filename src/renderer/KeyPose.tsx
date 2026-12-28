@@ -160,13 +160,7 @@ export function PosePins({
               c
             )
           }}
-        >
-          {id === (row ?? controls.id) && (
-            <span>
-              {label(w, id)} · {frame + 1}컷
-            </span>
-          )}
-        </button>
+        />
       ))}
       {(row ?? controls.id) === 'Body' && (
         <div className="stretch">
@@ -237,9 +231,7 @@ export function PosePanel({
   return (
     <>
       <div className="head">
-        <h2>
-          {frame + 1}컷 · {label(w, row ?? controls.id)}
-        </h2>
+        <h2>{label(w, row ?? controls.id)}</h2>
         <button onClick={() => change(putPose(c, row, { ...standingKey(frame), ease: key.ease }), true)}>
           처음 자세로
         </button>

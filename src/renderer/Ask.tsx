@@ -24,19 +24,29 @@ export function Elapsed() {
   return <span>{progress?.stage ?? 'AI에 요청 중'} · {elapsed}초 · {last ? `마지막 응답 ${new Date(last).toTimeString().slice(0, 8)}` : '첫 응답 대기 중'}</span>
 }
 
+export function clearDraft(key: string) {
+  sessionStorage.removeItem(key)
+  sessionStorage.removeItem(key + ':flat')
+}
+
 export function Ask({
   busy,
   submit,
   part,
-  initial = ''
+  draftKey
 }: {
   busy: boolean
   submit: (request: string, smooth: boolean) => void
   part?: string
-  initial?: string
+  draftKey?: string
 }) {
-  const [smooth, setSmooth] = useState(true)
-  const [request, setRequest] = useState(initial)
+  const [smooth, setSmooth] = useState(() => !draftKey || sessionStorage.getItem(draftKey + ':flat') !== '1')
+  const [request, setRequest] = useState(() => (draftKey && sessionStorage.getItem(draftKey)) || '')
+  useEffect(() => {
+    if (!draftKey) return
+    sessionStorage.setItem(draftKey, request)
+    sessionStorage.setItem(draftKey + ':flat', smooth ? '0' : '1')
+  }, [draftKey, request, smooth])
   return (
     <form
       className="ask"
