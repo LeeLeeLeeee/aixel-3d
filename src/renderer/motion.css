@@ -1001,3 +1001,19 @@
 .timeline .ticks button[data-skipped][aria-pressed='true'] {
   text-decoration: line-through;
 }
+.shoulderNotice {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 6px 5px 12px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  font-size: 13px;
+}
