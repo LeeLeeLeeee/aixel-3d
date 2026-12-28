@@ -449,11 +449,11 @@ function Character({
   const [preview, show] = useState<Preview>()
   const [error, fail] = useState('')
   const [playing, play] = useState(true)
-  const [restart, replay] = useState(0)
   const [cut, select] = useState(0)
   const [done, finish] = useState(false)
   const { view, pixels, count, idle } = settings
   useEffect(() => onSideGame(view === 'side'), [onSideGame, view])
+  const [restart, replay] = useState(0)
   const [motion, switchTo] = useState<Pictures['motions'][number]['name']>('걷기')
   const current = preview?.pictures.motions.find((m) => m.name === motion)
   const walk = model.draft.walk!
