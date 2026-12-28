@@ -443,9 +443,24 @@ nav.tab [aria-pressed='true'],
   color: #116957;
   box-shadow: 0 2px 7px #23483520;
 }
-.guide .grip span {
-  right: 24px;
-  top: -41px;
+.guide .gripNote {
+  position: absolute;
+  left: 24px;
+  bottom: 14px;
+  color: #116957;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #ffffffde;
+  font-size: 13px;
+}
+.pairName {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.pairName input {
+  width: 164px;
+  height: 30px;
 }
 .faces {
   display: flex;

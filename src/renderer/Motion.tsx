@@ -1,4 +1,4 @@
-import { editable, solve, poseAt } from './solve'
+import { editable, solve, poseAt } from '../shared/solve'
 import { useEffect, useRef, useState } from 'react'
 import { GridHelper, Vector3, MathUtils } from 'three'
 import { createView, dispose } from './view'
@@ -17,10 +17,17 @@ import {
   type Item,
   gestureTimes,
   phases,
-  type Gesture
+  type Gesture,
+  custom,
+  extraName,
+  pairTitle,
+  conflictsWithPair,
+  renameClip,
+  newClip,
+  setKey,
+  type Clip
 } from '../shared/gesture'
 import { performancePose } from './gesture'
-import { custom, extraName, newClip, setKey, type Clip } from '../shared/gesture'
 import { PosePins, PosePanel, KeyTrack, type Controls } from './KeyPose'
 import './motion.css'
 
@@ -124,6 +131,7 @@ async function prepare(
 
 type Props = {
   focusSway: boolean
+  focusFace: boolean
   model: Model
   initial: Walk
   direct: (request: string) => Promise<boolean>
@@ -132,7 +140,17 @@ type Props = {
   saveGesture: (g: Gesture | null) => Promise<boolean>
   save: (w: Walk | null) => Promise<boolean>
 }
-export function Motion({ model, initial, save, saveFace, saveClips, saveGesture, direct, focusSway }: Props) {
+export function Motion({
+  model,
+  initial,
+  save,
+  saveFace,
+  saveClips,
+  saveGesture,
+  direct,
+  focusSway,
+  focusFace
+}: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<HTMLCanvasElement>(null)
   const strip = useRef<HTMLDivElement>(null)
@@ -140,7 +158,7 @@ export function Motion({ model, initial, save, saveFace, saveClips, saveGesture,
   const [ready, setReady] = useState<Awaited<ReturnType<typeof prepare>>>()
   const [error, setError] = useState('')
   const [setup, setSetup] = useState(!model.draft.walk)
-  const [playing, play] = useState(!setup)
+  const [playing, play] = useState(!setup && !focusFace)
   const [frame, seek] = useState(0)
   const [part, pick] = useState(model.parts[0].key)
   const [preview, change] = useState<Walk>()
@@ -148,11 +166,11 @@ export function Motion({ model, initial, save, saveFace, saveClips, saveGesture,
   const [issues, setIssues] = useState<Issue[]>([])
   const [issue, showIssue] = useState<Issue>()
   const [joint, select] = useState<Joint>('Body')
-  const [editing, edit] = useState(false)
+  const [editing, edit] = useState(focusFace)
   const [request, setRequest] = useState('')
   const [temp, adjust] = useState<Gesture>()
   const [clipName, choose] = useState('')
-  const [creating, start] = useState(false)
+  const [creating, start] = useState<'new' | 'rename'>()
   const [nameInput, typeName] = useState('')
   const [controls, update] = useState<Controls>({ id: 'ElbowR', rotate: false, jump: false })
   const [sample, sampleAt] = useState<{ clip: Clip; frame: number }>()
@@ -160,12 +178,16 @@ export function Motion({ model, initial, save, saveFace, saveClips, saveGesture,
   const selected = clips.find((c) => c.name === clipName)
   const g = !setup && editing ? (temp ?? selected ?? model.draft.gesture ?? firstGesture) : undefined
   const clip = custom(g) ? g : undefined
-  const invalid =
-    !extraName.safeParse(nameInput.trim()).success ||
-    clips.some((c) => c.name.toLowerCase() === nameInput.trim().toLowerCase())
+  const pairedItem = model.draft.gesture?.item
+  const duplicate =
+    !!(pairedItem?.pair && conflictsWithPair(nameInput.trim(), pairTitle(pairedItem))) ||
+    clips.some(
+      (c) => (creating !== 'rename' || c !== selected) && c.name.toLowerCase() === nameInput.trim().toLowerCase()
+    )
+  const invalid = duplicate || !extraName.safeParse(nameInput.trim()).success
   const w = preview ?? initial
   const title = w.quadruped ? '반기기' : '건네기'
-  const [panel, setPanel] = useState<'pose' | 'item' | 'face'>('pose')
+  const [panel, setPanel] = useState<'pose' | 'item' | 'face'>(focusFace ? 'face' : 'pose')
   const facePick = useRef<((key: string) => void) | null>(null)
   const [remap, setRemap] = useState(false)
   const mapping = !!g && panel === 'face' && (remap || !model.draft.face)
@@ -403,9 +425,20 @@ export function Motion({ model, initial, save, saveFace, saveClips, saveGesture,
           <>
             <div className="head">
               <h2>동작</h2>
+              {clip && !creating && (
+                <button
+                  onClick={() => {
+                    start('rename')
+                    typeName(clip.name)
+                    play(false)
+                  }}
+                >
+                  이름 바꾸기
+                </button>
+              )}
               <button
                 onClick={() => {
-                  start(!creating)
+                  start(creating ? undefined : 'new')
                   typeName('')
                   play(false)
                 }}
@@ -420,10 +453,14 @@ export function Motion({ model, initial, save, saveFace, saveClips, saveGesture,
                   e.preventDefault()
                   const name = nameInput.trim()
                   if (invalid) return
-                  if (await saveClips([...clips, newClip(name)])) {
-                    start(false)
-                    switchMotion(name)
-                  }
+                  const rename = creating === 'rename'
+                  const next = rename
+                    ? clips.map((c) => (c === selected ? renameClip(c, name) : c))
+                    : [...clips, newClip(name, clips)]
+                  if (!(await saveClips(next))) return
+                  start(undefined)
+                  if (rename) choose(name)
+                  else switchMotion(name)
                 }}
               >
                 <input
@@ -435,7 +472,7 @@ export function Motion({ model, initial, save, saveFace, saveClips, saveGesture,
                   onChange={(e) => typeName(e.target.value)}
                 />
                 <button className="soft" disabled={invalid}>
-                  만들기
+                  {creating === 'rename' ? '바꾸기' : '만들기'}
                 </button>
               </form>
             ) : clips.length ? (
@@ -473,7 +510,13 @@ export function Motion({ model, initial, save, saveFace, saveClips, saveGesture,
                 </button>
               </div>
             )}
-            {creating && invalid && nameInput && <small>한글, 영문, 숫자로 다른 이름을 적어 주세요.</small>}
+            {creating && invalid && nameInput && (
+              <small>
+                {duplicate
+                  ? '이미 쓴 이름이에요. 영문 대소문자는 구별하지 않아요.'
+                  : '한글, 영문, 숫자로 다른 이름을 적어 주세요.'}
+              </small>
+            )}
           </>
         )}
         {g ? (
@@ -508,7 +551,9 @@ export function Motion({ model, initial, save, saveFace, saveClips, saveGesture,
               />
             ) : panel === 'item' ? (
               <ItemPanel
-                four={!!w.quadruped || !!clip}
+                four={!!w.quadruped}
+                paired={!clip}
+                names={clips.map((c) => c.name)}
                 id={model.id}
                 item={item}
                 refresh={item && item.release - item.start < 6 ? refresh : undefined}
@@ -739,7 +784,11 @@ export function Motion({ model, initial, save, saveFace, saveClips, saveGesture,
                   </b>
                 )}
                 <button className="remove" onClick={() => save(null)}>
-                  {clips.length ? '걷기와 모든 동작 빼기' : model.draft.gesture ? '걷기와 ' + title + ' 빼기' : '걷기 빼기'}
+                  {clips.length
+                    ? '걷기와 모든 동작 빼기'
+                    : model.draft.gesture
+                      ? '걷기와 ' + title + ' 빼기'
+                      : '걷기 빼기'}
                 </button>
               </>
             )}

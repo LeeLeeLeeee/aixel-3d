@@ -80,7 +80,7 @@ export function expressionPose(oval: T.Mesh, meshes: T.Mesh[], parts: Part[], fo
       }
     ]
   })
-  return (e?: Expression, i = 0) => {
+  function apply(e?: Expression, i = 0) {
     const active = e && i >= e.start && i <= e.last ? e : undefined
     blink(!!active?.closed)
     for (const { material, roughness } of shine) material.roughness = active?.closed ? 1 : roughness
@@ -103,4 +103,5 @@ export function expressionPose(oval: T.Mesh, meshes: T.Mesh[], parts: Part[], fo
       )
     }
   }
+  return { apply, mouth: lips.length ? origin : undefined }
 }

@@ -1,7 +1,17 @@
 import { expect, test } from 'vitest'
 import { BoxGeometry, Mesh } from 'three'
-import { between, clip, clips, newClip, repeatPair, setKey, standingKey, type Keyframe } from '../src/shared/gesture'
-import { editable, poseAt, solve } from '../src/renderer/solve'
+import {
+  between,
+  clip,
+  clips,
+  newClip,
+  renameClip,
+  repeatPair,
+  setKey,
+  standingKey,
+  type Keyframe
+} from '../src/shared/gesture'
+import { editable, poseAt, solve } from '../src/shared/solve'
 import { rig } from '../src/renderer/pose'
 import { proposal } from './created'
 
@@ -104,4 +114,12 @@ test('발을 둔 채 몸만 떠서 장화가 옷에서 빠지면 짚는다', () 
     [6, '왼발 떨어짐'],
     [6, '오른발 떨어짐']
   ])
+})
+
+test('이름을 거듭 고쳐도 처음 이름으로 보내고, 이전 이름을 재사용한 새 동작은 구별한다', () => {
+  const a = newClip('Jump')
+  const b = renameClip(renameClip(a, '깜짝 폴짝'), '건너뛰기')
+  expect(clip.parse(b).origin).toBe('Jump')
+  expect(clips.safeParse([a, newClip('jump')]).success).toBe(false)
+  expect(newClip('jump', [b]).origin).toBeDefined()
 })

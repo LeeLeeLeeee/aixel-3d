@@ -11,7 +11,7 @@ import {
   type Handle
 } from '../shared/gesture'
 import type { Walk } from '../shared/walk'
-import { editable, foot, poseAt, solve, type endpoints } from './solve'
+import { editable, foot, poseAt, solve, type endpoints } from '../shared/solve'
 import { dragValue } from './Item'
 
 export type Controls = { id: Handle; rotate: boolean; jump: boolean }

@@ -37,6 +37,7 @@ type SendProps = {
   saved: string
   send: (pictures: Pictures | PropPicture) => Promise<boolean>
   onSway: () => void
+  onFace: () => void
   onPart: (key: string) => void
 }
 export function Send(props: SendProps) {
@@ -375,7 +376,7 @@ function Prop({ game, model, picker, send, saved }: Panel) {
   )
 }
 
-function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) {
+function Character({ game, picker, model, send, saved, onFace, onSway, onPart }: Panel) {
   const [settings, set] = useState<Settings>({
     view: game.view,
     gameId: game.gameId,
@@ -427,7 +428,7 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
   useEffect(() => {
     if (!playing || !current) return
     const timer = setTimeout(() => {
-      if (cut === current.count - 1 && !isWalk(motion) && !isIdle(motion)) play(false)
+      if (cut === current.count - 1 && !current.cycle && !isWalk(motion) && !isIdle(motion)) play(false)
       else select((cut + 1) % current.count)
     }, current.durations[cut])
     return () => clearTimeout(timer)
@@ -449,6 +450,11 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
     <main className="sending">
       <aside>
         <h2>게임에 보낼 그림</h2>
+        {model.draft.faceLost && (
+          <button className="faceLost" onClick={onFace}>
+            얼굴 부위가 사라졌어요 · 다시 짚기 ›
+          </button>
+        )}
         {picker}
         <select
           disabled={!!game.gameId}

@@ -1,4 +1,4 @@
-import { extraName } from './gesture'
+import { actionName, extraName } from './gesture'
 import { z } from 'zod'
 import { stepSize, type Walk } from './walk'
 
@@ -45,13 +45,15 @@ const motion = z
         '들고 대기'
       ])
       .or(extraName),
+    origin: actionName.or(z.uuid()).optional(),
+    cycle: z.enum(['대기', '걷기']).optional(),
     count: z.literal([1, ...counts]),
     durations: z.array(z.int().min(20).max(60000)),
     directions: z.array(z.object({ png: z.instanceof(Uint8Array), strides: z.array(z.number().min(1)).optional() }))
   })
   .refine(
     (m) =>
-      (m.name === '기준그림' ? m.count === 1 : !isWalk(m.name) || m.count > 1) &&
+      (m.name === '기준그림' ? m.count === 1 : !isWalk(m.cycle ?? m.name) || m.count > 1) &&
       m.durations.length === m.count &&
       m.directions.every((d) => !d.strides || d.strides.length === m.count)
   )
@@ -71,6 +73,7 @@ export const pictures = z
       p.ground < p.height &&
       ['기준그림', '대기', '걷기'].every((name) => p.motions.some((m) => m.name === name)) &&
       new Set(p.motions.map((m) => m.name.toLowerCase())).size === p.motions.length &&
+      new Set(p.motions.map((m) => (m.origin ?? m.name).toLowerCase())).size === p.motions.length &&
       p.motions.every((m) => p.width * m.count <= 16384 && m.directions.length === views[p.view].directions.length)
   )
 export type Pictures = z.infer<typeof pictures>

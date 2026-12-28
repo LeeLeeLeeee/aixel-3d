@@ -221,3 +221,8 @@
     padding-block: 4px;
   }
 }
+.sending .faceLost {
+  color: #8a440e;
+  background: #fff2dc;
+  font-size: 13px;
+}

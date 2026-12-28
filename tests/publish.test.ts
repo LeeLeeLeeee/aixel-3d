@@ -365,6 +365,32 @@ test('소품으로 보낸 네발 모델을 별도 캐릭터로 보내 두 벌의
     expect(motions['빈손 걷기-sw']).toMatchObject({ loop: true, strides: Array(12).fill(4) })
     expect(motions['빈손 대기-ne'].loop).toBe(true)
     expect(motions['인사'].loop).toBe(false)
+    const before = read('export.json').motions
+    const extra = p.motions.splice(3)
+    lib.send(id, p)
+    p.motions.push(
+      { ...extra[0], origin: '빈손 대기', name: '빈입 대기', cycle: '대기' },
+      { ...extra[1], origin: '빈손 걷기', name: '빈입 걷기', cycle: '걷기' },
+      { ...extra[2], origin: '인사', name: 'Jump' }
+    )
+    lib.send(id, pictures.parse(p))
+    const renamed = read('export.json').motions
+    expect(read('asset.json').motions['빈입 걷기-sw'].loop).toBe(true)
+    for (const dir of ['', '-sw', '-ne', '-nw']) {
+      expect(renamed['Jump' + dir]).toEqual(before['인사' + dir])
+      expect(renamed['빈입 걷기' + dir]).toEqual(before['빈손 걷기' + dir])
+    }
+    p.motions[5].name = '다시 인사'
+    p.motions.push({ ...extra[2], name: 'Jump' })
+    lib.send(id, pictures.parse(p))
+    const reused = read('export.json').motions
+    expect(reused['다시 인사']).toEqual(before['인사'])
+    expect(reused.Jump.motionId).not.toBe(before['인사'].motionId)
+    p.motions.pop()
+    lib.send(id, pictures.parse(p))
+    p.motions.push({ ...extra[2], name: 'jump' })
+    lib.send(id, pictures.parse(p))
+    expect(read('export.json').motions.jump).toEqual(reused.Jump)
     expect(readFileSync(manifest)).toEqual(bytes)
     expect(readFileSync(join(out, old, 'prop.png'))).toEqual(Buffer.from(image))
   } finally {

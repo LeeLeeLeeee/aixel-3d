@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { bind, frames, paws, sample, suggest, reposition, stepSize } from '../src/shared/walk'
 import { firstWalk, rig } from '../src/renderer/pose'
 import { standing, idleTimes } from '../src/renderer/idle'
+import { newClip, setKey, standingKey } from '../src/shared/gesture'
 import { readGlb } from '../src/core/glb'
 import { Library } from '../src/core/library'
 import { created, mannequin, proposal } from './created'
@@ -108,6 +109,24 @@ test('고친 부위의 새 자식은 부모를 따르고 판별 관절과 동작
     const { json } = readGlb(readFileSync(out))
     expect(json.animations).toMatchObject([{ name: 'Walk-loop' }])
     expect(json.skins).toHaveLength(1)
+    const original = readFileSync(out)
+    const jump = setKey(newClip('폴짝'), { ...standingKey(12), move: { Body: [0, 0.5, 0] } })
+    lib.change({ op: 'clips', id, clips: [newClip('손 흔들기'), jump] })
+    lib.save(id, out)
+    const { json: animated, bin } = readGlb(readFileSync(out))
+    expect(animated.animations).toMatchObject([{ name: 'Walk-loop' }, { name: '손 흔들기' }, { name: '폴짝' }])
+    const [, , action] = animated.animations as { samplers: { input: number; output: number; interpolation: string }[] }[]
+    const accessors = animated.accessors as { count: number; bufferView: number }[]
+    const views = animated.bufferViews as { byteOffset: number }[]
+    const { input, output, interpolation } = action.samplers[0]
+    expect(interpolation).toBe('STEP')
+    expect(accessors[input].count).toBe(25)
+    expect(bin.readFloatLE(views[accessors[input].bufferView].byteOffset + 24 * 4)).toBeCloseTo(1.28)
+    const base = views[accessors[output].bufferView].byteOffset + 4
+    expect(bin.readFloatLE(base + 12 * 12) - bin.readFloatLE(base)).toBeCloseTo(0.5)
+    lib.change({ op: 'undo', id })
+    lib.save(id, out)
+    expect(readFileSync(out).equals(original)).toBe(true)
     expect(lib.change({ op: 'restore', id, version: 0 }).walk).toBeUndefined()
   } finally {
     lib.close()
@@ -115,7 +134,7 @@ test('고친 부위의 새 자식은 부모를 따르고 판별 관절과 동작
   }
 })
 
-test.each([2, 3, 4, 5, 6])('형식 %i 보관함은 읽을 때 그대로 두고 첫 수정 때 7으로 올려 관절과 걷기를 따로 저장한다', (version) => {
+test.each([2, 3, 4, 5, 6, 7])('형식 %i 보관함은 읽을 때 그대로 두고 첫 수정 때 8로 올려 관절과 걷기를 따로 저장한다', (version) => {
   const dir = mkdtempSync(join(tmpdir(), 'upgrade-'))
   const file = join(dir, 'aixel-3d.sqlite')
   try {
@@ -139,7 +158,7 @@ test.each([2, 3, 4, 5, 6])('형식 %i 보관함은 읽을 때 그대로 두고 �
     next.change({ op: 'version', id })
     next.close()
     const db = new DatabaseSync(file)
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(7)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(8)
     const h = JSON.parse(String(db.prepare('SELECT history FROM models').get()?.history))
     const step = h.versions[1]
     expect(step.rig).toMatchObject({ rest: proposal().rest, links: { Part_1: 'Head' } })

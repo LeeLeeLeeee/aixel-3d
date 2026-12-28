@@ -138,11 +138,14 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
   const motions: Record<string, object> = {}
   const refs: Record<string, object> = {}
   // Keep direction IDs even while a different view omits those sheets.
-  const findMotion = db.prepare('SELECT uuid FROM publication_motions WHERE model=? AND name=?')
+  const findMotion = db.prepare('SELECT uuid FROM publication_motions WHERE model=? AND name=? COLLATE NOCASE')
+  const priorKey = db.prepare('SELECT name FROM publication_motions WHERE model=? AND uuid=?')
   const addMotion = db.prepare('INSERT INTO publication_motions VALUES(?,?,?)')
   for (const [i, dir] of drawn.entries()) {
-    for (const { name: ofName, count: frameCount, directions, durations } of p.motions) {
-      const key = ofName + (i ? '-' + dir : '')
+    for (const { name: ofName, origin, cycle, count: frameCount, directions, durations } of p.motions) {
+      const suffix = i ? '-' + dir : ''
+      const key = ofName + suffix
+      const source = (origin ?? ofName) + suffix
       const { png: sheet, strides } = directions[i]
       files[key + '.png'] = png(sheet, frameWidth * frameCount, frameHeight)
       if (i && ofName === '기준그림') continue
@@ -154,12 +157,20 @@ export function publish(root: string, db: DatabaseSync, id: number, name: string
         durations,
         strides,
         loop:
-          isWalk(ofName) || isIdle(ofName) ? frameCount > 1 || undefined : ofName === '기준그림' ? undefined : false,
+          isWalk(cycle ?? ofName) || isIdle(cycle ?? ofName)
+            ? frameCount > 1 || undefined
+            : ofName === '기준그림'
+              ? undefined
+              : false,
         ...(i ? { of: ofName, dir } : {})
       }
-      const saved = findMotion.get(id, key)
-      const motionId = z.uuid().parse(saved?.uuid ?? old?.motions?.[key]?.motionId ?? randomUUID())
-      if (!saved) addMotion.run(id, key, motionId)
+      const saved = findMotion.get(id, source)
+      // An old display name can now belong to a different motion.
+      const prior = old?.motions?.[source]?.motionId ?? (cycle && old?.motions?.[key]?.motionId)
+      const owner = !saved && prior ? priorKey.get(id, prior) : undefined
+      const reuse = !owner || (cycle && owner.name === key)
+      const motionId = z.uuid().parse(saved?.uuid ?? (reuse ? prior : undefined) ?? randomUUID())
+      if (!saved) addMotion.run(id, source, motionId)
       refs[key] = { motionId, cutIds: Array.from({ length: frameCount }, (_, j) => 'phase-' + (24 * j) / frameCount) }
     }
   }

@@ -12,7 +12,7 @@ import {
 } from '../shared/pictures'
 import type { Model } from '../shared/studio'
 import { itemModel } from './heldModel'
-import { type Gesture, gestureTimes, gestureName, attached } from '../shared/gesture'
+import { type Gesture, custom, gestureTimes, gestureName, pairTitle, attached } from '../shared/gesture'
 import { performancePose } from './gesture'
 import { standing, idleTimes } from './idle'
 import { rig } from './pose'
@@ -118,15 +118,28 @@ export async function photograph(
     const g = model.draft.gesture
     const acts = new Map<MotionPictures, Gesture>()
     function add(name: string, gesture: Gesture) {
-      const row: MotionPictures = { name, count: 24, durations: gestureTimes(gesture), directions: [] }
+      const row: MotionPictures = {
+        name,
+        origin: custom(gesture) ? gesture.origin : undefined,
+        count: 24,
+        durations: gestureTimes(gesture),
+        directions: []
+      }
       acts.set(row, gesture)
       motions.push(row)
     }
     if (g) add(gestureName(w.quadruped, model.legacyLetter), g)
     const held = attached(g, w.quadruped)
     if (held?.pair) {
-      const prefix = held.carry ? '빈손 ' : '들고 '
-      for (const row of [resting, walking]) motions.push({ ...row, name: prefix + row.name, directions: [] })
+      const prefix = pairTitle(held) + ' '
+      for (const row of [resting, walking])
+        motions.push({
+          ...row,
+          origin: (held.carry ? '빈손 ' : '들고 ') + row.name,
+          cycle: row === resting ? '대기' : '걷기',
+          name: prefix + row.name,
+          directions: []
+        })
     }
     for (const clip of model.draft.clips ?? []) add(clip.name, clip)
     const action = acts.size ? performancePose(scene, meshes, model.parts, w) : undefined
@@ -151,12 +164,11 @@ export async function photograph(
       camera.position.add(origin)
       camera.lookAt(origin)
       camera.updateMatrixWorld()
-      const tracks = pose(w, isWalk(motion.name) ? i / count : undefined)
+      const tracks = pose(w, isWalk(motion.cycle ?? motion.name) ? i / count : undefined)
       blink(false)
-      if (isIdle(motion.name)) breathe((i * 2900) / ((idle - 1) * 3000))
+      if (isIdle(motion.cycle ?? motion.name)) breathe((i * 2900) / ((idle - 1) * 3000))
       const gesture = acts.get(motion)
-      const carry =
-        !gesture && (motion.name.startsWith('들고 ') || (held?.carry && [base, walking, resting].includes(motion)))
+      const carry = !gesture && (motion.cycle ? !held?.carry : held?.carry)
       const active = gesture ?? (carry ? g : undefined)
       for (const [row, prop] of props) prop.object.visible = row === active
       action?.act(
@@ -168,7 +180,7 @@ export async function photograph(
         carry ? carrying : undefined,
         tracks?.Body.matrix
       )
-      if (isIdle(motion.name)) blink(i === idle - 1)
+      if (isIdle(motion.cycle ?? motion.name)) blink(i === idle - 1)
       scene.updateMatrixWorld(true)
       return active && props.get(active)?.meshes
     }
@@ -235,7 +247,9 @@ export async function photograph(
             renderer.setViewport(j * width * factor, 0, width * factor, height * factor)
             renderer.render(scene, camera)
             const hits =
-              dir.startsWith('s') && motion !== base && !(isIdle(motion.name) && i === idle - 1) ? covers() : []
+              dir.startsWith('s') && motion !== base && !(isIdle(motion.cycle ?? motion.name) && i === idle - 1)
+                ? covers()
+                : []
             if (hits.length) blocked.push(i)
             for (const key of hits) blockers.add(key)
           }
@@ -243,7 +257,7 @@ export async function photograph(
           sheet.getContext('2d')!.putImageData(picture, first * width, 0)
           first += len
         }
-        const strides = isWalk(motion.name) ? timing(w, { view, count, scale }, dir).strides : undefined
+        const strides = isWalk(motion.cycle ?? motion.name) ? timing(w, { view, count, scale }, dir).strides : undefined
         motion.directions.push({ png: png(sheet), strides })
         if (motion !== base) previews.push({ dir, name: motion.name, sheet, blocked, blockers })
         await new Promise((resolve) => setTimeout(resolve, 0))

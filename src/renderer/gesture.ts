@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { expressionPose } from './expression'
-import { endpoints, poseAt, solve } from './solve'
+import { endpoints, poseAt, solve } from '../shared/solve'
 import { custom, attached, expressionOf, type Face, type Gesture } from '../shared/gesture'
 import type { Part } from '../shared/studio'
 import type { Walk } from '../shared/walk'
@@ -20,21 +20,23 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
   const grip = new T.Vector3(),
     releasePoint = new T.Vector3(),
     end = new T.Vector3()
-  const ends = endpoints(meshes)
+  const ends = endpoints(meshes.map((m) => ({ name: m.name, box: new T.Box3().setFromObject(m, true) })))
   const oval = new T.Mesh(new T.SphereGeometry(1, 32, 20), meshes[0].material)
   oval.visible = oval.matrixAutoUpdate = false
   scene.add(oval)
   let lastFace: Face | undefined
-  let apply = expressionPose(oval, meshes, parts, !!walk.quadruped)
+  let expressionRig = expressionPose(oval, meshes, parts, !!walk.quadruped)
   function act(w: Walk, g?: Gesture, i = 0, cameraRight = false, face?: Face, carrying?: Gesture, body?: T.Matrix4) {
     if (lastFace !== face) {
-      apply()
+      expressionRig.apply()
       lastFace = face
-      apply = expressionPose(oval, meshes, parts, !!w.quadruped, face)
+      expressionRig = expressionPose(oval, meshes, parts, !!w.quadruped, face)
     }
+    const { apply, mouth } = expressionRig
     const expression = expressionOf(g, w.quadruped)
     const item = attached(g ?? carrying, w.quadruped)
-    const right = item ? (item.hand === 'auto' ? cameraRight : item.hand === 'right') : !!w.quadruped
+    const anchor = item?.hand === 'mouth' ? 'Head' : item?.hand === 'neck' ? 'Body' : undefined
+    const right = item && !anchor ? (item.hand === 'auto' ? cameraRight : item.hand === 'right') : !!w.quadruped
     holder.visible = false
     if (!g && (!carrying || !item?.carry)) return apply()
     const action = g ?? carrying!
@@ -53,7 +55,7 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
       const head = pivot(w.rest.Head, w.quadruped ? -tilt : tilt - 0.11 * amount, 0, w.quadruped ? 0.08 * amount : 0)
       const tail = pivot(w.rest.Tail, 0.16 * amount, (w.quadruped ? 0.68 : 0.15) * wave * amount)
       const paw = amount * action.reach
-      const lift = item?.carry && frame < 8 ? 1 - amount : 0
+      const lift = item?.carry && !anchor && frame < 8 ? 1 - amount : 0
       const arm = w.quadruped
         ? pivot(right ? w.rest.ArmR : w.rest.ArmL, -(0.98 + 0.115 * wave) * paw, 0, side * 0.32 * paw)
         : pivot(
@@ -65,7 +67,8 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
       return { lean, head, tail, arm }
     }
     const pose = custom(g) ? solve(w, ends, poseAt(w, g, i)) : undefined
-    const { lean, head, tail, arm } = posture(i, action)
+    const stance = posture(i, action)
+    const { lean, head, tail, arm } = stance
     const elbow = right ? 'ElbowR' : 'ElbowL'
     const shoulder = right ? 'ArmR' : 'ArmL'
     if (item) {
@@ -82,7 +85,25 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
       const offset = new T.Vector3(...item.grip)
       offset.x *= autoFlip
       offset.applyEuler(holder.rotation).multiplyScalar(width)
-      if (pose && custom(g)) {
+      if (anchor) {
+        // Grip is measured in the moving joint's local frame, including the release frame.
+        const origin = (anchor === 'Head' && mouth) || new T.Vector3(...w.rest.Head)
+        const follow = (at: typeof pose, stance: typeof release) => {
+          if (at) return at.matrices[anchor]
+          if (!g) return anchor === 'Body' ? lean : (meshes.find((m) => w.links[m.name] === 'Head')?.matrix ?? lean)
+          return anchor === 'Body' ? stance.lean : stance.lean.clone().multiply(stance.head)
+        }
+        const current = follow(pose, stance)
+        const released =
+          !g || i === item.release
+            ? current
+            : follow(custom(g) ? solve(w, ends, poseAt(w, g, item.release)) : undefined, release)
+        grip.copy(origin).applyMatrix4(current)
+        releasePoint.copy(origin).sub(offset).applyMatrix4(released)
+        const rotation = new T.Quaternion().setFromRotationMatrix(i > item.release ? released : current)
+        holder.quaternion.premultiply(rotation)
+        offset.applyQuaternion(rotation)
+      } else if (pose && custom(g)) {
         grip.copy(pose.points[elbow]!)
         releasePoint.copy(solve(w, ends, poseAt(w, g, item.release)).points[elbow]!).sub(offset)
       } else {
@@ -105,7 +126,7 @@ export function performancePose(scene: T.Scene, meshes: T.Mesh[], parts: Part[],
     for (const mesh of meshes) {
       const joint = w.links[mesh.name]
       if (!g) {
-        if (joint === elbow || joint === shoulder) mesh.matrix.copy(lean).multiply(arm)
+        if (!anchor && (joint === elbow || joint === shoulder)) mesh.matrix.copy(lean).multiply(arm)
         continue
       }
       if (!w.quadruped && !/^(Hip|Knee)/.test(joint)) mesh.matrix.copy(lean)

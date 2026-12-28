@@ -215,3 +215,21 @@ test('다시 열고 되돌려도 고른 물건과 얼굴 부위는 그 판에 �
     rmSync(path, { recursive: true })
   }
 })
+
+test.each(['mouth', 'neck'] as const)('네 발로 걸을 때 %s에 단 물건은 앞발을 바꾸지 않고 관절을 따라간다', (hand) => {
+  const { stage, pose, walk, meshes } = actor(true)
+  const carrying = { ...firstGesture, item: { ...letter, hand, start: 0, carry: true } }
+  pose(walk)
+  stage.act(walk, undefined, 0, false, undefined, carrying)
+  const rest = stage.holder.position.clone()
+  for (const phase of [0.12, 0.36, 0.62, 0.88]) {
+    const tracks = pose(walk, phase)!
+    const paws = meshes.slice(1).map((m) => m.matrix.clone())
+    stage.act(walk, undefined, 0, false, undefined, carrying, tracks.Body.matrix)
+    expect(stage.holder.visible).toBe(true)
+    expect(meshes.slice(1).map((m) => m.matrix)).toEqual(paws)
+    expect(
+      stage.holder.position.distanceTo(rest.clone().applyMatrix4(tracks[hand === 'mouth' ? 'Head' : 'Body'].matrix))
+    ).toBeLessThan(1e-6)
+  }
+})

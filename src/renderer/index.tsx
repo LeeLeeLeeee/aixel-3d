@@ -292,7 +292,7 @@ function Editor({
 }: PanelProps) {
   const { id, name, draft, parts, bytes } = model
   const [tab, open] = useState('model')
-  const motion = tab === 'motion' || tab === 'sway'
+  const motion = tab === 'motion' || tab === 'sway' || tab === 'face'
   const [reason, openReason] = useState(fresh)
   const walking = useMemo(() => {
     const candidate = draft.walk ?? suggest(parts, draft.edits)
@@ -410,6 +410,8 @@ function Editor({
     await run({ op: 'save', id })
   }
   const saving = pending === 'save'
+  const count = draft.clips?.length ?? 0
+  const contents = count ? `걷기와 직접 만든 동작 ${count}개` : '걷기만'
   return (
     <>
       <header inert={busy}>
@@ -461,14 +463,25 @@ function Editor({
           </button>
           <button
             aria-label={saving ? '저장 중…' : 'GLB 저장'}
-            title={draft.walk ? 'GLB에는 걷기만 담아요. 다른 동작은 보내기에서 그림으로 보낼 수 있어요.' : undefined}
+            title={draft.walk ? `${contents} 저장 · 표정과 물건, 건네기와 반기기는 빠져요.` : undefined}
             className={sending ? 'soft' : 'primary'}
             disabled={(!view && !motion && !sending) || saving || (motion && !draft.walk)}
             onMouseDown={(e) => e.preventDefault()}
             onClick={save}
           >
             <Icon name="save" />
-            {saving ? '저장 중…' : draft.walk ? 'GLB 저장 · 걷기만' : 'GLB 저장'}
+            {saving ? (
+              '저장 중…'
+            ) : draft.walk ? (
+              <span>
+                GLB 저장 · {contents}
+                {count > 0 && (
+                  <small style={{ display: 'block', color: 'inherit' }}>몸만 저장 · 표정과 물건 제외</small>
+                )}
+              </span>
+            ) : (
+              'GLB 저장'
+            )}
           </button>
         </div>
       </header>
@@ -478,6 +491,7 @@ function Editor({
       {sending ? (
         <Send
           quadruped={!!walking?.quadruped}
+          onFace={() => open('face')}
           onSway={() => open('sway')}
           onPart={(key) => {
             choose(key)
@@ -491,6 +505,7 @@ function Editor({
         />
       ) : motion && walking ? (
         <Motion
+          focusFace={tab === 'face'}
           focusSway={tab === 'sway'}
           key={JSON.stringify(draft.edits)}
           model={model}

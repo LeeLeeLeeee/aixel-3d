@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Euler, Quaternion, MathUtils, Vector3, type OrthographicCamera } from 'three'
-import { letter, type Item, type Source } from '../shared/gesture'
+import {
+  letter,
+  pairTitle,
+  pairName,
+  suggestedPair,
+  conflictsWithPair,
+  type Item,
+  type Source
+} from '../shared/gesture'
 import type { Asset } from '../shared/studio'
 import type { performancePose } from './gesture'
 
@@ -71,8 +79,10 @@ export function ItemPanel({
   rotation,
   rotate,
   four,
+  paired,
+  names,
   refresh
-}: { refresh?: () => void; id: number; four: boolean } & Panel) {
+}: { refresh?: () => void; id: number; four: boolean; paired: boolean; names: string[] } & Panel) {
   const [assets, setAssets] = useState<Asset[]>([])
   const [error, show] = useState('')
   useEffect(() => {
@@ -91,15 +101,25 @@ export function ItemPanel({
   }
   const hand = item?.hand
   const initial = item?.source ? defaultItem(item.source) : letter
+  function positioned(hand: Item['hand']): Partial<Item> {
+    if (hand === 'mouth' || hand === 'neck')
+      return { hand, grip: [0, 0.47, hand === 'neck' ? -0.45 : -0.04], turn: [0, 0, 0] }
+    return { hand, turn: initial.turn, grip: initial.grip }
+  }
+  function toggle(next: Item) {
+    const prefix = suggestedPair(next)
+    const conflict = names.some((name) => conflictsWithPair(name, prefix))
+    change({ ...next, pairName: conflict ? (next.carry ? '빈손' : '들고') : prefix }, true)
+  }
   return (
     <>
       <div className="head">
-        <h2>손에 들 물건</h2>
+        <h2>따라갈 자리</h2>
         {refresh && <button onClick={refresh}>새 모습으로 바꾸기</button>}
         {item && <button onClick={() => change(null, true)}>빼기</button>}
       </div>
       <select
-        aria-label="손에 들 물건"
+        aria-label="들 물건"
         className="selectThing"
         value={!item ? '' : (item.source?.model ?? 'base')}
         onChange={(e) => void choose(e.target.value)}
@@ -118,19 +138,24 @@ export function ItemPanel({
       {item && (
         <>
           <div className="split">
-            <button aria-pressed={hand === 'left'} onClick={() => change({ ...item, hand: 'left' }, true)}>
-              왼손
-            </button>
-            <button aria-pressed={hand === 'right'} onClick={() => change({ ...item, hand: 'right' }, true)}>
-              오른손
-            </button>
+            {(['left', 'right', 'mouth', 'neck'] as const).map((place, i) => (
+              <button
+                key={place}
+                aria-pressed={hand === place}
+                onClick={() => {
+                  if (hand === place) return
+                  const reset = [hand, place].some((h) => h === 'mouth' || h === 'neck')
+                  change({ ...item, ...(reset ? positioned(place) : { hand: place }) }, true)
+                }}
+              >
+                {[four ? '왼발' : '왼손', four ? '오른발' : '오른손', '입', '목'][i]}
+              </button>
+            ))}
             {hand === 'auto' && <button aria-pressed="true">화면 쪽</button>}
           </div>
           <div className="head">
             <h2>잡는 자리</h2>
-            <button
-              onClick={() => change({ ...item, turn: initial.turn, grip: initial.grip, size: initial.size }, true)}
-            >
+            <button onClick={() => change({ ...item, ...positioned(item.hand), size: initial.size }, true)}>
               처음으로
             </button>
           </div>
@@ -173,29 +198,56 @@ export function ItemPanel({
               앞으로 건넴
             </button>
           </div>
-          {!four && (
+          {paired && (
             <label>
               <input
                 type="checkbox"
                 checked={!!item.carry}
-                onChange={(e) =>
-                  change({ ...item, carry: e.target.checked, start: e.target.checked ? 0 : item.start }, true)
-                }
+                onChange={(e) => toggle({ ...item, carry: e.target.checked, start: e.target.checked ? 0 : item.start })}
               />{' '}
               기본 걷기와 대기에도 들기
             </label>
           )}
-          {!four && (
+          {paired && (
             <label>
               <input
                 type="checkbox"
                 checked={!!item.pair}
-                onChange={(e) => change({ ...item, pair: e.target.checked }, true)}
+                onChange={(e) => {
+                  const next = { ...item, pair: e.target.checked }
+                  if (next.pair && (!item.pairName || names.some((n) => conflictsWithPair(n, item.pairName))))
+                    return toggle(next)
+                  change({ ...next, pairName: pairTitle(item) }, true)
+                }}
               />{' '}
-              {item.carry ? '빈손' : '들고'} 대기·걷기도 함께 보내기
+              대기·걷기 한 벌 더 보내기
             </label>
           )}
-          {item.release === 23 && <small>일찍 놓으면 앞으로 건넬 수 있어요.</small>}
+          {paired && item.pair ? (
+            <label className="pairName">
+              <input
+                aria-label="추가 동작 이름"
+                key={pairTitle(item)}
+                defaultValue={pairTitle(item)}
+                maxLength={17}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
+                }}
+                onBlur={(e) => {
+                  const name = e.target.value.trim()
+                  e.target.value = pairTitle(item)
+                  if (name === pairTitle(item)) return
+                  if (!pairName.safeParse(name).success || names.some((n) => conflictsWithPair(n, name)))
+                    return show('겹치지 않는 이름을 한글, 영문, 숫자로 적어 주세요.')
+                  show('')
+                  change({ ...item, pairName: name }, true)
+                }}
+              />
+              대기 · 걷기
+            </label>
+          ) : (
+            item.release === 23 && <small>일찍 놓으면 앞으로 건넬 수 있어요.</small>
+          )}
         </>
       )}
     </>
@@ -295,9 +347,15 @@ export function Grip({
         </>
       )}
       {frame >= item.start && frame <= item.release && (
-        <button ref={pin} className="joint grip" aria-label="잡는 자리" onPointerDown={(e) => drag(e, false)}>
-          <span>끌어서 {rotate ? '돌리기' : '옮기기'}</span>
-        </button>
+        <>
+          <button
+            ref={pin}
+            className="joint grip"
+            aria-label="잡는 자리"
+            onPointerDown={(e) => drag(e, false)}
+          ></button>
+          <span className="gripNote">끌어서 {rotate ? '돌리기' : '옮기기'}</span>
+        </>
       )}
     </div>
   )

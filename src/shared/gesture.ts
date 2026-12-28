@@ -13,12 +13,19 @@ export const source = z.object({
 export type Source = z.infer<typeof source>
 const vector = z.tuple([z.number(), z.number(), z.number()])
 const frame = z.int().min(0).max(23)
+export const actionName = z
+  .string()
+  .min(1)
+  .max(20)
+  .regex(/^[가-힣a-zA-Z0-9]+(?: [가-힣a-zA-Z0-9]+)*$/)
+export const pairName = actionName.max(17)
 export const item = z
   .object({
     source: source.optional(),
     carry: z.boolean().optional(),
     pair: z.boolean().optional(),
-    hand: z.enum(['left', 'right', 'auto']),
+    pairName: pairName.optional(),
+    hand: z.enum(['left', 'right', 'auto', 'mouth', 'neck']),
     grip: vector,
     turn: vector,
     size: z.number().positive().max(3),
@@ -29,6 +36,21 @@ export const item = z
   })
   .refine((v) => v.start <= v.release && v.release + v.tail <= 23)
 export type Item = z.infer<typeof item>
+export function pairTitle(item: Item) {
+  if (item.pairName) return item.pairName
+  // Earlier pairs used these exact names as publication keys.
+  if (item.hand !== 'mouth' && item.hand !== 'neck') return item.carry ? '빈손' : '들고'
+  return suggestedPair(item)
+}
+export function suggestedPair(item: Item) {
+  if (item.carry) return item.hand === 'mouth' ? '빈입' : item.hand === 'neck' ? '목에서 풀고' : '빈손'
+  const word = item.source?.name.split(' ').at(-1) || '편지'
+  const what = word.endsWith('등') ? '등' : word.replace(/[^가-힣a-zA-Z0-9]/g, '').slice(0, 10) || '물건'
+  return what + (item.hand === 'mouth' ? ' 물고' : item.hand === 'neck' ? ' 목에 걸고' : ' 들고')
+}
+export function conflictsWithPair(name: string, prefix?: string) {
+  return !!prefix && ['대기', '걷기'].some((kind) => name.toLowerCase() === prefix.toLowerCase() + ' ' + kind)
+}
 export const letter: Item = {
   hand: 'auto',
   grip: [0.49, -0.34, 0],
@@ -96,11 +118,6 @@ const offsets = z.partialRecord(z.enum(handles), vector)
 export const eases = { smooth: '부드럽게', quick: '빠르게 시작', even: '일정하게', slow: '천천히 시작' }
 const keyframe = z.object({ frame, move: offsets, turn: offsets, ease: z.enum(['smooth', 'quick', 'even', 'slow']) })
 export type Keyframe = z.infer<typeof keyframe>
-export const actionName = z
-  .string()
-  .min(1)
-  .max(20)
-  .regex(/^[가-힣a-zA-Z0-9]+(?: [가-힣a-zA-Z0-9]+)*$/)
 export const extraName = actionName.refine(
   (n) =>
     ![
@@ -120,6 +137,7 @@ export const extraName = actionName.refine(
 )
 export const clip = gesture.extend({
   name: extraName,
+  origin: extraName.or(z.uuid()).optional(),
   follow: z.int().min(0).max(100).default(0),
   keys: z
     .array(keyframe)
@@ -140,8 +158,21 @@ export function custom(g?: Gesture): g is Clip {
 export function standingKey(frame: number): Keyframe {
   return { frame, move: {}, turn: {}, ease: 'smooth' }
 }
-export function newClip(name: string): Clip {
-  return { ...firstGesture, name, follow: 65, keys: [standingKey(0), standingKey(23)], item: null, expression: null }
+// Keep the first name as the publication key, even across undo and a change of view.
+export function renameClip(c: Clip, name: string): Clip {
+  return { ...c, origin: c.origin ?? c.name, name }
+}
+export function newClip(name: string, existing: Clip[] = []): Clip {
+  const reused = existing.some((c) => c.origin?.toLowerCase() === name.toLowerCase())
+  return {
+    ...firstGesture,
+    ...(reused && { origin: crypto.randomUUID() }),
+    name,
+    follow: 65,
+    keys: [standingKey(0), standingKey(23)],
+    item: null,
+    expression: null
+  }
 }
 export function setKey(c: Clip, k: Keyframe, old = k.frame): Clip {
   return { ...c, keys: [...c.keys.filter((v) => v.frame !== old), k].sort((a, b) => a.frame - b.frame) }

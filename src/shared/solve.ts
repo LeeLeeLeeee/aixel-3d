@@ -1,6 +1,6 @@
-import { Box3, Euler, Matrix4, Quaternion, Vector3, type Mesh } from 'three'
-import type { Joint, Walk } from '../shared/walk'
-import { authored, between, type Clip, type Handle, type Keyframe } from '../shared/gesture'
+import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three'
+import type { Joint, Walk } from './walk'
+import { authored, between, type Clip, type Handle, type Keyframe } from './gesture'
 
 const limbs = [
   ['ArmL', 'ElbowL'],
@@ -15,12 +15,11 @@ function transform(origin: Vector3, target: Vector3, rotation: Quaternion) {
     .setPosition(target)
     .multiply(new Matrix4().makeTranslation(-origin.x, -origin.y, -origin.z))
 }
-export function endpoints(meshes: Mesh[]) {
-  return meshes
-    .map((mesh) => {
-      const box = new Box3().setFromObject(mesh, true)
+export function endpoints(parts: { name: string; box: Box3 }[]) {
+  return parts
+    .map(({ name, box }) => {
       const point = box.getCenter(new Vector3())
-      return { key: mesh.name, point, base: point.clone().setY(box.min.y), top: box.max.y }
+      return { key: name, point, base: point.clone().setY(box.min.y), top: box.max.y }
     })
     .sort((a, b) => a.point.y - b.point.y)
 }

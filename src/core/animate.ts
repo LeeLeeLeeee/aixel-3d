@@ -1,11 +1,13 @@
 import { Box3, Matrix3, Matrix4, Quaternion, Vector3 } from 'three'
+import { endpoints, poseAt, solve } from '../shared/solve'
+import { gestureTimes, type Clip } from '../shared/gesture'
 import { readGlb } from './glb'
 import { writeGlb } from './materials'
 import type { Generated } from './compare'
 import { joints, hemWeight, parent, offset, frames, sample, type Walk } from '../shared/walk'
 
 // Only our generated meshes reach here. Each has its own packed POSITION and NORMAL.
-export function animate(bytes: Buffer, w: Walk) {
+export function animate(bytes: Buffer, w: Walk, clips: Clip[] = []) {
   const { json, bin } = readGlb(Buffer.from(bytes))
   const doc = json as unknown as Generated
   const chunks = [bin]
@@ -22,6 +24,7 @@ export function animate(bytes: Buffer, w: Walk) {
       1
     )
   }
+  const parts: { name: string; box: Box3 }[] = []
   const nodes = json.nodes as object[]
   for (const [n, node] of doc.nodes.entries()) {
     const index = joints.indexOf(w.links[node.name])
@@ -59,7 +62,9 @@ export function animate(bytes: Buffer, w: Walk) {
         p.toArray().forEach((x, i) => bin.writeFloatLE(x, at + i * 4))
         bounds.expandByPoint(p)
       }
-      if (key === 'POSITION') Object.assign(acc, { min: bounds.min.toArray(), max: bounds.max.toArray() })
+      if (key !== 'POSITION') continue
+      Object.assign(acc, { min: bounds.min.toArray(), max: bounds.max.toArray() })
+      if (clips.length) parts.push({ name, box: bounds })
     }
     attributes.WEIGHTS_0 = add('VEC4', 4, weights)
     attributes.JOINTS_0 = add('VEC4', 4, ids, {}, true)
@@ -90,7 +95,40 @@ export function animate(bytes: Buffer, w: Walk) {
   const scene = (json.scenes as { nodes: number[] }[])[0]
   scene.nodes.push(start)
   json.skins = [{ joints: joints.map((_, i) => start + i), inverseBindMatrices, skeleton: start }]
-  json.animations = [{ name: 'Walk-loop', samplers, channels }]
+  const animations = [{ name: 'Walk-loop', samplers, channels }]
+  const ends = endpoints(parts)
+  for (const clip of clips) {
+    const times = [0]
+    const tracks = gestureTimes(clip).map((ms, i) => {
+      times.push(times[i] + ms / 1000)
+      const { matrices } = solve(w, ends, poseAt(w, clip, i))
+      // Undo inverse bind, then express each joint relative to its animated parent.
+      const world = (j: (typeof joints)[number]) =>
+        matrices[j].clone().multiply(new Matrix4().makeTranslation(...w.rest[j]))
+      return joints.map((j) => {
+        const p = parent[j]
+        const local = p ? world(p).invert().multiply(world(j)) : world(j)
+        return {
+          translation: new Vector3().setFromMatrixPosition(local),
+          rotation: new Quaternion().setFromRotationMatrix(local).normalize()
+        }
+      })
+    })
+    tracks.push(tracks[tracks.length - 1])
+    const input = add('SCALAR', 1, times, { min: [0], max: times.slice(-1) })
+    const samplers: object[] = [],
+      channels: object[] = []
+    for (const i of joints.keys()) {
+      for (const path of ['translation', 'rotation'] as const) {
+        const data = tracks.flatMap((t) => t[i][path].toArray())
+        const output = path === 'rotation' ? add('VEC4', 4, data) : add('VEC3', 3, data)
+        const sampler = samplers.push({ input, output, interpolation: 'STEP' }) - 1
+        channels.push({ sampler, target: { node: start + i, path } })
+      }
+    }
+    animations.push({ name: clip.name, samplers, channels })
+  }
+  json.animations = animations
   json.buffers = [{ byteLength: length }]
   return writeGlb(json, Buffer.concat(chunks))
 }
