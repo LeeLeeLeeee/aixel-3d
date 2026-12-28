@@ -77,7 +77,7 @@ function destination(
       (game.view !== ('view' in p ? p.view : 'quarter') || ('tileSize' in p && game.tileSize !== p.tileSize)))
   )
     throw new Error('게임 설정이 바뀌었습니다. 보내기를 다시 열어 주세요.')
-  if ('percent' in p && game.scale !== undefined && p.scale !== game.scale)
+  if (game.scale !== undefined && p.scale !== game.scale && p.previousScale !== game.scale)
     throw new Error('게임의 기준 크기가 바뀌었습니다. 보내기를 다시 열어 주세요.')
   const { libraryId, assetId, edition } = identity(root, db, id)
   let parent = root

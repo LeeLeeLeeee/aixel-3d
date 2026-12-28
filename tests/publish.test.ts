@@ -1,5 +1,15 @@
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, writeFileSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  writeFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync
+} from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PNG } from 'pngjs'
@@ -148,6 +158,24 @@ test('같은 게임은 m당 크기를 함께 쓰고 모델마다 컷 수와 소�
       footprint: [11, 10],
       bakedShadow: true
     })
+    const second = lib.create(created().first)
+    lib.change({ op: 'walk', id: second.id, walk })
+    expect(() => lib.send(second.id, { ...p, scale: 145 })).toThrow(/기준 크기/)
+    lib.send(second.id, { ...p, percent: 145.5 })
+    lib.load(prop.id)
+    lib.prop(prop.id, { ...shot, start: [1, 0], footprint: [7, 6] })
+    lib.close()
+    lib = new Library(dir, false)
+    expect(lib.games(second.id)[0]).toMatchObject({ scale: 100, percent: 145.5 })
+    expect(lib.games(id)[0]).toMatchObject({ scale: 100, percent: 100 })
+    expect(lib.games(prop.id)[0]).toMatchObject({ scale: 100, percent: 200, area: { start: [1, 0], cells: [7, 6] } })
+    lib.load(prop.id)
+    lib.prop(prop.id, { ...shot, previousScale: 100, scale: 80 })
+    expect(lib.games(prop.id)[0].area).toBeUndefined()
+    expect(lib.games(id)[0]).toMatchObject({ scale: 80, percent: 100 })
+    expect(lib.games(second.id)[0]).toMatchObject({ scale: 80, percent: 145.5 })
+    lib.load(id)
+    expect(() => lib.send(id, { ...p, previousScale: 100 })).toThrow(/기준 크기/)
   } finally {
     lib.close()
     rmSync(dir, { recursive: true, force: true })

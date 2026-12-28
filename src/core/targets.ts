@@ -53,6 +53,7 @@ export function games(root: string, db: DatabaseSync, id: number) {
     const saved = settings.get(id, game.gameId)
     if (!saved) continue
     game.percent = Number(saved.percent)
+    if (typeof saved.footprint === 'string') game.area = JSON.parse(saved.footprint)
     if (!game.gameId && saved.tile) game.tileSize = Number(saved.tile)
     if (!game.gameId && (saved.view === 'quarter' || saved.view === 'top-down' || saved.view === 'side'))
       game.view = saved.view
@@ -69,6 +70,13 @@ export function remember(db: DatabaseSync, id: number, name: string, p: Pictures
   db.exec(
     'CREATE TABLE IF NOT EXISTS game_scale(game TEXT PRIMARY KEY, scale REAL, name TEXT, ground INTEGER, image BLOB); CREATE TABLE IF NOT EXISTS send_settings(model INTEGER,game TEXT,view TEXT,walk INTEGER,idle INTEGER,percent INTEGER,tile INTEGER,PRIMARY KEY(model,game))'
   )
+  if (
+    !db
+      .prepare('PRAGMA table_info(send_settings)')
+      .all()
+      .some((c) => c.name === 'footprint')
+  )
+    db.exec('ALTER TABLE send_settings ADD COLUMN footprint TEXT')
   if ('motions' in p) {
     const base = p.motions.find((m) => m.name === '기준그림')!
     db.prepare('INSERT OR REPLACE INTO game_scale VALUES(?,?,?,?,?)').run(
@@ -79,17 +87,20 @@ export function remember(db: DatabaseSync, id: number, name: string, p: Pictures
       p.view === 'quarter' ? base.directions[0].png : null
     )
   } else {
-    db.prepare('INSERT OR IGNORE INTO game_scale(game,scale) VALUES(?,?)').run(p.gameId, p.scale)
+    db.prepare(
+      'INSERT INTO game_scale(game,scale) VALUES(?,?) ON CONFLICT(game) DO UPDATE SET scale=excluded.scale'
+    ).run(p.gameId, p.scale)
   }
   const walk = 'motions' in p ? p.motions.find((m) => m.name === '걷기')?.count : null
   const idle = 'motions' in p ? p.motions.find((m) => m.name === '대기')?.count : null
-  db.prepare('INSERT OR REPLACE INTO send_settings VALUES(?,?,?,?,?,?,?)').run(
+  db.prepare('INSERT OR REPLACE INTO send_settings VALUES(?,?,?,?,?,?,?,?)').run(
     id,
     p.gameId,
     'view' in p ? p.view : 'quarter',
     walk ?? null,
     idle ?? null,
-    'percent' in p ? p.percent : 100,
-    'tileSize' in p ? p.tileSize : null
+    p.percent ?? 100,
+    'tileSize' in p ? p.tileSize : null,
+    'start' in p && p.start ? JSON.stringify({ start: p.start, cells: p.footprint }) : null
   )
 }

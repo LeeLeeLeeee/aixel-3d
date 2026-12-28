@@ -5,13 +5,15 @@ import {
   labels,
   timing,
   views,
+  type Area,
   type Game,
   type PropPicture,
   type Pictures,
   type View
 } from '../shared/pictures'
 import { photograph, type Preview, type Settings } from './photograph'
-import { photographProp } from './prop'
+import { Footprint } from './Footprint'
+import { photographProp, blockCells } from './prop'
 import './send.css'
 
 function Frame({ sheet, index, width }: { sheet: HTMLCanvasElement; index: number; width: number }) {
@@ -60,12 +62,87 @@ export function Send(props: SendProps) {
         ))}
       </select>
     ) : null
-  const options = { ...props, game, picker }
+  const options = {
+    ...props,
+    game,
+    picker,
+    send: async (p: Pictures | PropPicture) => {
+      const ok = await props.send({ ...p, previousScale: game.scale })
+      if (ok) load((list) => list.map((g) => (g.gameId === game.gameId ? { ...g, scale: p.scale } : g)))
+      return ok
+    }
+  }
   return props.model.draft.walk ? <Character key={game.gameId} {...options} /> : <Prop key={game.gameId} {...options} />
 }
 
+function GameScale({ value, saved, apply }: { value?: number; saved?: number; apply: (n: number) => void }) {
+  const [edit, open] = useState<string>()
+  if (edit === undefined)
+    return (
+      <>
+        <div className="row">
+          <small>
+            1m당 <b>{value?.toFixed(2) ?? '…'}px</b>
+          </small>
+          <button onClick={() => open(value?.toFixed(4) ?? '')}>{saved ? '기준 바꾸기' : '기준 정하기'}</button>
+        </div>
+        {value !== saved && (
+          <small>
+            {saved
+              ? '다음에 보낼 때부터 이 게임의 모든 캐릭터와 소품에 적용해요.'
+              : '처음 보낼 때 이 게임의 기준으로 저장해요.'}
+          </small>
+        )}
+      </>
+    )
+  return (
+    <>
+      <small>이 게임의 모든 캐릭터와 소품이 다음에 보낼 때부터 함께 바뀌어요. 이미 보낸 그림은 그대로예요.</small>
+      <label className="row">
+        1m당
+        <input
+          type="number"
+          min={0}
+          step="any"
+          value={edit}
+          aria-label="게임 기준"
+          onChange={(e) => open(e.target.value)}
+        />
+        px
+      </label>
+      <div className="row">
+        <button onClick={() => open(undefined)}>취소</button>
+        <button
+          disabled={!(Number(edit) > 0)}
+          onClick={() => {
+            apply(Number(edit))
+            open(undefined)
+          }}
+        >
+          미리 보기에 적용
+        </button>
+      </div>
+    </>
+  )
+}
 type Panel = SendProps & { game: Game; picker: React.ReactNode }
 function Prop({ game, model, picker, send, saved }: Panel) {
+  const [scale, rebase] = useState(game.scale ?? 64)
+  const [manual, adjustCells] = useState(game.area)
+  const [sentStart, updateStart] = useState(game.percent === undefined ? undefined : (game.area?.start ?? [0, 0]))
+  const shifts = sentStart
+    ?.map((v, i) => {
+      const n = v - (manual?.start[i] ?? 0)
+      if (!n) return ''
+      return (i === 0 ? (n > 0 ? '↘' : '↖') : n > 0 ? '↙' : '↗') + Math.abs(n) + '칸'
+    })
+    .filter(Boolean)
+    .join(' ')
+  function block(cells?: Area) {
+    fail('')
+    adjustCells(cells)
+    finish(false)
+  }
   const [percent, resize] = useState(game.percent ?? 100)
   const [tile, change] = useState(game.tileSize)
   const [result, show] = useState<Awaited<ReturnType<typeof photographProp>>>()
@@ -102,7 +179,7 @@ function Prop({ game, model, picker, send, saved }: Panel) {
     const controller = new AbortController()
     const timer = setTimeout(
       () =>
-        photographProp(model, game, percent, tile, controller.signal).then(
+        photographProp(model, { ...game, scale }, percent, tile, controller.signal).then(
           (r) => {
             if (!controller.signal.aborted) show(r)
           },
@@ -116,16 +193,15 @@ function Prop({ game, model, picker, send, saved }: Panel) {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [game, model, percent, tile])
+  }, [game.gameId, game.version, game.view, model, percent, tile, scale])
   const p = result?.picture
+  const cells = manual?.cells ?? p?.footprint
   return (
     <main className="sending">
       <aside>
         <h2>게임에 보낼 소품</h2>
         {picker}
-        <div className="row">
-          게임 기준<b>1m당 {(game.scale ?? 64).toFixed(2)}px</b>
-        </div>
+        <GameScale value={scale} saved={game.scale} apply={rebase} />
         <label className="row">
           한 칸 너비
           <input
@@ -170,12 +246,16 @@ function Prop({ game, model, picker, send, saved }: Panel) {
           <>
             <hr />
             <div className="row">
-              막는 영역<b>{p.footprint.join(' × ')}칸</b>
+              막는 영역<b>{cells?.join(' × ')}칸</b>
             </div>
-            <small>
-              바닥에 닿는 곳이 {result.size.x.toFixed(1)} × {result.size.z.toFixed(1)}칸이에요. 게임에서는 한 칸 단위로
-              막아요.
-            </small>
+            {shifts && <small className="occluded">방에 놓은 그림이 {shifts} 밀려요. 방에서 다시 맞춰 주세요.</small>}
+            <small>바닥 격자의 가장자리를 끌어 바꿀 수 있어요.</small>
+            <div className="row">
+              <small>잰 값 {p.footprint.join(' × ')}칸</small>
+              <button disabled={!manual} onClick={() => block()}>
+                잰 값으로
+              </button>
+            </div>
             <small>
               PNG 한 장 · {p.width} × {p.height}px
               <br />
@@ -184,6 +264,7 @@ function Prop({ game, model, picker, send, saved }: Panel) {
           </>
         )}
         <div className="stats">
+          {message && p && <small>{message}</small>}
           <small>
             {done && saved.includes('보냄') && (
               <b>
@@ -193,7 +274,19 @@ function Prop({ game, model, picker, send, saved }: Panel) {
             )}
             게임 앱의 「aixel에서 가져오기」에서 이 보관함을 고르세요.
           </small>
-          <button className="primary" disabled={!p} onClick={async () => p && finish(await send(p))}>
+          <button
+            className="primary"
+            disabled={!p}
+            onClick={async () => {
+              if (!p || !result) return
+              const picture = manual ? blockCells(result, manual) : p
+              if (picture.height > 2048 || picture.width > 2048)
+                return fail('그림이 2048px을 넘어요. 막는 영역을 줄여 주세요.')
+              const ok = await send(picture)
+              finish(ok)
+              if (ok) updateStart(picture.start ?? [0, 0])
+            }}
+          >
             게임에 보내기
           </button>
         </div>
@@ -210,7 +303,14 @@ function Prop({ game, model, picker, send, saved }: Panel) {
           <div className="pair" ref={pair}>
             <div className="paired" style={{ zoom: actual ? 1 : fit / 100 }}>
               <div style={{ paddingTop: Math.max(0, (guide?.ground ?? 0) - result.centreY) }}>
-                <Frame sheet={result.image} index={0} width={p.width} />
+                <Footprint
+                  picture={p}
+                  centreY={result.centreY}
+                  area={manual ?? { start: [0, 0], cells: p.footprint }}
+                  change={block}
+                >
+                  <Frame sheet={result.image} index={0} width={p.width} />
+                </Footprint>
               </div>
               {guide && (
                 <img
@@ -235,6 +335,7 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
     gameId: game.gameId,
     version: game.version,
     scale: game.scale,
+    percent: game.percent ?? 100,
     count: game.count ?? 12,
     idle: game.idle ?? 24
   })
@@ -282,7 +383,11 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
   }, [playing, current, cut])
   const row = preview?.pictures
   const bytes = row?.motions.flatMap((m) => m.directions).reduce((sum, s) => sum + s.png.length, 0) ?? 0
-  const costs = row ? views[view].directions.map((dir) => timing(walk, { ...row, count }, dir)) : []
+  const costs = row
+    ? views[view].directions.map((dir) =>
+        timing(walk, { ...row, scale: row.scale * ((row.percent ?? 100) / 100), count }, dir)
+      )
+    : []
   function jump(n: number) {
     play(false)
     select(n)
@@ -306,6 +411,11 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
             </option>
           ))}
         </select>
+        <GameScale
+          value={settings.scale ?? row?.scale}
+          saved={game.scale}
+          apply={(n) => set({ ...settings, scale: n, pixels: undefined, percent: row?.percent ?? settings.percent })}
+        />
         <label className="row">
           키 · 대기 자세
           <input
@@ -314,7 +424,7 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
             max={512}
             aria-label="출력 키"
             value={pixels === undefined ? (preview?.pixels ?? '') : pixels || ''}
-            onChange={(e) => set({ ...settings, scale: undefined, pixels: Number(e.target.value) })}
+            onChange={(e) => set({ ...settings, scale: settings.scale ?? row?.scale, pixels: Number(e.target.value) })}
           />
           px
         </label>
@@ -352,8 +462,7 @@ function Character({ game, picker, model, send, saved, onSway, onPart }: Panel) 
           <>
             <small>
               대기 3초 · 24컷 권장
-              <br />
-              1m당 {row.scale.toFixed(2)}px · 한 컷 {row.width} × {row.height} px
+              <br />이 캐릭터 {(row.percent ?? 100).toFixed(1)}% · 한 컷 {row.width} × {row.height} px
               <br />
               걷기 한 장 {row.width * count} × {row.height} px
               <br />

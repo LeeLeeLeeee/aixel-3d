@@ -20,7 +20,12 @@ export const labels = {
 }
 export const counts = [6, 8, 12, 24] as const
 export type Count = (typeof counts)[number]
-const target = { gameId: z.string(), version: z.int().positive().optional(), scale: z.number().positive() }
+const target = {
+  gameId: z.string(),
+  version: z.int().positive().optional(),
+  scale: z.number().positive(),
+  previousScale: z.number().positive().optional()
+}
 const motion = z
   .object({
     name: z.enum(['기준그림', '대기', '걷기']),
@@ -39,6 +44,7 @@ export const pictures = z
   .object({
     view: z.enum(['quarter', 'top-down', 'side']),
     ...target,
+    percent: z.number().positive().optional(),
     width: z.int().positive().max(2048),
     height: z.int().positive().max(1024),
     ground: z.int().nonnegative(),
@@ -93,6 +99,7 @@ export const propPicture = z
     height: span,
     tileSize: z.int().min(8).max(64),
     footprint: z.tuple([cells, cells]),
+    start: z.tuple([z.int(), z.int()]).optional(),
     anchor: z.tuple([coord, coord]),
     collision: z.object({ x: coord, y: coord, width: span, height: span }),
     bakedShadow: z.literal(true),
@@ -104,6 +111,7 @@ export const propPicture = z
   )
 export type PropPicture = z.infer<typeof propPicture>
 
+export type Area = { start: [number, number]; cells: PropPicture['footprint'] }
 export interface Game {
   gameId: string
   name: string
@@ -113,6 +121,7 @@ export interface Game {
   scale?: number
   guide?: { name: string; ground: number; url: string }
   percent?: number
+  area?: Area
   count?: Count
   idle?: Count
 }

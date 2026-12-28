@@ -17,6 +17,7 @@ import { ancestors, eyeBlockers } from './inspect'
 export type Settings = Pick<Pictures, 'view' | 'gameId' | 'version'> & {
   pixels?: number
   scale?: number
+  percent?: number
   count: Count
   idle: Count
 }
@@ -39,7 +40,7 @@ export function png(c: HTMLCanvasElement) {
 
 export async function photograph(
   model: Model,
-  { view, count, idle, pixels, scale: fixed, gameId, version }: Settings,
+  { view, count, idle, pixels, percent = 100, scale: fixed, gameId, version }: Settings,
   signal: AbortSignal
 ) {
   const w = model.draft.walk!
@@ -98,7 +99,7 @@ export async function photograph(
           }
           if (!scale) {
             standingHeight = box.max.y - box.min.y
-            scale = fixed ?? (pixels ?? 192) / standingHeight
+            scale = pixels === undefined ? (fixed ?? 192 / standingHeight) * (percent / 100) : pixels / standingHeight
           }
         }
     const width = 2 * (Math.ceil(Math.max(-box.min.x, box.max.x) * scale) + 2)
@@ -162,7 +163,17 @@ export async function photograph(
       }
     }
     return {
-      pictures: { gameId, version, view, width, height, ground, scale, motions },
+      pictures: {
+        gameId,
+        version,
+        view,
+        width,
+        height,
+        ground,
+        scale: fixed ?? 192 / standingHeight,
+        percent: pixels === undefined ? percent : (scale / (fixed ?? 192 / standingHeight)) * 100,
+        motions
+      },
       previews,
       pixels: Math.round(standingHeight * scale)
     }

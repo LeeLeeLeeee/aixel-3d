@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { PropPicture, Game } from '../shared/pictures'
+import type { Area, PropPicture, Game } from '../shared/pictures'
 import type { Model } from '../shared/studio'
 import { canvas, png } from './photograph'
 import { dispose, modelScene } from './view'
@@ -145,4 +145,29 @@ export async function photographProp(model: Model, game: Game, percent: number, 
     renderer.dispose()
     renderer.forceContextLoss()
   }
+}
+
+// roomPropFoot uses the horizontal middle and the height of the front tip.
+// Moving a back edge also changes the cell used to place the prop.
+export function blockCells(
+  { picture: p, image }: Awaited<ReturnType<typeof photographProp>>,
+  { start, cells: footprint }: Area
+): PropPicture {
+  const w = p.tileSize,
+    h = Math.floor(w / 2)
+  const [i, j] = start,
+    [a, b] = footprint,
+    [cols, rows] = p.footprint
+  const x = p.anchor[0] + Math.round(((2 * i - 2 * j + a - b - cols + rows) * w) / 4)
+  const y = p.anchor[1] + Math.round(((i + j + a + b - cols - rows) * h) / 2)
+  const left = Math.max(0, -x),
+    top = Math.max(0, -y)
+  const width = left + Math.max(p.width, x),
+    height = top + Math.max(p.height, y)
+  const next: PropPicture = { ...p, anchor: [x + left, y + top], footprint, start, width, height }
+  if (width === p.width && height === p.height) return next
+  if (width > 2048 || height > 2048) return next
+  const padded = canvas(width, height)
+  padded.getContext('2d')!.drawImage(image, left, top)
+  return { ...next, collision: { ...p.collision, x: p.collision.x + left, y: p.collision.y + top }, image: png(padded) }
 }
